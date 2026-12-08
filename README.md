@@ -84,3 +84,7 @@ npm run e2e       # pilote l'application, sans fenêtre visible
 npm run typecheck
 npm run lint
 ```
+
+## Licence
+
+[MIT](LICENSE)
