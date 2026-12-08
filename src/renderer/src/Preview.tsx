@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Ask, type OnAsk } from './Ask';
 import { Model } from './Model';
 import { assetUrl, kindOf } from './util';
@@ -34,6 +34,29 @@ function Publish({ file, onError }: { file: string; onError: (error: unknown) =>
   );
 }
 
+/** Image agrandie à la demande ; 100 % est sa taille ajustée à la fenêtre. */
+function Picture({ src, file, capture }: { src: string; file: string; capture: boolean }) {
+  const image = useRef<HTMLImageElement>(null);
+  const [zoom, setZoom] = useState(100);
+  /** Largeur ajustée, relevée en quittant 100 %. */
+  const [base, setBase] = useState(0);
+  const change = (value: number) => {
+    if (zoom === 100) setBase(image.current?.clientWidth ?? 0);
+    setZoom(value);
+  };
+  const style = zoom === 100 || !base ? undefined : { width: (base * zoom) / 100, minWidth: 0, maxWidth: 'none', maxHeight: 'none' };
+  return (
+    <>
+      <div className={capture ? 'media capture' : 'media'}><img ref={image} src={src} alt={file} style={style} /></div>
+      <label className="zoom">
+        Zoom
+        <input type="range" min={25} max={800} step={25} value={zoom} onChange={(e) => change(Number(e.target.value))} />
+        <output>{zoom} %</output>
+      </label>
+    </>
+  );
+}
+
 /** Aperçu d'un asset 3D, image ou son, du projet ou de la bibliothèque. */
 export function Preview({ host, file, version, busy, onAsk, onError }: Props) {
   const kind = kindOf(file);
@@ -52,7 +75,7 @@ export function Preview({ host, file, version, busy, onAsk, onError }: Props) {
         </span>
       </div>
       {kind === 'model' && !blend && <Model url={url} version={version} />}
-      {kind === 'image' && <div className={capture ? 'media capture' : 'media'}><img src={`${url}?v=${version}`} alt={file} /></div>}
+      {kind === 'image' && <Picture key={url} src={`${url}?v=${version}`} file={file} capture={capture} />}
       {kind === 'sound' && <div className="media"><audio controls src={`${url}?v=${version}`} /></div>}
       {(kind === 'other' || kind === 'text' || blend) && <p className="muted pad">Pas d’aperçu pour ce format.</p>}
       <Ask key={`${host}/${file}`} file={file} busy={busy} onAsk={onAsk} onError={onError} />

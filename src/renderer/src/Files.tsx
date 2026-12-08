@@ -28,6 +28,17 @@ function load(key: string): Folders {
   }
 }
 
+/** Dossiers ouverts ou fermés, mémorisés sous `key`. */
+export function useFolders(key: string) {
+  const [folders, setFolders] = useState(() => load(key));
+  const toggle = (path: string, open: boolean) => {
+    const next = { ...folders, [path]: open };
+    localStorage.setItem(key, JSON.stringify(next));
+    setFolders(next);
+  };
+  return [folders, toggle] as const;
+}
+
 function Node({ node, ...shared }: { node: FileNode } & Shared) {
   const { selected, onSelect, folders, onToggle } = shared;
   if (!node.dir) {
@@ -70,12 +81,6 @@ function List({ dir, ...shared }: { dir: string } & Shared) {
 
 /** Arbre des fichiers ; l'état des dossiers est mémorisé par projet. */
 export function Tree({ project, ...props }: Props & { project: string }) {
-  const key = `gm.folders.${project}`;
-  const [folders, setFolders] = useState(() => load(key));
-  const toggle = (path: string, open: boolean) => {
-    const next = { ...folders, [path]: open };
-    localStorage.setItem(key, JSON.stringify(next));
-    setFolders(next);
-  };
+  const [folders, toggle] = useFolders(`gm.folders.${project}`);
   return <List dir="" {...props} folders={folders} onToggle={toggle} />;
 }

@@ -488,8 +488,20 @@ describe('application', () => {
     await page.getByLabel('Bibliothèque d’assets partagée').fill(library);
     await click('Enregistrer');
     await click('Bibliothèque');
-    await click('icones/etoile.svg');
+    await click('▸ icones');
+    await click('etoile.svg');
     await expect.poll(() => page.locator('.media img').evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(64);
+    const width = () => page.locator('.media img').evaluate((img) => img.clientWidth);
+    const fitted = await width();
+    await page.getByLabel('Zoom').fill('800');
+    await expect.poll(width).toBe(fitted * 8);
+    // Plus grande que la fenêtre, l'image défile depuis son bord gauche.
+    expect(await page.locator('.media').evaluate((media) => {
+      media.scrollLeft = 0;
+      return media.querySelector('img')!.getBoundingClientRect().left >= media.getBoundingClientRect().left;
+    })).toBe(true);
+    await page.getByLabel('Zoom').fill('100');
+    await expect.poll(width).toBe(fitted);
     await click('Ajouter');
     await expect.poll(() => existsSync(path.join(parent, 'cristaux/assets/library/icones/etoile.svg'))).toBe(true);
     await shot('4-bibliotheque');
