@@ -119,7 +119,7 @@ Options de `ask` : `--library <dossier>` (ou `GAME_MAKER_LIBRARY`), `--budget <u
 
 ## Ce que le bac à sable protège, et ce qu'il ne protège pas
 
-- Les agents n'ont pas de shell. Leurs écritures de fichiers sont limitées aux dossiers de leur rôle.
+- Les agents n'ont pas de shell. Leurs écritures de fichiers sont limitées aux dossiers de leur rôle ; le Développeur écrit dans tout le projet, sauf `.git`, `.gamemaker`, `assets/external` et `assets/library`.
 - Godot et Blender, lancés par un agent, tournent sans réseau et sans accès à votre dossier personnel.
 - **Le code généré qui s'exécute dans ce bac à sable peut écrire partout dans le projet**, au-delà des dossiers du rôle. `undo` permet de revenir en arrière.
 - **`play` (et l'ouverture dans l'éditeur Godot) exécute le jeu avec tous vos droits.** Relisez le code avant, comme pour tout projet reçu d'un tiers.

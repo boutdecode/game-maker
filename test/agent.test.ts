@@ -104,11 +104,11 @@ describe('équipe d’agents', () => {
     // 3. Plan validé (retouché par l'utilisateur) : l'équipe travaille, avec ses droits.
     await run({
       director: [delegate],
-      developer: [write('assets/models/interdit.txt'), write('scripts/hello.gd'), call('mcp__studio__godot_check', {})],
+      developer: [write('assets/external/interdit.txt'), write('scripts/hello.gd'), call('mcp__studio__godot_check', {})],
     }, '', '1. developer : hello.gd, sans musique', true);
     expect(new History(project.dir).branches().current).toBe('plan/1-developer-hello-gd-sans-musique');
     expect(existsSync(hello)).toBe(true);
-    expect(existsSync(path.join(project.dir, 'assets/models/interdit.txt'))).toBe(false);
+    expect(existsSync(path.join(project.dir, 'assets/external/interdit.txt'))).toBe(false);
     expect(readFileSync(path.join(project.dir, 'docs/PLAN.md'), 'utf8')).toContain('sans musique');
     expect(events).toContainEqual(expect.objectContaining({ type: 'denied', role: 'developer', name: 'Write' }));
     expect(events).toContainEqual(expect.objectContaining({ type: 'tool', role: 'developer', name: 'godot_check' }));

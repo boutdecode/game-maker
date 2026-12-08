@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkToolUse } from '../src/core/agent/guard';
+import { findTexture } from '../src/core/library/dependencies';
 import { AssetLibrary } from '../src/core/library/library';
 import { Checkpoints } from '../src/core/project/checkpoints';
 import { conventional, History } from '../src/core/project/history';
@@ -146,7 +147,12 @@ describe('garde-fou', () => {
   it('limite chaque rôle à ses dossiers', () => {
     expect(write('developer', 'scripts/player.gd')).toBeNull();
     expect(write('developer', path.join(dir, 'project.godot'))).toBeNull();
-    expect(write('developer', 'assets/models/a.gltf')).toMatch(/Développeur/);
+    expect(write('developer', 'assets/models/a.gltf')).toBeNull();
+    expect(write('developer', 'docs/GDD.md')).toBeNull();
+    expect(write('developer', 'nouveau/dossier/x.txt')).toBeNull();
+    for (const file of ['.git/config', '.gamemaker/state.json', 'assets/external/a.fbx', 'assets/library/a.png']) {
+      expect(write('developer', file), file).toMatch(/protégés/);
+    }
     expect(write('artist', 'scripts/player.gd')).toMatch(/Graphiste/);
     expect(write('director', 'docs/TASKS.md')).toBeNull();
   });
@@ -229,6 +235,22 @@ describe('bibliothèque', () => {
     lib.addToProject('fx/feu.tscn', dir);
     expect(read(dir, 'assets/library/fx/feu.tscn')).toContain('res://assets/library/fx/feu.gdshader');
     expect(existsSync(path.join(dir, 'assets/library/fx/feu.gdshader'))).toBe(true);
+  });
+
+  it('retrouve la texture d’un modèle par son nom, sans sortir de la racine', () => {
+    const root = temp('gm-tex-');
+    put(root, 'pnj/Textures/combinaison/Corps.png', 'png');
+    put(root, 'textures/commune.png', 'png');
+    const outside = temp('gm-hors-');
+    put(outside, 'secret.png', 'png');
+    symlinkSync(outside, path.join(root, 'pnj/lien'));
+    const dir = path.join(root, 'pnj');
+    const corps = path.join(dir, 'Textures/combinaison/Corps.png');
+    expect(findTexture(dir, 'Corps.png', root)).toBe(corps);
+    expect(findTexture(dir, 'corps.PNG', root)).toBe(corps);
+    expect(findTexture(dir, 'commune.png', root)).toBe(path.join(root, 'textures/commune.png'));
+    expect(findTexture(dir, 'absente.png', root)).toBeNull();
+    expect(findTexture(dir, 'secret.png', root)).toBeNull();
   });
 
   it('refuse de sortir de la bibliothèque', () => {

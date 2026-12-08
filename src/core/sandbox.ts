@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { exec, type ExecResult } from './exec';
+import { PROTECTED_DIRS } from './protected';
 
 export interface SandboxOptions {
   /** Dossier du jeu, seul dossier persistant accessible en écriture. */
@@ -14,8 +15,6 @@ export interface SandboxOptions {
   protect?: string[];
 }
 
-/** Sous-dossiers du projet que le code généré ne doit jamais modifier. */
-export const PROTECTED_DIRS = ['.git', '.gamemaker', 'assets/external', 'assets/library'];
 /** Godot écrit ses fichiers .import à côté des assets : seuls ceux-ci restent protégés. */
 export const GODOT_PROTECTED_DIRS = ['.git', '.gamemaker'];
 

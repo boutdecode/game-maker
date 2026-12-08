@@ -1,8 +1,8 @@
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { resolveInside } from '../paths';
-import { PROTECTED_DIRS } from '../sandbox';
-import { PLANNING_TOOLS, ROLES, type Role, type RoleId } from './roles';
+import { PROTECTED_DIRS } from '../protected';
+import { EVERYWHERE, PLANNING_TOOLS, ROLES, type Role, type RoleId } from './roles';
 
 export const STUDIO_PREFIX = 'mcp__studio__';
 /** Offert à l'agent principal de toute demande qui modifie le projet, quel que soit son rôle. */
@@ -16,7 +16,7 @@ export function relative(projectDir: string, target: string): string {
 export function canWrite(role: Role, projectDir: string, target: string): boolean {
   const rel = relative(projectDir, target);
   if (PROTECTED_DIRS.some((dir) => rel === dir || rel.startsWith(`${dir}/`))) return false;
-  return role.writes.some((entry) => (entry.endsWith('/') ? rel.startsWith(entry) : rel === entry));
+  return role.writes.some((entry) => entry === EVERYWHERE || (entry.endsWith('/') ? rel.startsWith(entry) : rel === entry));
 }
 
 /**
@@ -58,7 +58,9 @@ export function checkToolUse(
     if (tool === 'Write' || tool === 'Edit') {
       const file = text('file_path');
       if (file && canWrite(role, projectDir, file)) return null;
-      return `${role.title} ne peut écrire que dans : ${role.writes.join(', ')}.`;
+      return role.writes.includes(EVERYWHERE)
+        ? `Dossiers protégés, en lecture seule : ${PROTECTED_DIRS.join(', ')}.`
+        : `${role.title} ne peut écrire que dans : ${role.writes.join(', ')}.`;
     }
     if (tool === 'Agent' || tool === 'Task') {
       if (role.id !== 'director') return 'Seul le chef de projet peut déléguer.';

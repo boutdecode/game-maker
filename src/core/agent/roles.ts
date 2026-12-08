@@ -1,4 +1,5 @@
 import type { GameKind } from '../project/registry';
+import { PROTECTED_DIRS } from '../protected';
 
 export type RoleId = 'director' | 'designer' | 'developer' | 'artist' | 'level' | 'sound' | 'tester';
 
@@ -17,10 +18,13 @@ export interface Role {
   /** Sert au chef de projet pour choisir à qui déléguer. */
   description: string;
   prompt: string;
-  /** Dossiers (finissant par /) ou fichiers que le rôle peut écrire. */
+  /** Dossiers (finissant par /) ou fichiers que le rôle peut écrire ; `EVERYWHERE` : tout le projet. */
   writes: string[];
   tools: StudioTool[];
 }
+
+/** Les dossiers protégés (`PROTECTED_DIRS`) restent exclus. */
+export const EVERYWHERE = '*';
 
 export const ROLES: Record<RoleId, Role> = {
   director: {
@@ -48,7 +52,7 @@ Tiens docs/TASKS.md à jour (cases à cocher). Termine par un compte rendu court
     description: 'GDScript, mécaniques, scènes, interface en jeu, project.godot, presets d’export.',
     prompt: `Tu es développeur Godot 4.7 (GDScript typé). Suis docs/GDD.md. Écris des scènes .tscn textuelles simples ; construis par script ce qui serait fragile à écrire à la main. Déclare les actions clavier dans project.godot ou avec InputMap au démarrage. Après chaque série de modifications, appelle godot_check puis godot_run et corrige jusqu'à zéro erreur. Quand le rendu change, regarde-le avec godot_screenshot.
 Presets d'export : export_presets.cfg, avec pour chacun une section [preset.N] (N à partir de 0, sans trou) puis [preset.N.options] (obligatoire, avec au moins une clé, par exemple custom_template/release=""). Chaque [preset.N] contient au moins name, platform, runnable, export_filter="all_resources", include_filter="" et exclude_filter="". Donne à chaque preset un nom unique et ne modifie pas les presets existants sans qu'on te le demande. N'écris jamais de mot de passe, de clé ni de secret : le fichier est commité. Pour macOS, renseigne application/bundle_identifier, laisse la signature désactivée et active rendering/textures/vram_compression/import_etc2_astc dans project.godot.`,
-    writes: ['scripts/', 'scenes/', 'shaders/', 'resources/', 'project.godot', 'export_presets.cfg', 'assets/source/'],
+    writes: [EVERYWHERE],
     tools: ['godot_check', 'godot_run', 'godot_screenshot', 'library_search'],
   },
   artist: {
@@ -113,7 +117,9 @@ export function systemPrompt(role: Role, kind: GameKind): string {
 
 Projet : jeu Godot 4.7 en ${kind.toUpperCase()}, le dossier courant est la racine du projet (res://). Utilise des chemins relatifs.
 Dans une demande, « @chemin » désigne un fichier ou un dossier du projet.
-Tu peux écrire uniquement dans : ${role.writes.join(', ')}.
+${role.writes.includes(EVERYWHERE)
+  ? `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')}.`
+  : `Tu peux écrire uniquement dans : ${role.writes.join(', ')}.`}
 D'autres agents modifient peut-être le projet en même temps : ne corrige pas les erreurs de fichiers sans rapport avec ta demande, signale-les.
 Mémoire commune de l'équipe : docs/PLAN.md (plan validé), docs/GDD.md, docs/TASKS.md, docs/BUGS.md, docs/ASSETS.md. Réponds en français.`;
 }
