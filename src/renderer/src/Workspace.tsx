@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Activity, FileNode, RoleId, Status, Workspace as Opened } from '../../shared/api';
+import { Build } from './Build';
 import { Captures } from './Captures';
 import { Chat } from './Chat';
 import { Editor } from './Editor';
@@ -39,6 +40,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
   /** Rôle choisi dans chaque onglet. */
   const [roles, setRoles] = useState<Record<string, RoleId>>({});
   const [creating, setCreating] = useState(false);
+  const [building, setBuilding] = useState(false);
   const columns = useColumns();
   const dirty = useRef(false);
   const logEnd = useRef<HTMLDivElement>(null);
@@ -177,6 +179,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
     await window.gm.send(active, to, request);
     setRole(to);
     setCreating(false);
+    setBuilding(false);
   };
 
   const editable = selection?.host === 'project' && kindOf(selection.path) === 'text';
@@ -191,6 +194,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
         {activity.playing
           ? <button onClick={run(() => window.gm.stopGame())}>■ Arrêter le jeu</button>
           : <button className="primary" title="Le jeu s’exécute avec vos droits" onClick={run(() => window.gm.play())}>▶ Jouer</button>}
+        <button title="L’export exécute les scripts d’outil du projet avec vos droits" onClick={() => setBuilding(true)}>{activity.building ? 'Build en cours…' : 'Build'}</button>
         <button disabled={activity.checking} onClick={run(() => window.gm.check())}>{activity.checking ? 'Vérification…' : 'Vérifier'}</button>
         <button disabled={!data.undo || activity.busy !== null} title={data.undo ? `Avant « ${data.undo} »` : ''} onClick={undo}>Annuler la dernière demande</button>
         <button title="L’éditeur exécute les scripts du projet avec vos droits" onClick={run(() => window.gm.openGodot())}>Ouvrir dans Godot</button>
@@ -256,6 +260,11 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
       {creating && (
         <NewAsset paths={flatten(tree)} selected={selection?.host === 'project' ? selection.path : null}
           busy={tabBusy} onCreate={create} onClose={() => setCreating(false)} onError={onError} />
+      )}
+
+      {building && (
+        <Build activity={activity} version={version} tabBusy={tabBusy} onCreate={(request) => create('developer', request)}
+          onClose={() => setBuilding(false)} onError={onError} />
       )}
 
       <Resizer side="left" width={columns.left} onResize={columns.set} onReset={columns.reset} />

@@ -42,6 +42,27 @@ export interface Activity {
   runs: { chat: string; role: RoleId }[];
   playing: boolean;
   checking: boolean;
+  building: boolean;
+  /** Avancement, en pour cent, du téléchargement des modèles d'exportation. */
+  installing: number | null;
+}
+
+export interface BuildInfo {
+  /** Version des modèles d'exportation attendus par Godot. */
+  version: string;
+  platforms: { id: string; label: string; templates: boolean }[];
+  presets: {
+    name: string;
+    platform: string;
+    /** Godot choisit un preset par son nom : un doublon n'est pas constructible. */
+    duplicate: boolean;
+    built: boolean;
+  }[];
+}
+
+export interface BuildResult {
+  ok: boolean;
+  message: string;
 }
 
 export interface ChatTab {
@@ -112,6 +133,13 @@ export interface StudioApi {
   /** Ouvre l'éditeur Godot, sur une scène du projet si elle est donnée. */
   openGodot(scene?: string): Promise<void>;
   openBlender(path: string): Promise<void>;
+  buildInfo(): Promise<BuildInfo>;
+  /** Exporte le jeu et rend la main à la fin. */
+  build(preset: string, debug: boolean): Promise<BuildResult>;
+  /** Interrompt l'export ou le téléchargement en cours. */
+  stopBuild(): Promise<void>;
+  installTemplates(): Promise<void>;
+  openBuildFolder(preset: string): Promise<void>;
   importAssets(files: string[]): Promise<string[]>;
   librarySearch(query: string, type?: AssetType): Promise<Asset[] | null>;
   libraryAdd(id: string): Promise<string>;
@@ -125,6 +153,7 @@ export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   openProject: true, refresh: true, tree: true, captures: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
   newChat: true, renameChat: true, closeChat: true, send: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
   openGodot: true, openBlender: true, importAssets: true,
+  buildInfo: true, build: true, stopBuild: true, installTemplates: true, openBuildFolder: true,
   librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,
 };
 

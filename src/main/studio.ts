@@ -13,10 +13,11 @@ import { appRoot, resolveInside } from '../core/paths';
 import { Checkpoints } from '../core/project/checkpoints';
 import { History, saveHistory, slugify } from '../core/project/history';
 import { ProjectRegistry } from '../core/project/registry';
-import { findXvfb, Godot } from '../core/tools/godot';
+import { godotVersion, hasTemplate, installTemplates, outputFile, parsePresets, PLATFORMS, type Preset } from '../core/tools/export';
+import { findXvfb, Godot, parseErrors } from '../core/tools/godot';
 import { locateTools } from '../core/tools/locate';
 import type {
-  Activity, AssetType, ChatItem, ChatTab, FileNode, GameKind, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
+  Activity, AssetType, BuildInfo, BuildResult, ChatItem, ChatTab, FileNode, GameKind, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
 } from '../shared/api';
 
 const MAX_TEXT = 2_000_000;
@@ -33,6 +34,8 @@ export class Studio implements StudioApi {
   private readonly coordinator = new Coordinator();
   private game: ChildProcess | null = null;
   private checking = false;
+  private building: { abort: AbortController } | null = null;
+  private installing: { abort: AbortController; percent: number } | null = null;
   private readonly autosaveTimer: NodeJS.Timeout;
 
   constructor(private readonly dataDir: string, private readonly emit: (event: StudioEvent) => void) {
@@ -92,6 +95,8 @@ export class Studio implements StudioApi {
       runs: [...this.runs].map(([chat, { role }]) => ({ chat, role })),
       playing: this.game !== null,
       checking: this.checking,
+      building: this.building !== null,
+      installing: this.installing?.percent ?? null,
     };
   }
 
@@ -126,6 +131,7 @@ export class Studio implements StudioApi {
     if (this.current?.id === id) await this.stop();
     if (this.current?.id === id) {
       await this.stopGame();
+      this.building?.abort.abort();
       this.current = null;
     }
     this.registry.remove(id);
@@ -139,6 +145,7 @@ export class Studio implements StudioApi {
     if (this.current && this.current.id !== id) {
       await this.stop();
       await this.stopGame();
+      this.building?.abort.abort();
       this.autosave();
     }
     this.current = project;
@@ -506,6 +513,138 @@ export class Studio implements StudioApi {
     this.detached(blender, args);
   }
 
+  // --- Build ------------------------------------------------------------
+
+  private presets(project: Project): Preset[] {
+    const file = path.join(project.dir, 'export_presets.cfg');
+    return existsSync(file) ? parsePresets(readFileSync(resolveInside(project.dir, 'export_presets.cfg'), 'utf8')) : [];
+  }
+
+  private preset(project: Project, name: string): Preset {
+    const found = this.presets(project).filter((p) => p.name === name);
+    if (!found.length) throw new Error(`Preset introuvable : ${name}`);
+    if (found.length > 1) throw new Error(`Plusieurs presets s’appellent « ${name} » : renommez-les dans export_presets.cfg.`);
+    return found[0]!;
+  }
+
+  async buildInfo(): Promise<BuildInfo> {
+    const project = this.project();
+    const version = await godotVersion((await this.toolPaths()).godot);
+    const presets = this.presets(project);
+    return {
+      version,
+      platforms: PLATFORMS.map((platform) => ({ id: platform.id, label: platform.label, templates: hasTemplate(version, platform) })),
+      presets: presets.map((preset) => ({
+        ...preset,
+        duplicate: presets.filter((p) => p.name === preset.name).length > 1,
+        built: existsSync(path.join(project.dir, outputFile(preset))),
+      })),
+    };
+  }
+
+  /** Comme « Jouer », l'export exécute les scripts du projet avec les droits de l'utilisateur. */
+  async build(name: string, debug: boolean): Promise<BuildResult> {
+    const project = this.project();
+    if (this.building) throw new Error('Un build est déjà en cours.');
+    if (this.runs.size) throw new Error('Attendez la fin du travail des agents avant de construire.');
+    const preset = this.preset(project, name);
+    const abort = new AbortController();
+    const building = { abort };
+    this.building = building;
+    try {
+      const { godot } = await this.toolPaths();
+      const output = outputFile(preset);
+      const folder = path.dirname(output);
+      mkdirSync(path.join(project.dir, folder), { recursive: true });
+      const target = path.join(resolveInside(project.dir, folder), path.basename(output));
+      // Sans quoi Godot importerait le build et l'embarquerait dans le suivant.
+      writeFileSync(path.join(path.dirname(target), '.gdignore'), '');
+      // Un ancien fichier ferait passer un échec pour une réussite.
+      rmSync(target, { force: true });
+      await this.publishActivity();
+      this.log(project, `Build de « ${name} » (${debug ? 'debug' : 'release'})…`);
+      const { code, errors } = await this.exportProject(
+        project, godot, ['--headless', '--path', project.dir, debug ? '--export-debug' : '--export-release', name, target], abort.signal,
+      );
+      const ok = code === 0 && existsSync(target);
+      const message = abort.signal.aborted ? 'Build interrompu.'
+        : ok ? `Build terminé : ${output}`
+          : ['Échec du build.', ...errors.slice(0, 8)].join('\n');
+      this.log(project, message);
+      return { ok: ok && !abort.signal.aborted, message };
+    } finally {
+      if (this.building === building) this.building = null;
+      await this.publishActivity();
+    }
+  }
+
+  private exportProject(project: Project, godot: string, args: string[], signal: AbortSignal): Promise<{ code: number | null; errors: string[] }> {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) return resolve({ code: null, errors: [] });
+      // Groupe de processus séparé pour pouvoir tuer aussi les enfants.
+      const child = spawn(godot, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      let output = '';
+      const forward = (chunk: Buffer) => {
+        output = (output + chunk.toString()).slice(-200_000);
+        this.log(project, chunk.toString().trimEnd());
+      };
+      child.stdout.on('data', forward);
+      child.stderr.on('data', forward);
+      const kill = () => {
+        try {
+          if (child.pid) process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          // Déjà terminé.
+        }
+      };
+      signal.addEventListener('abort', kill, { once: true });
+      child.on('error', reject);
+      child.on('close', (code) => {
+        signal.removeEventListener('abort', kill);
+        resolve({ code, errors: parseErrors(output) });
+      });
+    });
+  }
+
+  async stopBuild(): Promise<void> {
+    this.building?.abort.abort();
+    this.installing?.abort.abort();
+  }
+
+  async installTemplates(): Promise<void> {
+    const project = this.project();
+    if (this.installing) return;
+    const installing = { abort: new AbortController(), percent: 0 };
+    this.installing = installing;
+    try {
+      await this.publishActivity();
+      const version = await godotVersion((await this.toolPaths()).godot);
+      this.log(project, `Téléchargement des modèles d’exportation ${version}…`);
+      await installTemplates(version, {
+        signal: installing.abort.signal,
+        onProgress: (percent) => {
+          if (percent === installing.percent) return;
+          installing.percent = percent;
+          void this.publishActivity();
+        },
+      });
+      this.log(project, 'Modèles d’exportation installés.');
+    } catch (error) {
+      if (!installing.abort.signal.aborted) throw error;
+      this.log(project, 'Téléchargement interrompu.');
+    } finally {
+      this.installing = null;
+      await this.publishActivity();
+    }
+  }
+
+  async openBuildFolder(name: string): Promise<void> {
+    const project = this.project();
+    const folder = path.dirname(outputFile(this.preset(project, name)));
+    if (!existsSync(path.join(project.dir, folder))) throw new Error('Ce preset n’a pas encore été construit.');
+    this.detached('xdg-open', [resolveInside(project.dir, folder)]);
+  }
+
   // --- Assets -----------------------------------------------------------
 
   async importAssets(files: string[]): Promise<string[]> {
@@ -564,6 +703,7 @@ export class Studio implements StudioApi {
     clearInterval(this.autosaveTimer);
     await this.stop();
     await this.stopGame();
+    await this.stopBuild();
     this.autosave();
   }
 }

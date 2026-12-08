@@ -51,7 +51,7 @@ export function conventional(request: string): string {
 }
 
 const MAX_PATCH = 200_000;
-const EXCLUDED = ['.gamemaker/', '.godot/'];
+const EXCLUDED = ['.gamemaker/', '.godot/', '/build/'];
 const IN_PROGRESS = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply'];
 const FALLBACK = {
   GIT_AUTHOR_NAME: 'Game Maker', GIT_AUTHOR_EMAIL: 'gamemaker@localhost',

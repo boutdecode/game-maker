@@ -291,6 +291,22 @@ describe('application', () => {
     await page.getByLabel('Parler à').selectOption('director');
   });
 
+  it('fait créer par le développeur un preset d’export manquant', async () => {
+    fake.script = () => [{ type: 'text', text: 'Preset créé.' }];
+    await click('Build');
+    await see('Aucun preset pour Linux');
+    await page.getByLabel('Plateforme').selectOption('Web');
+    await page.getByLabel('Précisions pour le preset').fill('Nom : Cristaux Web');
+    await shot('3h-build');
+    await click('Créer le preset avec l’agent');
+    await see('Preset créé.');
+    expect(await page.getByLabel('Parler à').inputValue()).toBe('developer');
+    expect(await page.locator('.chat .msg.user').last().innerText()).toMatch(/platform="Web"[\s\S]*Cristaux Web/);
+    expect(await page.locator('.dialog').count()).toBe(0);
+    await page.getByText(/travaille…/).waitFor({ state: 'detached' });
+    await page.getByLabel('Parler à').selectOption('director');
+  });
+
   it('enregistre puis confie à un agent le fichier de l’éditeur', async () => {
     fake.script = () => [{ type: 'text', text: 'Fonction commentée.' }];
     await click('main.gd');

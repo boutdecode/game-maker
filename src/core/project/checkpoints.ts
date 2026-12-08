@@ -14,11 +14,13 @@ export class Checkpoints {
 
   constructor(private readonly dir: string) {
     this.gitDir = path.join(dir, '.gamemaker/checkpoints.git');
-    if (existsSync(this.gitDir)) return;
-    mkdirSync(path.dirname(this.gitDir), { recursive: true });
-    this.git(['init', '--quiet']);
+    if (!existsSync(this.gitDir)) {
+      mkdirSync(path.dirname(this.gitDir), { recursive: true });
+      this.git(['init', '--quiet']);
+    }
+    // Réécrit à chaque fois : les projets déjà ouverts profitent des nouvelles exclusions.
     mkdirSync(path.join(this.gitDir, 'info'), { recursive: true });
-    writeFileSync(path.join(this.gitDir, 'info/exclude'), '.gamemaker/\n.godot/\n');
+    writeFileSync(path.join(this.gitDir, 'info/exclude'), '.gamemaker/\n.godot/\n/build/\n');
   }
 
   private git(args: string[], env: NodeJS.ProcessEnv = {}): string {
