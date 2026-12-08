@@ -65,6 +65,14 @@ export class Godot {
     return this.run(['--headless', '--path', '.', '--fixed-fps', '60', '--quit-after', String(frames)]);
   }
 
+  /** Rend un SVG en PNG, `size` étant son grand côté. */
+  svg(file: string, output: string, size = 512): Promise<RunReport> {
+    return this.run([
+      '--headless', '--path', '.', '--script', path.join(scriptsDir, 'svg.gd'), '--',
+      resolveInside(this.projectDir, file), resolveInside(this.projectDir, output), String(size),
+    ]);
+  }
+
   /** Capture la dernière image après `frames` images, sous un serveur X virtuel. */
   async screenshot(output: string, frames = 60): Promise<RunReport> {
     const xvfb = findXvfb();

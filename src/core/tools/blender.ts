@@ -36,6 +36,14 @@ export class Blender {
     return this.run('preview.py', [resolveInside(this.projectDir, model), target], target);
   }
 
+  /** Image calculée par un script ; `preview` est la version à regarder (damier, répétition). */
+  image(script: string, output: string, preview: string, tile = false): Promise<RunReport> {
+    const target = resolveInside(this.projectDir, output);
+    return this.run('image.py', [
+      resolveInside(this.projectDir, script), target, resolveInside(this.projectDir, preview), tile ? '1' : '0',
+    ], target);
+  }
+
   audio(script: string, output: string): Promise<RunReport> {
     const target = resolveInside(this.projectDir, output);
     return this.run('audio.py', [resolveInside(this.projectDir, script), target], target);

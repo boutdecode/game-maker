@@ -115,6 +115,24 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
           forget(output);
           return report(await blender.preview(model, output), output, 'model', model);
         })),
+      tool('image_build', 'Exécute un script numpy qui calcule un PNG avec save(pixels), et renvoie son aperçu.',
+        {
+          script: under('assets/source/images/', 'py'),
+          output: under('assets/(textures|sprites)/', 'png'),
+          tile: z.boolean().default(false).describe('Aperçu répété 2×2, pour contrôler les raccords'),
+        },
+        ({ script, output, tile }) => inTurn(async () => {
+          const preview = '.godot/gamemaker/image.png';
+          forget(preview);
+          return report(await blender.image(script, output, preview, tile), preview, 'image', output);
+        })),
+      tool('svg_preview', 'Rend un SVG du projet en image pour le contrôler.',
+        { file: z.string().regex(/\.svg$/i, 'attendu : un fichier .svg'), size: z.number().int().min(16).max(1024).default(512) },
+        ({ file, size }) => inTurn(async () => {
+          const output = '.godot/gamemaker/image.png';
+          forget(output);
+          return report(await godot.svg(file, output, size), output, 'image', file);
+        })),
       tool('audio_build', 'Exécute un script de synthèse qui écrit un WAV.',
         { script: under('assets/source/audio/', 'py'), output: under('assets/audio/', 'wav') },
         async ({ script, output }) => report(await blender.audio(script, output))),

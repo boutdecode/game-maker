@@ -173,6 +173,14 @@ describe('garde-fou', () => {
     expect(checkToolUse('director', 'mcp__studio__propose_plan', {}, dir)).not.toBeNull();
   });
 
+  it('réserve les outils d’image au graphiste', () => {
+    for (const tool of ['mcp__studio__image_build', 'mcp__studio__svg_preview']) {
+      expect(checkToolUse('artist', tool, {}, dir)).toBeNull();
+      expect(checkToolUse('developer', tool, {}, dir)).not.toBeNull();
+    }
+    expect(checkToolUse('artist', 'Write', { file_path: 'assets/textures/bruit.png' }, dir)).toBeNull();
+  });
+
   it('refuse par défaut', () => {
     expect(checkToolUse('developer', 'Bash', { command: 'ls' }, dir)).not.toBeNull();
     expect(checkToolUse('developer', 'mcp__studio__blender_build', {}, dir)).not.toBeNull();

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { importExternal } from '../src/core/library/external';
 import { sandboxed } from '../src/core/sandbox';
@@ -39,6 +40,18 @@ describe('Godot', () => {
     const godot = new Godot(tools.godot, newProject(kind).dir);
     expect((await godot.check()).errors).toEqual([]);
     expect((await godot.runFrames(60)).errors).toEqual([]);
+  });
+
+  it('rend un SVG et signale un SVG illisible', async () => {
+    const { dir } = newProject('2d');
+    const godot = new Godot(tools.godot, dir);
+    put(dir, 'assets/sprites/rond.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><circle cx="16" cy="16" r="14" fill="gold"/></svg>');
+    const rendered = await godot.svg('assets/sprites/rond.svg', '.godot/gamemaker/image.png', 256);
+    expect(rendered.errors, rendered.log).toEqual([]);
+    const png = readFileSync(path.join(dir, '.godot/gamemaker/image.png'));
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([256, 128]);
+    put(dir, 'assets/sprites/casse.svg', 'pas du SVG');
+    expect((await godot.svg('assets/sprites/casse.svg', '.godot/gamemaker/casse.png')).ok).toBe(false);
   });
 
   it('remonte un script invalide avec son emplacement', async () => {
@@ -87,6 +100,26 @@ describe('Blender', () => {
     ].join('\n'));
     const sound = await blender.audio('assets/source/audio/bip.py', 'assets/audio/bip.wav');
     expect(sound.errors, sound.log).toEqual([]);
+  });
+
+  it('calcule une image aux valeurs exactes, avec son aperçu', async () => {
+    const { dir } = newProject('2d');
+    const blender = new Blender(tools.blender, dir);
+    put(dir, 'assets/source/images/degrade.py', 'import numpy as np\nsave(np.tile(np.arange(64, dtype=np.uint8), (32, 1)))\n');
+    const built = await blender.image('assets/source/images/degrade.py', 'assets/textures/degrade.png', '.godot/gamemaker/image.png', true);
+    expect(built.errors, built.log).toEqual([]);
+    const png = readFileSync(path.join(dir, 'assets/textures/degrade.png'));
+    expect([png.readUInt32BE(16), png.readUInt32BE(20), png[25]]).toEqual([64, 32, 0]);
+    const lines = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
+    expect([...lines.subarray(0, 5)]).toEqual([0, 0, 1, 2, 3]);
+    // Répété 2×2 (128×64) puis agrandi pour rester lisible.
+    const preview = readFileSync(path.join(dir, '.godot/gamemaker/image.png'));
+    expect([preview.readUInt32BE(16), preview.readUInt32BE(20)]).toEqual([256, 128]);
+
+    put(dir, 'assets/source/images/rien.py', 'x = 1\n');
+    const nothing = await blender.image('assets/source/images/rien.py', 'assets/textures/rien.png', '.godot/gamemaker/image.png');
+    expect(nothing.ok).toBe(false);
+    expect(nothing.log).toContain('save(pixels)');
   });
 
   it('signale un script qui échoue', async () => {

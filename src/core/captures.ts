@@ -7,7 +7,7 @@ import path from 'node:path';
 import { resolveInside } from './paths';
 import type { RoleId } from './agent/roles';
 
-export type CaptureKind = 'game' | 'model' | 'sprite';
+export type CaptureKind = 'game' | 'model' | 'sprite' | 'image';
 
 export interface Capture {
   /** Chemin relatif au projet. */

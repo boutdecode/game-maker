@@ -146,7 +146,7 @@ function planningFor(request: Request): Planning {
 function reserve({ ticket, project }: Request, tool: string, input: unknown): string | null {
   const args = (input ?? {}) as Record<string, unknown>;
   const target = tool === 'Write' || tool === 'Edit' ? args.file_path
-    : tool === `${STUDIO_PREFIX}blender_build` || tool === `${STUDIO_PREFIX}audio_build` ? args.output
+    : ['blender_build', 'image_build', 'audio_build'].some((name) => tool === STUDIO_PREFIX + name) ? args.output
       : undefined;
   if (!ticket || typeof target !== 'string') return null;
   try {

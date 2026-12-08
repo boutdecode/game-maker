@@ -71,6 +71,10 @@ En ligne de commande, les questions et la validation se font au clavier (`approv
 - Chacune a son commit. Ce qu'aucune n'a réservé (fichiers produits par un outil) peut finir dans un commit « Tâches parallèles ».
 - Le budget s'applique à chaque demande : plusieurs onglets dépensent d'autant plus.
 
+### Images
+
+Le graphiste crée les images par le code : sprites rendus avec Blender, textures, masques et particules calculés au pixel, SVG. Il n'y a pas de générateur d'images : les illustrations détaillées sont à importer.
+
 ### Captures
 
 Chaque image regardée par un agent (jeu, modèle, sprite) apparaît dans le chat et dans l'onglet **Captures**, avec son auteur. Elles sont conservées dans `.gamemaker/captures/` du projet (les 200 dernières). Les captures du jeu demandent `xvfb`.
