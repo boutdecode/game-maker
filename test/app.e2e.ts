@@ -255,6 +255,25 @@ describe('application', () => {
     await page.getByLabel('Parler à').selectOption('director');
   });
 
+  it('fait créer un nouvel asset par l’agent qui convient', async () => {
+    fake.script = () => [{ type: 'text', text: 'Étincelle prête.' }];
+    await click('Nouvel asset…');
+    await page.getByLabel('Type d’asset').selectOption('particle');
+    await page.getByLabel('Nom de l’asset').fill('Étincelle dorée');
+    await page.getByLabel('Dossier', { exact: true }).fill('scripts');
+    await see('Le dossier doit être assets/textures');
+    await page.getByLabel('Dossier', { exact: true }).fill('assets/textures/fx');
+    await page.getByLabel('Description').fill('Un halo jaune');
+    await shot('3g-nouvel-asset');
+    await click('Créer');
+    await see('Étincelle prête.');
+    expect(await page.getByLabel('Parler à').inputValue()).toBe('artist');
+    expect(await page.locator('.chat .msg.user').last().innerText()).toMatch(/assets\/textures\/fx\/etincelle_doree\.png\s+Un halo jaune/);
+    expect(await page.locator('.dialog').count()).toBe(0);
+    await page.getByText(/travaille…/).waitFor({ state: 'detached' });
+    await page.getByLabel('Parler à').selectOption('director');
+  });
+
   it('enregistre puis confie à un agent le fichier de l’éditeur', async () => {
     fake.script = () => [{ type: 'text', text: 'Fonction commentée.' }];
     await click('main.gd');

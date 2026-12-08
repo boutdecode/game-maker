@@ -71,7 +71,7 @@ label.inline, .dialog label.inline { display: flex; gap: 8px; align-items: cente
 .commit-view .hunk { color: var(--accent); }
 .commit-view .added { color: #7ec98f; background: #7ec98f1a; }
 .commit-view .removed { color: #e58a8a; background: #e58a8a1a; }
-.import { margin: 8px; width: calc(100% - 16px); }
+.asset-actions { display: grid; gap: 6px; margin: 8px; }
 .tree { list-style: none; margin: 0; padding: 0 0 0 10px; }
 .file { border: 0; background: none; padding: 2px 6px; width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file.selected { background: var(--panel); color: var(--accent); }

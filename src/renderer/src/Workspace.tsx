@@ -8,6 +8,7 @@ import { Commit, History } from './History';
 import { Library } from './Library';
 import { Markdown } from './Markdown';
 import { flatten } from './Mentions';
+import { NewAsset } from './NewAsset';
 import { Preview } from './Preview';
 import { Resizer, useColumns } from './Resizer';
 import { kindOf } from './util';
@@ -37,6 +38,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
   const [active, setActive] = useState('main');
   /** Rôle choisi dans chaque onglet. */
   const [roles, setRoles] = useState<Record<string, RoleId>>({});
+  const [creating, setCreating] = useState(false);
   const columns = useColumns();
   const dirty = useRef(false);
   const logEnd = useRef<HTMLDivElement>(null);
@@ -171,6 +173,12 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
     setRole(to);
   };
 
+  const create = async (to: RoleId, request: string) => {
+    await window.gm.send(active, to, request);
+    setRole(to);
+    setCreating(false);
+  };
+
   const editable = selection?.host === 'project' && kindOf(selection.path) === 'text';
 
   return (
@@ -197,7 +205,10 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
         </nav>
         {tab === 'files' && (
           <>
-            <button className="import" onClick={importAssets}>Importer des assets…</button>
+            <div className="asset-actions">
+              <button disabled={tabBusy} onClick={() => setCreating(true)}>Nouvel asset…</button>
+              <button onClick={importAssets}>Importer des assets…</button>
+            </div>
             <Tree nodes={tree} selected={selection?.host === 'project' ? selection.path : null} onSelect={(path) => select({ host: 'project', path })} />
           </>
         )}
@@ -241,6 +252,11 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
       <Chat chats={data.chats} active={active} onSelect={setActive} onNew={newChat} onRename={renameChat} onClose={closeChat}
         role={roles[active] ?? 'director'} onRole={setRole} paths={flatten(tree)} activity={activity} costUsd={data.costUsd}
         subscription={status?.claude.subscription ?? false} onOpenFile={openFile} onError={onError} />
+
+      {creating && (
+        <NewAsset paths={flatten(tree)} selected={selection?.host === 'project' ? selection.path : null}
+          busy={tabBusy} onCreate={create} onClose={() => setCreating(false)} onError={onError} />
+      )}
 
       <Resizer side="left" width={columns.left} onResize={columns.set} onReset={columns.reset} />
       <Resizer side="right" width={columns.right} onResize={columns.set} onReset={columns.reset} />

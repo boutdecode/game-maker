@@ -73,7 +73,7 @@ En ligne de commande, les questions et la validation se font au clavier (`approv
 
 ### Images
 
-Le graphiste crée les images par le code : sprites rendus avec Blender, textures, masques et particules calculés au pixel, SVG. Il n'y a pas de générateur d'images : les illustrations détaillées sont à importer.
+Le graphiste crée les images par le code : sprites rendus avec Blender, textures, masques et particules calculés au pixel, SVG. Il n'y a pas de générateur d'images : les illustrations détaillées sont à importer. Dans l'onglet **Fichiers**, **Nouvel asset…** demande un asset (image, modèle ou son) à l'agent qui convient, à l'emplacement choisi, dans l'onglet de chat affiché.
 
 ### Captures
 
