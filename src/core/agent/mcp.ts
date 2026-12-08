@@ -28,6 +28,14 @@ export interface StudioOptions {
   capture?: (source: string, kind: CaptureKind, label: string) => void;
 }
 
+// Godot (cache d'import, images à chemin fixe) et Blender ne servent qu'une demande à la fois.
+let queue: Promise<unknown> = Promise.resolve();
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const result = queue.then(run);
+  queue = result.catch(() => {});
+  return result;
+}
+
 export function studioServer(projectDir: string, paths: ToolPaths, { library, planning, capture }: StudioOptions = {}) {
   const godot = new Godot(paths.godot, projectDir);
   const blender = new Blender(paths.blender, projectDir);
@@ -78,35 +86,35 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
     tools: [
       ...planningTools,
       tool('godot_check', 'Importe les ressources et vérifie tous les scripts, scènes et shaders.', {},
-        async () => report(await godot.check())),
+        () => inTurn(async () => report(await godot.check()))),
       tool('godot_run', 'Exécute le jeu sans affichage pendant N images et renvoie les erreurs et le journal.',
         { frames: z.number().int().min(1).max(3600).default(300) },
-        async ({ frames }) => report(await godot.runFrames(frames))),
+        ({ frames }) => inTurn(async () => report(await godot.runFrames(frames)))),
       tool('godot_screenshot', 'Capture une image du jeu après N images (30 par seconde).',
         { frames: z.number().int().min(1).max(600).default(60) },
-        async ({ frames }) => {
+        ({ frames }) => inTurn(async () => {
           const output = '.godot/gamemaker/screenshot.png';
           forget(output);
           return report(await godot.screenshot(output, frames), output, 'game', `Jeu après ${frames} images`);
-        }),
+        })),
       tool('blender_build', 'Exécute un script bpy et exporte en .gltf (modèle) ou .png (sprite, renvoyé en image).',
         {
           script: under('assets/source/', 'py'),
           output: under('assets/(models|sprites)/', 'gltf|png'),
           size: z.number().int().min(16).max(2048).default(256),
         },
-        async ({ script, output, size }) => {
+        ({ script, output, size }) => inTurn(async () => {
           const image = output.endsWith('.png') ? output : undefined;
           if (image) forget(image);
           return report(await blender.build(script, output, size), image, 'sprite', output);
-        }),
+        })),
       tool('blender_preview', 'Rend une image d’un modèle (.gltf, .glb, .fbx, .blend) du projet.',
         { model: z.string() },
-        async ({ model }) => {
+        ({ model }) => inTurn(async () => {
           const output = '.godot/gamemaker/preview.png';
           forget(output);
           return report(await blender.preview(model, output), output, 'model', model);
-        }),
+        })),
       tool('audio_build', 'Exécute un script de synthèse qui écrit un WAV.',
         { script: under('assets/source/audio/', 'py'), output: under('assets/audio/', 'wav') },
         async ({ script, output }) => report(await blender.audio(script, output))),

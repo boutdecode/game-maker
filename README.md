@@ -61,6 +61,16 @@ Pour toute demande au chef de projet : il pose des questions, puis propose un pl
 
 En ligne de commande, les questions et la validation se font au clavier (`approve` et `discard` pour plus tard).
 
+### Plusieurs tâches en parallèle
+
+**+ Nouveau chat** ouvre un onglet dans la colonne de droite, avec ses propres conversations et son propre plan ; un double-clic sur un onglet le renomme. Les onglets travaillent en même temps, **dans le même dossier** : un agent peut voir le travail à moitié fini d'un autre.
+
+- Le premier onglet qui écrit un fichier le réserve jusqu'à la fin de sa demande ; les autres se le voient refuser. `docs/TASKS.md`, `BUGS.md` et `ASSETS.md` restent ouverts à tous.
+- Un seul plan validé s'exécute à la fois. Avec l'option **Branches**, il s'exécute seul : aucun autre onglet ne peut modifier de fichiers pendant ce temps.
+- **Annuler la dernière demande** défait ensemble les demandes qui se sont chevauchées.
+- Chacune a son commit. Ce qu'aucune n'a réservé (fichiers produits par un outil) peut finir dans un commit « Tâches parallèles ».
+- Le budget s'applique à chaque demande : plusieurs onglets dépensent d'autant plus.
+
 ### Captures
 
 Chaque image regardée par un agent (jeu, modèle, sprite) apparaît dans le chat et dans l'onglet **Captures**, avec son auteur. Elles sont conservées dans `.gamemaker/captures/` du projet (les 200 dernières). Les captures du jeu demandent `xvfb`.

@@ -36,20 +36,29 @@ export interface ProjectCard extends Project {
 }
 
 export interface Activity {
-  /** Projet dont un agent est en train de travailler. */
+  /** Projet dont des agents sont en train de travailler. */
   busy: string | null;
-  role: RoleId | null;
+  /** Une entrée par onglet au travail. */
+  runs: { chat: string; role: RoleId }[];
   playing: boolean;
   checking: boolean;
 }
 
-export interface Workspace {
-  project: Project;
-  chats: Partial<Record<RoleId, ChatItem[]>>;
-  costUsd: number;
-  undo: string | null;
+export interface ChatTab {
+  /** « main » pour le premier onglet, qui ne se ferme pas. */
+  id: string;
+  title: string;
+  /** Un fil par rôle. */
+  items: Partial<Record<RoleId, ChatItem[]>>;
   /** Questions ou plan du chef de projet qui attendent l'utilisateur. */
   pending: PlanState | null;
+}
+
+export interface Workspace {
+  project: Project;
+  chats: ChatTab[];
+  costUsd: number;
+  undo: string | null;
 }
 
 export interface FileNode {
@@ -60,7 +69,7 @@ export interface FileNode {
 }
 
 export type StudioEvent =
-  | { type: 'chat'; projectId: string; role: RoleId; item: ChatItem }
+  | { type: 'chat'; projectId: string; chat: string; role: RoleId; item: ChatItem }
   | { type: 'log'; projectId: string; text: string }
   | { type: 'activity'; activity: Activity }
   | { type: 'files'; projectId: string };
@@ -86,10 +95,16 @@ export interface StudioApi {
   mergeBranch(): Promise<void>;
   readFile(path: string): Promise<string>;
   writeFile(path: string, content: string): Promise<void>;
-  send(role: RoleId, prompt: string): Promise<void>;
-  approvePlan(plan: string): Promise<void>;
-  discardPlan(): Promise<void>;
-  stop(): Promise<void>;
+  /** Ouvre un onglet et rend son identifiant. */
+  newChat(): Promise<string>;
+  renameChat(chat: string, title: string): Promise<void>;
+  /** Supprime un onglet et son historique. */
+  closeChat(chat: string): Promise<void>;
+  send(chat: string, role: RoleId, prompt: string): Promise<void>;
+  approvePlan(chat: string, plan: string): Promise<void>;
+  discardPlan(chat: string): Promise<void>;
+  /** Interrompt un onglet, ou tous. */
+  stop(chat?: string): Promise<void>;
   undo(): Promise<string | null>;
   play(): Promise<void>;
   stopGame(): Promise<void>;
@@ -107,7 +122,7 @@ export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   status: true, getSettings: true, saveSettings: true, activity: true,
   listProjects: true, createProject: true, importProject: true, removeProject: true,
   openProject: true, refresh: true, tree: true, captures: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
-  send: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
+  newChat: true, renameChat: true, closeChat: true, send: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
   openGodot: true, openBlender: true, importAssets: true,
   librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,
 };

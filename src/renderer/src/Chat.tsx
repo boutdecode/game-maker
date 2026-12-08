@@ -1,22 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { ROLES } from '../../core/agent/roles';
-import type { Activity, ChatItem, PlanState, RoleId } from '../../shared/api';
+import type { Activity, ChatItem, ChatTab, RoleId } from '../../shared/api';
 import { Thumbnail } from './Captures';
 import { Markdown } from './Markdown';
 import { Mentions } from './Mentions';
 import { Proposal, Questions } from './Plan';
 
 interface Props {
-  projectId: string;
+  chats: ChatTab[];
+  /** Onglet affiché. */
+  active: string;
+  onSelect: (chat: string) => void;
+  onNew: () => void;
+  onRename: (chat: string, title: string) => void;
+  onClose: (chat: string) => void;
   role: RoleId;
   onRole: (role: RoleId) => void;
   /** Fichiers et dossiers proposés après « @ ». */
   paths: string[];
-  chats: Partial<Record<RoleId, ChatItem[]>>;
   activity: Activity;
   costUsd: number;
   subscription: boolean;
-  pending: PlanState | null;
   onOpenFile: (file: string) => void;
   onError: (error: unknown) => void;
 }
@@ -37,23 +41,33 @@ function Item({ item, onOpenFile }: { item: ChatItem; onOpenFile: (file: string)
   }
 }
 
-export function Chat({ projectId, role, onRole, paths, chats, activity, costUsd, subscription, pending, onOpenFile, onError }: Props) {
-  const [text, setText] = useState('');
+export function Chat({ chats, active, onSelect, onNew, onRename, onClose, role, onRole, paths, activity, costUsd, subscription, onOpenFile, onError }: Props) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  /** Onglet dont on saisit le nouveau nom. */
+  const [renaming, setRenaming] = useState<{ chat: string; title: string } | null>(null);
   const end = useRef<HTMLDivElement>(null);
-  const items = chats[role] ?? [];
-  const working = activity.busy === projectId;
+  const chat = chats.find((tab) => tab.id === active)!;
+  const items = chat.items[role] ?? [];
+  const text = drafts[active] ?? '';
+  const setText = (value: string) => setDrafts((current) => ({ ...current, [active]: value }));
+  const working = activity.runs.find((run) => run.chat === active);
+
+  const waiting = role === 'director' && !working ? chat.pending : null;
 
   // Accolades obligatoires : scrollIntoView renvoie une promesse, que React prendrait pour un nettoyage.
-  const waiting = role === 'director' && !activity.busy ? pending : null;
-
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [items.length, role, waiting?.plan, waiting?.questions]);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [items.length, active, role, waiting?.plan, waiting?.questions]);
 
   const run = (action: Promise<unknown>) => void action.catch(onError);
 
+  const rename = () => {
+    if (renaming?.title.trim()) onRename(renaming.chat, renaming.title);
+    setRenaming(null);
+  };
+
   const send = async () => {
-    if (!text.trim() || activity.busy) return;
+    if (!text.trim() || working) return;
     try {
-      await window.gm.send(role, text);
+      await window.gm.send(active, role, text);
       setText('');
     } catch (error) {
       onError(error);
@@ -62,6 +76,31 @@ export function Chat({ projectId, role, onRole, paths, chats, activity, costUsd,
 
   return (
     <section className="chat">
+      <nav className="chat-tabs" aria-label="Conversations">
+        {chats.map((tab) => (
+          <span key={tab.id} className={tab.id === active ? 'selected' : ''}>
+            {renaming?.chat === tab.id ? (
+              <input aria-label="Nom de l’onglet" value={renaming.title} maxLength={40} autoFocus
+                onFocus={(e) => e.target.select()} onBlur={rename}
+                onChange={(e) => setRenaming({ chat: tab.id, title: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') rename();
+                  if (e.key === 'Escape') setRenaming(null);
+                }} />
+            ) : (
+              <button className="open" title={`${tab.title} (double-clic pour renommer)`} aria-current={tab.id === active}
+                onClick={() => onSelect(tab.id)} onDoubleClick={() => setRenaming({ chat: tab.id, title: tab.title })}>
+                {activity.runs.some((other) => other.chat === tab.id) && <span className="dot" role="img" aria-label="au travail">● </span>}
+                {tab.title}
+              </button>
+            )}
+            {tab.id !== 'main' && !activity.runs.some((other) => other.chat === tab.id) && (
+              <button className="close" aria-label={`Fermer ${tab.title}`} onClick={() => onClose(tab.id)}>×</button>
+            )}
+          </span>
+        ))}
+        <button className="new" onClick={onNew}>+ Nouveau chat</button>
+      </nav>
       <div className="bar">
         <label className="inline">Parler à
           <select value={role} onChange={(e) => onRole(e.target.value as RoleId)}>
@@ -74,25 +113,25 @@ export function Chat({ projectId, role, onRole, paths, chats, activity, costUsd,
         {items.length === 0 && <p className="muted">{ROLES[role].description} Décrivez ce que vous voulez.</p>}
         {items.map((item, index) => <Item key={index} item={item} onOpenFile={onOpenFile} />)}
         {waiting?.questions && (
-          <Questions key={JSON.stringify(waiting.questions)} questions={waiting.questions}
-            onAnswer={(answers) => run(window.gm.send('director', answers))} />
+          <Questions key={active + JSON.stringify(waiting.questions)} questions={waiting.questions}
+            onAnswer={(answers) => run(window.gm.send(active, 'director', answers))} />
         )}
         {waiting?.plan && (
-          <Proposal key={waiting.plan} plan={waiting.plan}
-            onApprove={(plan) => run(window.gm.approvePlan(plan))} onDiscard={() => run(window.gm.discardPlan())} />
+          <Proposal key={active + waiting.plan} plan={waiting.plan}
+            onApprove={(plan) => run(window.gm.approvePlan(active, plan))} onDiscard={() => run(window.gm.discardPlan(active))} />
         )}
         <div ref={end} />
       </div>
       {working && (
         <div className="working">
-          <span>{title(activity.role ?? 'director')} travaille…</span>
-          <button onClick={() => void window.gm.stop().catch(onError)}>Interrompre</button>
+          <span>{title(working.role)} travaille…</span>
+          <button onClick={() => void window.gm.stop(active).catch(onError)}>Interrompre</button>
         </div>
       )}
       <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
-        <Mentions value={text} paths={paths} onChange={setText} onSubmit={() => void send()}
+        <Mentions key={active} value={text} paths={paths} onChange={setText} onSubmit={() => void send()}
           placeholder={waiting?.plan ? 'Vos remarques sur le plan…' : 'Votre demande (@ pour citer un fichier, Ctrl+Entrée pour envoyer)'} />
-        <button className="primary" disabled={!text.trim() || activity.busy !== null}>Envoyer</button>
+        <button className="primary" disabled={!text.trim() || working !== undefined}>Envoyer</button>
       </form>
     </section>
   );

@@ -76,7 +76,7 @@ export class History {
       this.git(['symbolic-ref', 'HEAD', 'refs/heads/main']);
     }
     this.exclude();
-    if (created) this.record(message, '.');
+    if (created) this.record(message, ['.']);
   }
 
   /** Sans toucher au .gitignore de l'utilisateur. */
@@ -90,20 +90,29 @@ export class History {
     writeFileSync(file, `${content}${content && !content.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
   }
 
-  /** Commite le projet, ou un seul de ses fichiers. Rend faux s'il n'y avait rien à faire. */
-  commit(message: string, file = '.'): boolean {
+  /** Commite le projet, ou seulement les chemins donnés. Rend faux s'il n'y avait rien à faire. */
+  commit(message: string, files: string | string[] = '.'): boolean {
     this.ensure();
-    return this.record(message, file);
+    return this.record(message, typeof files === 'string' ? [files] : this.existing(files));
   }
 
-  private record(message: string, file: string): boolean {
+  /** Parmi des chemins, ceux que git peut commiter : un fichier réservé n'a pas forcément été écrit. */
+  private existing(files: string[]): string[] {
+    if (!files.length) return [];
+    const found = this.git(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...files]);
+    return [...new Set(found.split('\0').filter(Boolean))];
+  }
+
+  private record(message: string, files: string[]): boolean {
+    // Sans chemin, git commiterait tout.
+    if (!files.length) return false;
     // Un merge, un rebase ou une HEAD détachée appartiennent à l'utilisateur : on n'y touche pas.
     if (!this.succeeds(['symbolic-ref', '--quiet', 'HEAD'])) return false;
     if (IN_PROGRESS.some((name) => existsSync(this.gitPath(name)))) return false;
     if (this.git(['ls-files', '--unmerged']) !== '') return false;
-    if (this.git(['status', '--porcelain', '--untracked-files=all', '--', file]) === '') return false;
-    this.git(['add', '-A', '--', file]);
-    this.git(['commit', '--quiet', '-m', message.trim() || 'Modifications', '--', file], this.identity());
+    if (this.git(['status', '--porcelain', '--untracked-files=all', '--', ...files]) === '') return false;
+    this.git(['add', '-A', '--', ...files]);
+    this.git(['commit', '--quiet', '-m', message.trim() || 'Modifications', '--', ...files], this.identity());
     return true;
   }
 
@@ -203,9 +212,11 @@ export class History {
 }
 
 /** Commit qui ne fait jamais échouer l'action en cours. */
-export function saveHistory(dir: string, message: string, report: (text: string) => void = console.warn, file?: string): boolean {
+export function saveHistory(
+  dir: string, message: string, report: (text: string) => void = console.warn, files?: string | string[],
+): boolean {
   try {
-    return new History(dir).commit(message, file);
+    return new History(dir).commit(message, files);
   } catch (error) {
     report(`Historique git : ${(error as Error).message}`);
     return false;

@@ -305,6 +305,31 @@ describe('application', () => {
     await shot('4-bibliotheque');
   });
 
+  it('mène une seconde conversation dans son onglet', async () => {
+    fake.script = () => [{ type: 'text', text: 'Réponse du second onglet.' }];
+    await click('+ Nouveau chat');
+    await see(/Décrivez ce que vous voulez/);
+    await page.getByLabel('Parler à').selectOption('developer');
+    await page.getByLabel('Votre demande').fill('Seconde tâche');
+    await click('Envoyer');
+    await see('Réponse du second onglet.');
+    await page.getByText(/travaille…/).waitFor({ state: 'detached' });
+    await shot('4b-onglets');
+    const tabs = page.getByRole('navigation', { name: 'Conversations' });
+    await tabs.getByRole('button', { name: 'Principal' }).click();
+    await page.getByText('Réponse du second onglet.').waitFor({ state: 'detached' });
+    await tabs.getByRole('button', { name: 'Seconde tâche', exact: true }).click();
+    await see('Réponse du second onglet.');
+    await tabs.getByRole('button', { name: 'Seconde tâche', exact: true }).dblclick();
+    await page.getByLabel('Nom de l’onglet').fill('Ennemis');
+    await page.getByLabel('Nom de l’onglet').press('Enter');
+    await tabs.getByRole('button', { name: 'Ennemis', exact: true }).dblclick();
+    await page.getByLabel('Nom de l’onglet').fill('abandonné');
+    await page.getByLabel('Nom de l’onglet').press('Escape');
+    await click('Fermer Ennemis');
+    await tabs.getByRole('button', { name: 'Ennemis', exact: true }).waitFor({ state: 'detached' });
+  });
+
   it('passe d’un projet à l’autre en gardant les conversations', async () => {
     await click('← Projets');
     await create('Plateforme', '2d');

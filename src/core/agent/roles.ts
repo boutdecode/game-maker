@@ -102,5 +102,6 @@ export function systemPrompt(role: Role, kind: GameKind): string {
 Projet : jeu Godot 4.7 en ${kind.toUpperCase()}, le dossier courant est la racine du projet (res://). Utilise des chemins relatifs.
 Dans une demande, « @chemin » désigne un fichier ou un dossier du projet.
 Tu peux écrire uniquement dans : ${role.writes.join(', ')}.
+D'autres agents modifient peut-être le projet en même temps : ne corrige pas les erreurs de fichiers sans rapport avec ta demande, signale-les.
 Mémoire commune de l'équipe : docs/PLAN.md (plan validé), docs/GDD.md, docs/TASKS.md, docs/BUGS.md, docs/ASSETS.md. Réponds en français.`;
 }

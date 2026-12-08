@@ -6,7 +6,8 @@ import { PLANNING_TOOLS, ROLES, type Role, type RoleId } from './roles';
 
 export const STUDIO_PREFIX = 'mcp__studio__';
 
-function relative(projectDir: string, target: string): string {
+/** Chemin d’un fichier du projet, depuis sa racine et avec des « / ». */
+export function relative(projectDir: string, target: string): string {
   return path.relative(realpathSync(projectDir), resolveInside(projectDir, target)).split(path.sep).join('/');
 }
 

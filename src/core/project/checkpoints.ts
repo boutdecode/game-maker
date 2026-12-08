@@ -58,6 +58,13 @@ export class Checkpoints {
     this.git(['update-ref', PREFIX + id + (branch ? `/${branch}` : ''), commit]);
   }
 
+  /** Renomme le dernier point de sauvegarde de la branche, partagé par des demandes parallèles. */
+  relabel(label: string): void {
+    const last = this.list()[0];
+    if (!last) return;
+    this.git(['update-ref', last.ref, this.git(['commit-tree', `${last.ref}^{tree}`, '-m', label])]);
+  }
+
   private all(): { ref: string; label: string }[] {
     const out = this.git(['for-each-ref', '--sort=-refname', '--format=%(refname)%09%(subject)', PREFIX]);
     return out ? out.split('\n').map((line) => {

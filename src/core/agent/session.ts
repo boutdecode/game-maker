@@ -9,7 +9,8 @@ import type { ToolPaths } from '../tools/locate';
 import type { AssetLibrary } from '../library/library';
 import { resolveInside } from '../paths';
 import { claudeEnv } from './claude';
-import { checkToolUse, STUDIO_PREFIX } from './guard';
+import type { Ticket } from './coordinator';
+import { checkToolUse, relative, STUDIO_PREFIX } from './guard';
 import { studioServer, type Planning, type Question } from './mcp';
 import { PLANNING_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, TEAM, systemPrompt, type Role, type RoleId } from './roles';
 
@@ -38,6 +39,10 @@ export type AgentEvent =
 
 export interface Request {
   project: Project;
+  /** Onglet de la conversation ; « main » par défaut. */
+  chat?: string;
+  /** Présent quand d'autres demandes peuvent travailler en même temps. */
+  ticket?: Ticket;
   /** « director » prépare un plan puis délègue à l'équipe ; un autre rôle travaille seul. */
   role: RoleId;
   prompt: string;
@@ -58,10 +63,18 @@ export interface Request {
   onEvent: (event: AgentEvent) => void;
 }
 
-interface State {
+export const MAIN_CHAT = 'main';
+
+/** Ce qu'un onglet garde d'une demande à l'autre. */
+export interface Thread {
   sessions: Partial<Record<RoleId, string>>;
-  costUsd: number;
   plan?: PlanState;
+}
+
+/** L'onglet principal est à la racine ; les autres dans `chats`. */
+interface State extends Thread {
+  costUsd: number;
+  chats?: Record<string, Thread>;
 }
 
 export function readState(projectDir: string): State {
@@ -74,9 +87,26 @@ function writeState(projectDir: string, state: State): void {
   writeFileSync(path.join(projectDir, '.gamemaker/state.json'), JSON.stringify(state, null, 2));
 }
 
-export function discardPlan(projectDir: string): void {
+export function threadOf(state: State, chat = MAIN_CHAT): Thread {
+  if (chat === MAIN_CHAT) return state;
+  state.chats ??= {};
+  return (state.chats[chat] ??= { sessions: {} });
+}
+
+/** Relit, modifie et réécrit sans rendre la main : les demandes parallèles ne s'écrasent pas. */
+function updateThread(projectDir: string, chat: string | undefined, change: (thread: Thread, state: State) => void): void {
   const state = readState(projectDir);
-  delete state.plan;
+  change(threadOf(state, chat), state);
+  writeState(projectDir, state);
+}
+
+export function discardPlan(projectDir: string, chat?: string): void {
+  updateThread(projectDir, chat, (thread) => { delete thread.plan; });
+}
+
+export function forgetThread(projectDir: string, chat: string): void {
+  const state = readState(projectDir);
+  delete state.chats?.[chat];
   writeState(projectDir, state);
 }
 
@@ -86,9 +116,13 @@ function planningFor(request: Request): Planning {
   const dir = request.project.dir;
   const update = (change: (plan: PlanState) => string | null) => {
     const state = readState(dir);
-    const plan = state.plan ?? { answered: false };
+    const thread = threadOf(state, request.chat);
+    const plan = thread.plan ?? { answered: false };
     const refusal = change(plan);
-    if (!refusal) writeState(dir, { ...state, plan });
+    if (!refusal) {
+      thread.plan = plan;
+      writeState(dir, state);
+    }
     return refusal;
   };
   return {
@@ -108,20 +142,51 @@ function planningFor(request: Request): Planning {
   };
 }
 
+/** Réserve le fichier qu'un outil va écrire ; rend la raison d'un refus. */
+function reserve({ ticket, project }: Request, tool: string, input: unknown): string | null {
+  const args = (input ?? {}) as Record<string, unknown>;
+  const target = tool === 'Write' || tool === 'Edit' ? args.file_path
+    : tool === `${STUDIO_PREFIX}blender_build` || tool === `${STUDIO_PREFIX}audio_build` ? args.output
+      : undefined;
+  if (!ticket || typeof target !== 'string') return null;
+  try {
+    return ticket.claim(relative(project.dir, target));
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+/** Fichiers à commiter pour ce qu'une demande a écrit, avec ceux que Godot et Blender y ajoutent. */
+const companions = (files: string[]) => files.flatMap((file) => [
+  file, `${file}.import`, `${file}.uid`, ...(file.endsWith('.gltf') ? [file.replace(/gltf$/, 'bin')] : []),
+]);
+
+function commitRequest({ project, ticket, onWarning }: Request, label: string): void {
+  const written = ticket?.written();
+  if (!written?.overlapped) {
+    saveHistory(project.dir, label, onWarning);
+    return;
+  }
+  saveHistory(project.dir, label, onWarning, companions(written.files));
+  // La dernière ramasse ce qu'aucune n'a réservé.
+  if (!written.others) saveHistory(project.dir, 'Tâches parallèles', onWarning);
+}
+
 export function buildOptions(request: Request): Options {
   const { project, role: mainRole } = request;
   const role: Role = ROLES[mainRole];
   const planning = isPlanning(request);
   const team = mainRole === 'director' && !planning;
 
-  // Un seul agent travaille à la fois : le dernier appel autorisé désigne l'auteur d'une capture.
+  // Les rôles d'une demande travaillent un par un : le dernier appel autorisé désigne l'auteur d'une capture.
   let author: RoleId = mainRole;
 
   const guard: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
     // Dans un sous-agent, agent_type désigne le rôle ; sinon c'est l'agent principal.
     const actor = input.agent_id ? (input.agent_type ?? 'inconnu') : mainRole;
-    const reason = checkToolUse(actor, input.tool_name, input.tool_input, project.dir, planning);
+    const reason = checkToolUse(actor, input.tool_name, input.tool_input, project.dir, planning)
+      ?? reserve(request, input.tool_name, input.tool_input);
     if (!reason) {
       if (input.tool_name.startsWith(STUDIO_PREFIX)) author = actor as RoleId;
       return {};
@@ -169,7 +234,7 @@ export function buildOptions(request: Request): Options {
     settingSources: [],
     skills: [],
     hooks: { PreToolUse: [{ hooks: [guard] }] },
-    resume: readState(project.dir).sessions[mainRole],
+    resume: threadOf(readState(project.dir), request.chat).sessions[mainRole],
     maxTurns: request.maxTurns ?? 100,
     maxBudgetUsd: request.maxBudgetUsd ?? 5,
     abortController: request.abort,
@@ -215,28 +280,31 @@ export async function runRequest(request: Request): Promise<void> {
   let label: string | undefined;
   if (isPlanning(request)) {
     // Un message reçu pendant que des questions attendent en est la réponse.
-    const state = readState(project.dir);
-    if (state.plan?.questions) {
-      state.plan = { answered: true };
-      writeState(project.dir, state);
+    if (threadOf(readState(project.dir), request.chat).plan?.questions) {
+      updateThread(project.dir, request.chat, (thread) => { thread.plan = { answered: true }; });
     }
   } else {
     label = (approved === undefined ? prompt.split('\n')[0]!.slice(0, 80) : 'exécution du plan validé') || 'demande';
-    saveHistory(project.dir, 'Modifications hors agent', request.onWarning);
+    const group = request.ticket?.start(label) ?? { first: true, label };
+    // Avec une autre demande en cours, ce qui n'est pas commité est son travail.
+    if (group.first) saveHistory(project.dir, 'Modifications hors agent', request.onWarning);
     // Avant tout le reste : si la branche ne peut pas être créée, rien n'est développé.
     let branch: string | undefined;
     if (approved !== undefined && request.branches) {
       const history = new History(project.dir);
-      const previous = readState(project.dir).plan?.branch;
+      const previous = threadOf(readState(project.dir), request.chat).plan?.branch;
       if (previous && history.branches().all.includes(previous)) history.switchTo(branch = previous);
       else branch = history.createBranch(approved);
       onEvent({ type: 'tool', role, name: 'git_branch', detail: branch });
     }
-    new Checkpoints(project.dir).save(label);
+    const checkpoints = new Checkpoints(project.dir);
+    if (group.first) checkpoints.save(label);
+    else checkpoints.relabel(group.label);
     if (approved !== undefined) {
-      writeState(project.dir, { ...readState(project.dir), plan: { answered: true, plan: approved, branch } });
+      updateThread(project.dir, request.chat, (thread) => { thread.plan = { answered: true, plan: approved, branch }; });
       mkdirSync(path.join(project.dir, 'docs'), { recursive: true });
       writeFileSync(resolveInside(project.dir, 'docs/PLAN.md'), `${approved}\n`);
+      request.ticket?.claim('docs/PLAN.md');
       prompt = execution(approved, prompt);
     }
   }
@@ -246,13 +314,13 @@ export async function runRequest(request: Request): Promise<void> {
     for await (const message of query({ prompt, options: buildOptions(request) })) {
       translate(message);
       if (message.type !== 'result') continue;
-      const state = readState(project.dir);
-      state.sessions[role] = message.session_id;
-      state.costUsd += message.total_cost_usd;
       const ok = message.subtype === 'success' && !message.is_error;
-      // Un plan mené à bien est clos ; en cas d'échec il reste à valider pour reprendre.
-      if (ok && approved !== undefined) delete state.plan;
-      writeState(project.dir, state);
+      updateThread(project.dir, request.chat, (thread, state) => {
+        thread.sessions[role] = message.session_id;
+        state.costUsd += message.total_cost_usd;
+        // Un plan mené à bien est clos ; en cas d'échec il reste à valider pour reprendre.
+        if (ok && approved !== undefined) delete thread.plan;
+      });
       reported = true;
       onEvent({
         type: 'done', ok, costUsd: message.total_cost_usd,
@@ -263,6 +331,6 @@ export async function runRequest(request: Request): Promise<void> {
     // Le SDK lève après un résultat d'erreur déjà signalé.
     if (!reported) onEvent({ type: 'done', ok: false, costUsd: 0, error: (error as Error).message });
   } finally {
-    if (label) saveHistory(project.dir, label, request.onWarning);
+    if (label) commitRequest(request, label);
   }
 }

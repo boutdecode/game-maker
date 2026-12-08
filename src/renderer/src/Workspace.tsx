@@ -34,11 +34,15 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
   const [selection, setSelection] = useState<Selection | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
-  const [role, setRole] = useState<RoleId>('director');
+  const [active, setActive] = useState('main');
+  /** Rôle choisi dans chaque onglet. */
+  const [roles, setRoles] = useState<Record<string, RoleId>>({});
   const columns = useColumns();
   const dirty = useRef(false);
   const logEnd = useRef<HTMLDivElement>(null);
   const working = activity.busy === project.id;
+  const tabBusy = activity.runs.some((run) => run.chat === active);
+  const setRole = (role: RoleId) => setRoles((current) => ({ ...current, [active]: role }));
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -48,7 +52,13 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
         if (event.item.type === 'note') setVersion((v) => v + 1);
         setData((current) => ({
           ...current,
-          chats: { ...current.chats, [event.role]: [...(current.chats[event.role] ?? []), event.item] },
+          chats: current.chats.map((chat) => (chat.id !== event.chat ? chat : {
+            ...chat,
+            // Le titre vient du premier message, comme au rechargement.
+            title: chat.title === 'Nouveau chat' && event.item.type === 'user'
+              ? event.item.text.trim().split('\n')[0]!.slice(0, 40) : chat.title,
+            items: { ...chat.items, [event.role]: [...(chat.items[event.role] ?? []), event.item] },
+          })),
         }));
       } else if (event.type === 'log') {
         setLogs((current) => [...current.slice(-400), event.text]);
@@ -67,12 +77,17 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
     let stale = false;
     window.gm.tree().then((nodes) => !stale && setTree(nodes)).catch(onError);
     window.gm.refresh()
-      .then((fresh) => !stale && setData((current) => ({ ...current, costUsd: fresh.costUsd, undo: fresh.undo, pending: fresh.pending })))
+      .then((fresh) => !stale && setData((current) => ({
+        ...current,
+        costUsd: fresh.costUsd,
+        undo: fresh.undo,
+        chats: current.chats.map((chat) => ({ ...chat, pending: fresh.chats.find((other) => other.id === chat.id)?.pending ?? null })),
+      })))
       .catch(onError);
     Promise.all(['docs/TASKS.md', 'docs/BUGS.md'].map((file) => window.gm.readFile(file).catch(() => '')))
       .then((parts) => !stale && setNotes(parts.filter(Boolean).join('\n')));
     return () => { stale = true; };
-  }, [version, activity.busy, onError]);
+  }, [version, activity.runs.length, onError]);
 
   useEffect(() => { logEnd.current?.scrollIntoView({ block: 'end' }); }, [logs.length]);
 
@@ -108,6 +123,26 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
     run(() => window.gm.mergeBranch())();
   };
 
+  const newChat = run(async () => {
+    const id = await window.gm.newChat();
+    setData((current) => ({ ...current, chats: [...current.chats, { id, title: 'Nouveau chat', items: {}, pending: null }] }));
+    setActive(id);
+  });
+
+  const renameChat = (id: string, name: string) => run(async () => {
+    await window.gm.renameChat(id, name);
+    setData((current) => ({ ...current, chats: current.chats.map((chat) => (chat.id === id ? { ...chat, title: name.trim().slice(0, 40) } : chat)) }));
+  })();
+
+  const closeChat = (id: string) => {
+    if (!window.confirm('Fermer cet onglet ? Sa conversation est supprimée, pas les fichiers qu’il a modifiés.')) return;
+    run(async () => {
+      await window.gm.closeChat(id);
+      setData((current) => ({ ...current, chats: current.chats.filter((chat) => chat.id !== id) }));
+      setActive((current) => (current === id ? 'main' : current));
+    })();
+  };
+
   const drop = (event: React.DragEvent) => {
     event.preventDefault();
     const files = [...event.dataTransfer.files].map((file) => window.gm.pathForFile(file)).filter(Boolean);
@@ -132,7 +167,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
     const { host, path } = selection!;
     if (host === 'git') return;
     const file = host === 'library' ? await window.gm.libraryAdd(path) : path;
-    await window.gm.send(to, `${request}\n\nFichier concerné : ${file}`);
+    await window.gm.send(active, to, `${request}\n\nFichier concerné : ${file}`);
     setRole(to);
   };
 
@@ -185,11 +220,11 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
         {!selection && <p className="muted pad">Choisissez un fichier, ou glissez ici des assets (FBX, glTF, images, sons).</p>}
         {selection && editable && (
           <Editor key={selection.path} file={selection.path} version={version} onDirty={(value) => { dirty.current = value; }}
-            busy={activity.busy !== null} onAsk={ask} onError={onError} />
+            busy={tabBusy} onAsk={ask} onError={onError} />
         )}
         {selection?.host === 'git' && <Commit hash={selection.path} onError={onError} />}
         {selection && selection.host !== 'git' && !editable && <Preview host={selection.host} file={selection.path} version={version}
-          busy={activity.busy !== null} onAsk={ask} onError={onError} />}
+          busy={tabBusy} onAsk={ask} onError={onError} />}
       </main>
 
       <footer>
@@ -203,7 +238,8 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
         </div>
       </footer>
 
-      <Chat projectId={project.id} role={role} onRole={setRole} paths={flatten(tree)} chats={data.chats} activity={activity} costUsd={data.costUsd} pending={data.pending}
+      <Chat chats={data.chats} active={active} onSelect={setActive} onNew={newChat} onRename={renameChat} onClose={closeChat}
+        role={roles[active] ?? 'director'} onRole={setRole} paths={flatten(tree)} activity={activity} costUsd={data.costUsd}
         subscription={status?.claude.subscription ?? false} onOpenFile={openFile} onError={onError} />
 
       <Resizer side="left" width={columns.left} onResize={columns.set} onReset={columns.reset} />

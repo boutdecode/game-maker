@@ -1,10 +1,11 @@
 /** Service de l'application, indépendant d'Electron pour pouvoir être testé. */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { claudeAuth, locateClaude } from '../core/agent/claude';
+import { Coordinator, type Ticket } from '../core/agent/coordinator';
 import { ROLES } from '../core/agent/roles';
-import { DEFAULT_MODEL, discardPlan, readState, runRequest } from '../core/agent/session';
+import { DEFAULT_MODEL, discardPlan, forgetThread, MAIN_CHAT, readState, runRequest, threadOf } from '../core/agent/session';
 import { CAPTURES_DIR, listCaptures } from '../core/captures';
 import { importExternal } from '../core/library/external';
 import { AssetLibrary } from '../core/library/library';
@@ -15,17 +16,21 @@ import { ProjectRegistry } from '../core/project/registry';
 import { findXvfb, Godot } from '../core/tools/godot';
 import { locateTools } from '../core/tools/locate';
 import type {
-  Activity, AssetType, ChatItem, FileNode, GameKind, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
+  Activity, AssetType, ChatItem, ChatTab, FileNode, GameKind, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
 } from '../shared/api';
 
 const MAX_TEXT = 2_000_000;
 const AUTOSAVE_MS = 5 * 60_000;
 const HIDDEN = /^\.|\.(import|uid)$/;
+const CHAT_ID = /^c\d+$/;
+const NEW_CHAT = 'Nouveau chat';
 
 export class Studio implements StudioApi {
   private readonly registry: ProjectRegistry;
   private current: Project | null = null;
-  private run: { projectId: string; role: RoleId; abort: AbortController; done: Promise<void> } | null = null;
+  /** Demandes en cours, une par onglet au plus. */
+  private readonly runs = new Map<string, { projectId: string; role: RoleId; abort: AbortController; done: Promise<void> }>();
+  private readonly coordinator = new Coordinator();
   private game: ChildProcess | null = null;
   private checking = false;
   private readonly autosaveTimer: NodeJS.Timeout;
@@ -83,8 +88,8 @@ export class Studio implements StudioApi {
 
   async activity(): Promise<Activity> {
     return {
-      busy: this.run?.projectId ?? null,
-      role: this.run?.role ?? null,
+      busy: this.runs.values().next().value?.projectId ?? null,
+      runs: [...this.runs].map(([chat, { role }]) => ({ chat, role })),
       playing: this.game !== null,
       checking: this.checking,
     };
@@ -118,7 +123,7 @@ export class Studio implements StudioApi {
   }
 
   async removeProject(id: string): Promise<void> {
-    if (this.run?.projectId === id) await this.stop();
+    if (this.current?.id === id) await this.stop();
     if (this.current?.id === id) {
       await this.stopGame();
       this.current = null;
@@ -132,7 +137,7 @@ export class Studio implements StudioApi {
     if (!project) throw new Error('Projet introuvable.');
     if (!existsSync(path.join(project.dir, 'project.godot'))) throw new Error(`Dossier introuvable : ${project.dir}`);
     if (this.current && this.current.id !== id) {
-      if (this.run) await this.stop();
+      await this.stop();
       await this.stopGame();
       this.autosave();
     }
@@ -153,18 +158,11 @@ export class Studio implements StudioApi {
 
   async refresh(): Promise<Workspace> {
     const project = this.project();
-    const chats: Workspace['chats'] = {};
-    for (const role of Object.keys(ROLES) as RoleId[]) {
-      const file = this.chatFile(project, role);
-      if (!existsSync(file)) continue;
-      chats[role] = readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(-500)
-        .map((line) => JSON.parse(line) as ChatItem);
-    }
+    const state = readState(project.dir);
     return {
       project,
-      chats,
-      costUsd: readState(project.dir).costUsd,
-      pending: readState(project.dir).plan ?? null,
+      chats: this.chatIds(project).map((id) => this.loadChat(project, id, threadOf(state, id).plan ?? null)),
+      costUsd: state.costUsd,
       undo: new Checkpoints(project.dir).list()[0]?.label ?? null,
     };
   }
@@ -180,7 +178,7 @@ export class Studio implements StudioApi {
   /** Rattrape ce qui a changé hors de l'application (éditeur Godot, Blender…). */
   autosave(): void {
     const project = this.current;
-    if (!project || this.run || !existsSync(path.join(project.dir, 'project.godot'))) return;
+    if (!project || this.runs.size || !existsSync(path.join(project.dir, 'project.godot'))) return;
     this.commit(project, 'Sauvegarde automatique');
   }
 
@@ -197,7 +195,7 @@ export class Studio implements StudioApi {
   }
 
   async switchBranch(branch: string): Promise<void> {
-    if (this.run) throw new Error('Arrêtez l’agent avant de changer de branche.');
+    if (this.runs.size) throw new Error('Arrêtez l’agent avant de changer de branche.');
     const project = this.project();
     // Le travail en cours reste sur la branche qu'on quitte.
     this.autosave();
@@ -207,7 +205,7 @@ export class Studio implements StudioApi {
   }
 
   async mergeBranch(): Promise<void> {
-    if (this.run) throw new Error('Arrêtez l’agent avant de fusionner.');
+    if (this.runs.size) throw new Error('Arrêtez l’agent avant de fusionner.');
     const project = this.project();
     this.autosave();
     try {
@@ -264,50 +262,120 @@ export class Studio implements StudioApi {
 
   // --- Agents -----------------------------------------------------------
 
-  private chatFile(project: Project, role: RoleId): string {
-    return path.join(project.dir, '.gamemaker/chats', `${role}.jsonl`);
+  private chatDir(project: Project, chat: string): string {
+    if (chat !== MAIN_CHAT && !CHAT_ID.test(chat)) throw new Error('Onglet inconnu.');
+    return path.join(project.dir, '.gamemaker/chats', chat === MAIN_CHAT ? '' : chat);
   }
 
-  private record(project: Project, role: RoleId, item: ChatItem): void {
-    const file = this.chatFile(project, role);
-    mkdirSync(path.dirname(file), { recursive: true });
-    appendFileSync(file, `${JSON.stringify(item)}\n`);
-    this.emit({ type: 'chat', projectId: project.id, role, item });
+  /** Le principal, puis les autres du plus ancien au plus récent. */
+  private chatIds(project: Project): string[] {
+    const dir = this.chatDir(project, MAIN_CHAT);
+    const others = existsSync(dir) ? readdirSync(dir).filter((name) => CHAT_ID.test(name)).sort() : [];
+    return [MAIN_CHAT, ...others];
+  }
+
+  private loadChat(project: Project, id: string, pending: ChatTab['pending']): ChatTab {
+    const items: ChatTab['items'] = {};
+    for (const role of Object.keys(ROLES) as RoleId[]) {
+      const file = path.join(this.chatDir(project, id), `${role}.jsonl`);
+      if (!existsSync(file)) continue;
+      items[role] = readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(-500)
+        .map((line) => JSON.parse(line) as ChatItem);
+    }
+    return { id, title: this.chatTitle(project, id), items, pending };
+  }
+
+  /** Le nom choisi, sinon le début du premier message envoyé dans l'onglet. */
+  private chatTitle(project: Project, chat: string): string {
+    const file = path.join(this.chatDir(project, chat), 'title');
+    if (existsSync(file)) return readFileSync(file, 'utf8');
+    return chat === MAIN_CHAT ? 'Principal' : NEW_CHAT;
+  }
+
+  private record(project: Project, chat: string, role: RoleId, item: ChatItem): void {
+    const dir = this.chatDir(project, chat);
+    mkdirSync(dir, { recursive: true });
+    const title = path.join(dir, 'title');
+    if (chat !== MAIN_CHAT && item.type === 'user' && !existsSync(title)) {
+      writeFileSync(title, item.text.trim().split('\n')[0]!.slice(0, 40));
+    }
+    appendFileSync(path.join(dir, `${role}.jsonl`), `${JSON.stringify(item)}\n`);
+    this.emit({ type: 'chat', projectId: project.id, chat, role, item });
+  }
+
+  private openChat(chat: string): Project {
+    const project = this.project();
+    if (!existsSync(this.chatDir(project, chat)) && chat !== MAIN_CHAT) throw new Error('Onglet inconnu.');
+    return project;
+  }
+
+  async newChat(): Promise<string> {
+    const project = this.project();
+    let stamp = Date.now();
+    while (existsSync(this.chatDir(project, `c${stamp}`))) stamp++;
+    mkdirSync(this.chatDir(project, `c${stamp}`), { recursive: true });
+    return `c${stamp}`;
+  }
+
+  async renameChat(chat: string, title: string): Promise<void> {
+    const name = title.trim().slice(0, 40);
+    if (!name) throw new Error('Nom d’onglet vide.');
+    const dir = this.chatDir(this.openChat(chat), chat);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'title'), name);
+  }
+
+  async closeChat(chat: string): Promise<void> {
+    if (chat === MAIN_CHAT) throw new Error('L’onglet principal ne se ferme pas.');
+    if (this.runs.has(chat)) throw new Error('Arrêtez l’agent avant de fermer l’onglet.');
+    const project = this.openChat(chat);
+    rmSync(this.chatDir(project, chat), { recursive: true, force: true });
+    forgetThread(project.dir, chat);
   }
 
   /** Démarre une demande et rend la main aussitôt ; la suite arrive en évènements. */
-  async send(role: RoleId, prompt: string): Promise<void> {
+  async send(chat: string, role: RoleId, prompt: string): Promise<void> {
     if (!Object.hasOwn(ROLES, role)) throw new Error(`Rôle inconnu : ${role}`);
     if (!prompt.trim()) throw new Error('Demande vide.');
-    await this.start(role, prompt);
+    await this.start(chat, role, prompt);
   }
 
   /** Fait exécuter par l'équipe le plan, éventuellement retouché par l'utilisateur. */
-  async approvePlan(plan: string): Promise<void> {
-    if (!readState(this.project().dir).plan?.plan) throw new Error('Aucun plan à valider.');
+  async approvePlan(chat: string, plan: string): Promise<void> {
+    const project = this.openChat(chat);
+    if (!threadOf(readState(project.dir), chat).plan?.plan) throw new Error('Aucun plan à valider.');
     if (!plan.trim()) throw new Error('Le plan est vide.');
-    await this.start('director', '', plan);
+    await this.start(chat, 'director', '', plan);
   }
 
-  async discardPlan(): Promise<void> {
-    if (this.run) throw new Error('Un agent travaille déjà.');
-    const project = this.project();
-    discardPlan(project.dir);
-    this.record(project, 'director', { type: 'note', text: 'Plan abandonné.' });
+  async discardPlan(chat: string): Promise<void> {
+    if (this.runs.has(chat)) throw new Error('Un agent travaille déjà dans cet onglet.');
+    const project = this.openChat(chat);
+    discardPlan(project.dir, chat);
+    this.record(project, chat, 'director', { type: 'note', text: 'Plan abandonné.' });
   }
 
-  private async start(role: RoleId, prompt: string, approved?: string): Promise<void> {
-    const project = this.project();
-    if (this.run) throw new Error('Un agent travaille déjà.');
+  private async start(chat: string, role: RoleId, prompt: string, approved?: string): Promise<void> {
+    const settings = await this.getSettings();
+    // Plus d'attente jusqu'à l'inscription de la demande : deux envois ne peuvent pas se croiser.
+    const project = this.openChat(chat);
+    const ticket: Ticket = this.coordinator.join({
+      chat,
+      name: this.chatTitle(project, chat),
+      writes: role !== 'director' || approved !== undefined,
+      plan: approved !== undefined,
+      exclusive: approved !== undefined && settings.branches,
+    });
     const abort = new AbortController();
     const run = { projectId: project.id, role, abort, done: Promise.resolve() };
-    this.run = run;
+    this.runs.set(chat, run);
     run.done = (async () => {
       try {
-        this.record(project, role, { type: 'user', text: approved === undefined ? prompt : 'Plan validé.' });
-        const settings = await this.getSettings();
+        this.record(project, chat, role, { type: 'user', text: approved === undefined ? prompt : 'Plan validé.' });
         await runRequest({
           project,
+          chat,
+          ticket,
           role,
           prompt,
           approved,
@@ -320,14 +388,15 @@ export class Studio implements StudioApi {
           branches: settings.branches,
           onWarning: (text) => this.log(project, text),
           onEvent: (event) => {
-            this.record(project, role, event);
+            this.record(project, chat, role, event);
             if (event.type === 'tool' || event.type === 'capture') this.emit({ type: 'files', projectId: project.id });
           },
         });
       } catch (error) {
-        this.record(project, role, { type: 'done', ok: false, costUsd: 0, error: (error as Error).message });
+        this.record(project, chat, role, { type: 'done', ok: false, costUsd: 0, error: (error as Error).message });
       } finally {
-        this.run = null;
+        ticket.release();
+        this.runs.delete(chat);
         this.emit({ type: 'files', projectId: project.id });
         await this.publishActivity();
       }
@@ -335,20 +404,19 @@ export class Studio implements StudioApi {
     await this.publishActivity();
   }
 
-  async stop(): Promise<void> {
-    const run = this.run;
-    if (!run) return;
-    run.abort.abort();
-    await run.done;
+  async stop(chat?: string): Promise<void> {
+    const runs = [...this.runs].filter(([id]) => chat === undefined || id === chat).map(([, run]) => run);
+    for (const run of runs) run.abort.abort();
+    await Promise.all(runs.map((run) => run.done));
   }
 
-  /** Attend la fin de la demande en cours. */
+  /** Attend la fin des demandes en cours. */
   async idle(): Promise<void> {
-    await this.run?.done;
+    await Promise.all([...this.runs.values()].map((run) => run.done));
   }
 
   async undo(): Promise<string | null> {
-    if (this.run) throw new Error('Arrêtez l’agent avant d’annuler.');
+    if (this.runs.size) throw new Error('Arrêtez l’agent avant d’annuler.');
     const project = this.project();
     const label = new Checkpoints(project.dir).undo();
     if (label) {
@@ -443,7 +511,7 @@ export class Studio implements StudioApi {
     });
     this.emit({ type: 'files', projectId: project.id });
     // Pendant une demande, c'est le commit de fin de demande qui les prendra.
-    if (!this.run) this.commit(project, `Import : ${imported.map((file) => path.basename(file)).join(', ')}`);
+    if (!this.runs.size) this.commit(project, `Import : ${imported.map((file) => path.basename(file)).join(', ')}`);
     return imported;
   }
 
@@ -472,7 +540,7 @@ export class Studio implements StudioApi {
     const result = library.addToProject(id, project.dir);
     if (result.missing.length) this.log(project, `Dépendances manquantes : ${result.missing.join(', ')}`);
     this.emit({ type: 'files', projectId: project.id });
-    if (!this.run) this.commit(project, `Import : ${path.basename(result.path)}`);
+    if (!this.runs.size) this.commit(project, `Import : ${path.basename(result.path)}`);
     return result.path;
   }
 
