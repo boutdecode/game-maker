@@ -30,6 +30,10 @@ if output.endswith(".gltf"):
         export_texture_dir=name + "_textures",
         export_apply=True,
     )
+    # Blender crée le dossier des textures même quand le modèle n'en a aucune.
+    textures = os.path.join(os.path.dirname(output), name + "_textures")
+    if os.path.isdir(textures) and not os.listdir(textures):
+        os.rmdir(textures)
 elif output.endswith(".png"):
     frame_and_render(output, size, orthographic=True, front=True)
 else:

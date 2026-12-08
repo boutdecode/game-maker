@@ -63,6 +63,15 @@ describe('Blender', () => {
     expect(existsSync(path.join(dir, 'assets/models/cube.gltf.import'))).toBe(true);
   });
 
+  it('ne laisse pas de dossier de textures vide', async () => {
+    const { dir } = newProject();
+    put(dir, 'assets/source/uni.py', 'import bpy\nbpy.ops.mesh.primitive_cube_add()\n');
+    const built = await new Blender(tools.blender, dir).build('assets/source/uni.py', 'assets/models/uni.gltf');
+    expect(built.errors, built.log).toEqual([]);
+    expect(existsSync(path.join(dir, 'assets/models/uni.gltf'))).toBe(true);
+    expect(existsSync(path.join(dir, 'assets/models/uni_textures'))).toBe(false);
+  });
+
   it('rend un sprite, un aperçu et un son', async () => {
     const { dir } = newProject('2d');
     const blender = new Blender(tools.blender, dir);
