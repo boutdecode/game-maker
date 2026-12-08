@@ -90,10 +90,12 @@ void app.whenReady().then(() => {
     return result.canceled ? [] : result.filePaths;
   });
 
-  ipc('shell:captures', async () => {
-    const failure = await shell.openPath(studio.capturesDir());
+  const openFolder = async (dir: string) => {
+    const failure = await shell.openPath(dir);
     if (failure) throw new Error(failure);
-  });
+  };
+  ipc('shell:captures', () => openFolder(studio.capturesDir()));
+  ipc('shell:project', () => openFolder(studio.projectRoot()!));
 
   createWindow();
 });

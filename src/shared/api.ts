@@ -162,5 +162,6 @@ export interface Bridge extends StudioApi {
   pickDirectory(): Promise<string | null>;
   pickAssets(): Promise<string[]>;
   openCapturesFolder(): Promise<void>;
+  openProjectFolder(): Promise<void>;
   pathForFile(file: File): string;
 }

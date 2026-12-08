@@ -151,8 +151,41 @@ describe('application', () => {
     expect(readFileSync(path.join(parent, 'cristaux/docs/PLAN.md'), 'utf8')).toContain('En français.');
     await page.locator('.card-plan').waitFor({ state: 'detached' });
     await shot('2-equipe');
+    await click('Git');
     await click('Annuler la dernière demande');
     await expect.poll(() => existsSync(hello)).toBe(false);
+    await click('Fichiers');
+  });
+
+  it('redimensionne la console, garde les dossiers repliés et ouvre le dossier du projet', async () => {
+    const height = () => page.locator('.workspace > footer').evaluate((el) => el.getBoundingClientRect().height);
+    const handle = page.getByRole('separator', { name: 'Hauteur de la console' });
+    const box = (await handle.boundingBox())!;
+    await page.mouse.move(box.x + 100, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 100, box.y + box.height / 2 - 100, { steps: 5 });
+    await page.mouse.up();
+    expect(await height()).toBe(270);
+    await handle.press('ArrowUp');
+    expect(await height()).toBe(290);
+
+    await click('▾ scripts');
+    await click('▾ assets');
+    await click('← Projets');
+    await click(/Cristaux/);
+    await see('← Projets');
+    expect(await height()).toBe(290);
+    // L'inverse remet l'arbre et la console comme les tests suivants les attendent.
+    await click('▸ scripts');
+    await click('▸ assets');
+    await handle.dblclick();
+    expect(await height()).toBe(170);
+
+    await app.evaluate(({ shell }) => {
+      shell.openPath = async (dir) => { (globalThis as { openedDir?: string }).openedDir = dir; return ''; };
+    });
+    await click('Ouvrir le dossier');
+    await expect.poll(() => app.evaluate(() => (globalThis as { openedDir?: string }).openedDir)).toBe(path.join(parent, 'cristaux'));
   });
 
   it('redimensionne les colonnes latérales et s’en souvient', async () => {

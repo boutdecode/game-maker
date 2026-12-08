@@ -7,14 +7,17 @@ interface Props {
   version: number;
   selected: string | null;
   onSelect: (hash: string) => void;
-  /** Un agent travaille : pas de changement de branche. */
+  /** Dernière demande annulable. */
+  undo: string | null;
+  onUndo: () => void;
+  /** Un agent travaille : ni annulation ni changement de branche. */
   busy: boolean;
   onSwitch: (branch: string) => void;
   onMerge: (branch: string, into: string) => void;
   onError: (error: unknown) => void;
 }
 
-export function History({ version, selected, onSelect, busy, onSwitch, onMerge, onError }: Props) {
+export function History({ version, selected, onSelect, undo, onUndo, busy, onSwitch, onMerge, onError }: Props) {
   const [branches, setBranches] = useState<Branches | null>(null);
   const [lines, setLines] = useState<HistoryLine[] | null>(null);
   useEffect(() => {
@@ -39,6 +42,7 @@ export function History({ version, selected, onSelect, busy, onSwitch, onMerge, 
           Fusionner dans {branches.main}
         </button>
       )}
+      <button className="undo" disabled={!undo || busy} title={undo ? `Avant « ${undo} »` : ''} onClick={onUndo}>Annuler la dernière demande</button>
       {lines?.length === 0 && <p className="muted pad">Aucun commit pour l’instant.</p>}
       {lines?.map(({ graph, commit }, index) => commit ? (
         <button key={commit.hash} className={selected === commit.hash ? 'commit selected' : 'commit'}

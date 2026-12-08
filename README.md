@@ -95,7 +95,7 @@ Chaque image regardée par un agent (jeu, modèle, sprite) apparaît dans le cha
 
 ### Historique
 
-Chaque projet est un dépôt git. Game Maker commite avant et après chaque demande, à chaque sauvegarde dans l'éditeur, import d'asset ou annulation, et toutes les 5 minutes pour rattraper ce qui change ailleurs. L'onglet **Git** montre l'arbre des commits, avec les fichiers et le diff de chacun.
+Chaque projet est un dépôt git. Game Maker commite avant et après chaque demande, à chaque sauvegarde dans l'éditeur, import d'asset ou annulation, et toutes les 5 minutes pour rattraper ce qui change ailleurs. L'onglet **Git** montre l'arbre des commits, avec les fichiers et le diff de chacun. Son bouton **Annuler la dernière demande** revient à l'état d'avant celle-ci.
 
 Les messages suivent [Conventional Commits](https://www.conventionalcommits.org/fr/). Pour une demande, le type est déduit de son premier mot (« Corrige… » donne `fix`, `feat` à défaut) ; une demande déjà écrite à ce format est reprise telle quelle.
 

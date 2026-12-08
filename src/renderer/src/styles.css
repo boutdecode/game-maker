@@ -60,7 +60,7 @@ label.inline, .dialog label.inline { display: flex; gap: 8px; align-items: cente
 .history .branch select { flex: 1; min-width: 0; }
 .dialog .check { display: flex; gap: 8px; align-items: center; }
 .dialog .check input { width: auto; }
-.history .merge { width: calc(100% - 8px); margin: 0 4px 8px; }
+.history .merge, .history .undo { flex: none; width: calc(100% - 8px); margin: 0 4px 8px; }
 .history code { display: block; white-space: pre; line-height: 1.2; color: var(--muted); }
 .history .commit { display: flex; gap: 4px; width: 100%; border: 0; background: none; padding: 2px 4px; text-align: left; }
 .history .commit.selected { background: var(--panel); color: var(--accent); }
@@ -177,6 +177,7 @@ details .md { color: var(--text); padding-top: 4px; }
 .resizer { grid-row: 2 / 4; width: 7px; z-index: 5; cursor: col-resize; touch-action: none; }
 .resizer.left { grid-column: 1; justify-self: end; margin-right: -4px; }
 .resizer.right { grid-column: 3; justify-self: start; margin-left: -3px; }
+.resizer.bottom { grid-column: 2; grid-row: 3; align-self: start; width: auto; height: 7px; margin-top: -3px; cursor: row-resize; }
 .resizer:hover, .resizer:active, .resizer:focus-visible { background: var(--accent); opacity: .6; outline: none; }
 
 .media.capture img { image-rendering: auto; }

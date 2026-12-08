@@ -11,7 +11,7 @@ import { Markdown } from './Markdown';
 import { flatten } from './Mentions';
 import { NewAsset } from './NewAsset';
 import { Preview } from './Preview';
-import { Resizer, useColumns } from './Resizer';
+import { Resizer, usePanels } from './Resizer';
 import { kindOf } from './util';
 
 interface Props {
@@ -41,7 +41,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
   const [roles, setRoles] = useState<Record<string, RoleId>>({});
   const [creating, setCreating] = useState(false);
   const [building, setBuilding] = useState(false);
-  const columns = useColumns();
+  const panels = usePanels();
   const dirty = useRef(false);
   const logEnd = useRef<HTMLDivElement>(null);
   const working = activity.busy === project.id;
@@ -185,7 +185,10 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
   const editable = selection?.host === 'project' && kindOf(selection.path) === 'text';
 
   return (
-    <div className="workspace" style={{ gridTemplateColumns: `${columns.left}px minmax(0, 1fr) ${columns.right}px` }} onDragOver={(e) => e.preventDefault()} onDrop={drop}>
+    <div className="workspace" style={{
+      gridTemplateColumns: `${panels.left}px minmax(0, 1fr) ${panels.right}px`,
+      gridTemplateRows: `auto minmax(0, 1fr) ${panels.bottom}px`,
+    }} onDragOver={(e) => e.preventDefault()} onDrop={drop}>
       <header>
         <button onClick={() => discard() && onClose()}>← Projets</button>
         <strong>{project.name}</strong>
@@ -196,8 +199,8 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
           : <button className="primary" title="Le jeu s’exécute avec vos droits" onClick={run(() => window.gm.play())}>▶ Jouer</button>}
         <button title="L’export exécute les scripts d’outil du projet avec vos droits" onClick={() => setBuilding(true)}>{activity.building ? 'Build en cours…' : 'Build'}</button>
         <button disabled={activity.checking} onClick={run(() => window.gm.check())}>{activity.checking ? 'Vérification…' : 'Vérifier'}</button>
-        <button disabled={!data.undo || activity.busy !== null} title={data.undo ? `Avant « ${data.undo} »` : ''} onClick={undo}>Annuler la dernière demande</button>
         <button title="L’éditeur exécute les scripts du projet avec vos droits" onClick={run(() => window.gm.openGodot())}>Ouvrir dans Godot</button>
+        <button onClick={run(() => window.gm.openProjectFolder())}>Ouvrir le dossier</button>
         <button onClick={onSettings}>Réglages</button>
       </header>
 
@@ -213,7 +216,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
               <button disabled={tabBusy} onClick={() => setCreating(true)}>Nouvel asset…</button>
               <button onClick={importAssets}>Importer des assets…</button>
             </div>
-            <Tree nodes={tree} selected={selection?.host === 'project' ? selection.path : null} onSelect={(path) => select({ host: 'project', path })} />
+            <Tree project={project.id} nodes={tree} selected={selection?.host === 'project' ? selection.path : null} onSelect={(path) => select({ host: 'project', path })} />
           </>
         )}
         {tab === 'library' && (
@@ -227,7 +230,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
         {tab === 'git' && (
           <History version={version} selected={selection?.host === 'git' ? selection.path : null}
             onSelect={(hash) => select({ host: 'git', path: hash })}
-            busy={activity.busy !== null} onSwitch={switchBranch} onMerge={mergeBranch} onError={onError} />
+            undo={data.undo} onUndo={undo} busy={activity.busy !== null} onSwitch={switchBranch} onMerge={mergeBranch} onError={onError} />
         )}
       </aside>
 
@@ -267,8 +270,9 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
           onClose={() => setBuilding(false)} onError={onError} />
       )}
 
-      <Resizer side="left" width={columns.left} onResize={columns.set} onReset={columns.reset} />
-      <Resizer side="right" width={columns.right} onResize={columns.set} onReset={columns.reset} />
+      {(['left', 'right', 'bottom'] as const).map((side) => (
+        <Resizer key={side} side={side} size={panels[side]} onResize={panels.set} onReset={panels.reset} />
+      ))}
     </div>
   );
 }

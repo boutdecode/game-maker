@@ -16,6 +16,7 @@ const bridge = {
   pickAssets: () => ipcRenderer.invoke('dialog:assets'),
   pathForFile: (file: File) => webUtils.getPathForFile(file),
   openCapturesFolder: () => ipcRenderer.invoke('shell:captures'),
+  openProjectFolder: () => ipcRenderer.invoke('shell:project'),
 } as unknown as Bridge;
 
 contextBridge.exposeInMainWorld('gm', bridge);

@@ -7,8 +7,26 @@ interface Props {
   onSelect: (path: string) => void;
 }
 
-function Node({ node, selected, onSelect }: { node: FileNode } & Omit<Props, 'nodes'>) {
-  const [open, setOpen] = useState(!['assets/external', 'assets/library'].includes(node.path));
+/** Dossiers ouverts ou fermés à la main ; les autres gardent leur état d'origine. */
+type Folders = Record<string, boolean>;
+
+interface Shared extends Omit<Props, 'nodes'> {
+  folders: Folders;
+  onToggle: (path: string, open: boolean) => void;
+}
+
+const CLOSED = ['assets/external', 'assets/library'];
+
+function load(key: string): Folders {
+  try {
+    return (JSON.parse(localStorage.getItem(key) ?? '{}') ?? {}) as Folders;
+  } catch {
+    return {};
+  }
+}
+
+function Node({ node, ...shared }: { node: FileNode } & Shared) {
+  const { selected, onSelect, folders, onToggle } = shared;
   if (!node.children) {
     return (
       <li>
@@ -16,14 +34,27 @@ function Node({ node, selected, onSelect }: { node: FileNode } & Omit<Props, 'no
       </li>
     );
   }
+  const open = folders[node.path] ?? !CLOSED.includes(node.path);
   return (
     <li>
-      <button className="file dir" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} {node.name}</button>
-      {open && <Tree nodes={node.children} selected={selected} onSelect={onSelect} />}
+      <button className="file dir" aria-expanded={open} onClick={() => onToggle(node.path, !open)}>{open ? '▾' : '▸'} {node.name}</button>
+      {open && <List nodes={node.children} {...shared} />}
     </li>
   );
 }
 
-export function Tree({ nodes, selected, onSelect }: Props) {
-  return <ul className="tree">{nodes.map((node) => <Node key={node.path} node={node} selected={selected} onSelect={onSelect} />)}</ul>;
+function List({ nodes, ...shared }: { nodes: FileNode[] } & Shared) {
+  return <ul className="tree">{nodes.map((node) => <Node key={node.path} node={node} {...shared} />)}</ul>;
+}
+
+/** Arbre des fichiers ; l'état des dossiers est mémorisé par projet. */
+export function Tree({ project, ...props }: Props & { project: string }) {
+  const key = `gm.folders.${project}`;
+  const [folders, setFolders] = useState(() => load(key));
+  const toggle = (path: string, open: boolean) => {
+    const next = { ...folders, [path]: open };
+    localStorage.setItem(key, JSON.stringify(next));
+    setFolders(next);
+  };
+  return <List {...props} folders={folders} onToggle={toggle} />;
 }
