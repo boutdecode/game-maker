@@ -47,7 +47,7 @@ export class ProjectRegistry {
     const config = path.join(dir, 'project.godot');
     writeFileSync(config, readFileSync(config, 'utf8').replace('__NAME__', name));
     prepareProject(dir);
-    initHistory(dir, 'Création du projet');
+    initHistory(dir, 'chore: création du projet');
     return this.register(name, kind, dir);
   }
 
@@ -57,7 +57,7 @@ export class ProjectRegistry {
     if (!existsSync(config)) throw new Error(`Aucun project.godot dans ${dir}`);
     const name = /config\/name="([^"]*)"/.exec(readFileSync(config, 'utf8'))?.[1] ?? path.basename(dir);
     prepareProject(dir);
-    initHistory(dir, 'Import du projet');
+    initHistory(dir, 'chore: import du projet');
     return this.register(name, kind, dir);
   }
 

@@ -94,7 +94,7 @@ describe('deux onglets', () => {
 
     expect(events).toContainEqual(expect.objectContaining({ type: 'denied', reason: expect.stringContaining('réservé') }));
     expect(readFileSync(path.join(project.dir, 'scripts/pris.gd'), 'utf8')).toBe('# en cours\n');
-    expect(subjects(project.dir)).toEqual(['Ma tâche', 'Création du projet']);
+    expect(subjects(project.dir)).toEqual(['feat: ma tâche', 'chore: création du projet']);
     const history = new History(project.dir);
     expect(history.show(history.log()[0]!.commit!.hash).files.map((f) => f.path)).toEqual(['scripts/libre.gd']);
     expect(new Checkpoints(project.dir).list().map((c) => c.label)).toEqual(['autre tâche + Ma tâche']);

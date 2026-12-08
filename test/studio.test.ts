@@ -50,7 +50,7 @@ describe('service de l’application', () => {
     writeFileSync(path.join(project.dir, 'externe.txt'), 'x');
     studio.autosave();
     const subjects = (await studio.history()).flatMap((line) => line.commit?.subject ?? []);
-    expect(subjects).toEqual(['Sauvegarde automatique', 'Édition : data.json', 'Création du projet']);
+    expect(subjects).toEqual(['chore: sauvegarde automatique', 'chore: édition de data.json', 'chore: création du projet']);
     expect(events).toContainEqual({ type: 'files', projectId: project.id });
     await studio.dispose();
   });
@@ -75,7 +75,7 @@ describe('service de l’application', () => {
     writeFileSync(path.join(project.dir, 'a.txt'), 'branche');
     await studio.mergeBranch();
     expect(history.branches().current).toBe('main');
-    expect((await studio.history())[0]?.commit?.subject).toBe('Fusion de plan/essai');
+    expect((await studio.history())[0]?.commit?.subject).toBe('chore: fusion de plan/essai');
     await expect(studio.mergeBranch()).rejects.toThrow(/Placez-vous/);
 
     await studio.switchBranch('plan/essai');

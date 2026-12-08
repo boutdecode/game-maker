@@ -68,7 +68,7 @@ En ligne de commande, les questions et la validation se font au clavier (`approv
 - Le premier onglet qui écrit un fichier le réserve jusqu'à la fin de sa demande ; les autres se le voient refuser. `docs/TASKS.md`, `BUGS.md` et `ASSETS.md` restent ouverts à tous.
 - Un seul plan validé s'exécute à la fois. Avec l'option **Branches**, il s'exécute seul : aucun autre onglet ne peut modifier de fichiers pendant ce temps.
 - **Annuler la dernière demande** défait ensemble les demandes qui se sont chevauchées.
-- Chacune a son commit. Ce qu'aucune n'a réservé (fichiers produits par un outil) peut finir dans un commit « Tâches parallèles ».
+- Chacune a son commit. Ce qu'aucune n'a réservé (fichiers produits par un outil) peut finir dans un commit `chore: tâches parallèles`.
 - Le budget s'applique à chaque demande : plusieurs onglets dépensent d'autant plus.
 
 ### Images
@@ -86,6 +86,8 @@ Chaque image regardée par un agent (jeu, modèle, sprite) apparaît dans le cha
 ### Historique
 
 Chaque projet est un dépôt git. Game Maker commite avant et après chaque demande, à chaque sauvegarde dans l'éditeur, import d'asset ou annulation, et toutes les 5 minutes pour rattraper ce qui change ailleurs. L'onglet **Git** montre l'arbre des commits, avec les fichiers et le diff de chacun.
+
+Les messages suivent [Conventional Commits](https://www.conventionalcommits.org/fr/). Pour une demande, le type est déduit de son premier mot (« Corrige… » donne `fix`, `feat` à défaut) ; une demande déjà écrite à ce format est reprise telle quelle.
 
 **Si votre projet importé a déjà un dépôt, ces commits vont sur votre branche courante, avec vos modifications non commitées.** Rien n'est poussé, vos hooks ne sont pas exécutés, et rien n'est commité pendant un merge, un rebase ou en HEAD détachée.
 

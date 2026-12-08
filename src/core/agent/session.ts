@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { saveCapture, type Capture } from '../captures';
 import { Checkpoints } from '../project/checkpoints';
-import { History, saveHistory } from '../project/history';
+import { conventional, History, saveHistory } from '../project/history';
 import type { Project } from '../project/registry';
 import type { ToolPaths } from '../tools/locate';
 import type { AssetLibrary } from '../library/library';
@@ -164,12 +164,12 @@ const companions = (files: string[]) => files.flatMap((file) => [
 function commitRequest({ project, ticket, onWarning }: Request, label: string): void {
   const written = ticket?.written();
   if (!written?.overlapped) {
-    saveHistory(project.dir, label, onWarning);
+    saveHistory(project.dir, conventional(label), onWarning);
     return;
   }
-  saveHistory(project.dir, label, onWarning, companions(written.files));
+  saveHistory(project.dir, conventional(label), onWarning, companions(written.files));
   // La dernière ramasse ce qu'aucune n'a réservé.
-  if (!written.others) saveHistory(project.dir, 'Tâches parallèles', onWarning);
+  if (!written.others) saveHistory(project.dir, 'chore: tâches parallèles', onWarning);
 }
 
 export function buildOptions(request: Request): Options {
@@ -287,7 +287,7 @@ export async function runRequest(request: Request): Promise<void> {
     label = (approved === undefined ? prompt.split('\n')[0]!.slice(0, 80) : 'exécution du plan validé') || 'demande';
     const group = request.ticket?.start(label) ?? { first: true, label };
     // Avec une autre demande en cours, ce qui n'est pas commité est son travail.
-    if (group.first) saveHistory(project.dir, 'Modifications hors agent', request.onWarning);
+    if (group.first) saveHistory(project.dir, 'chore: modifications hors agent', request.onWarning);
     // Avant tout le reste : si la branche ne peut pas être créée, rien n'est développé.
     let branch: string | undefined;
     if (approved !== undefined && request.branches) {

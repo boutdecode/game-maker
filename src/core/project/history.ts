@@ -30,6 +30,26 @@ export interface CommitDetail {
 export const slugify = (text: string) =>
   text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+const CONVENTIONAL = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()]+\))?!?: \S/;
+/** D'après le premier mot d'une demande ; à défaut, elle ajoute quelque chose au jeu. */
+const TYPES: [RegExp, string][] = [
+  [/^(corrig|r[ée]par|r[ée]sou|d[ée]bug|bug|fix)/i, 'fix'],
+  [/^(document|doc\b)/i, 'docs'],
+  [/^(refactor|r[ée]organis|renomm|nettoi|simplifi)/i, 'refactor'],
+  [/^(optimis|acc[ée]l[èe]r)/i, 'perf'],
+  [/^test/i, 'test'],
+];
+
+/** Message Conventional Commits d'une demande libre ; un message déjà conforme est gardé tel quel. */
+export function conventional(request: string): string {
+  const text = request.trim().replace(/[\s.]+$/, '');
+  if (CONVENTIONAL.test(text)) return text;
+  const type = TYPES.find(([pattern]) => pattern.test(text))?.[1] ?? 'feat';
+  // Les sigles (HUD, PNJ…) gardent leur majuscule.
+  const description = /^\p{Lu}(?!\p{Lu})/u.test(text) ? text[0]!.toLowerCase() + text.slice(1) : text;
+  return `${type}: ${description || 'demande'}`;
+}
+
 const MAX_PATCH = 200_000;
 const EXCLUDED = ['.gamemaker/', '.godot/'];
 const IN_PROGRESS = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply'];
@@ -69,7 +89,7 @@ export class History {
   }
 
   /** Crée au besoin le dépôt et son premier commit. */
-  ensure(message = 'Création du projet'): void {
+  ensure(message = 'chore: création du projet'): void {
     const created = !this.hasRepository();
     if (created) {
       this.git(['init', '--quiet']);
@@ -112,7 +132,7 @@ export class History {
     if (this.git(['ls-files', '--unmerged']) !== '') return false;
     if (this.git(['status', '--porcelain', '--untracked-files=all', '--', ...files]) === '') return false;
     this.git(['add', '-A', '--', ...files]);
-    this.git(['commit', '--quiet', '-m', message.trim() || 'Modifications', '--', ...files], this.identity());
+    this.git(['commit', '--quiet', '-m', message.trim() || 'chore: modifications', '--', ...files], this.identity());
     return true;
   }
 
@@ -163,7 +183,7 @@ export class History {
     this.switchTo(main);
     try {
       // Toujours un commit de fusion, pour que la branche reste visible dans l'arbre.
-      this.git(['merge', '--quiet', '--no-ff', '-m', `Fusion de ${current}`, current], this.identity());
+      this.git(['merge', '--quiet', '--no-ff', '-m', `chore: fusion de ${current}`, current], this.identity());
     } catch (error) {
       const conflicts = this.git(['diff', '--name-only', '--diff-filter=U']);
       if (this.succeeds(['rev-parse', '--quiet', '--verify', 'MERGE_HEAD'])) this.git(['merge', '--abort']);

@@ -179,7 +179,7 @@ export class Studio implements StudioApi {
   autosave(): void {
     const project = this.current;
     if (!project || this.runs.size || !existsSync(path.join(project.dir, 'project.godot'))) return;
-    this.commit(project, 'Sauvegarde automatique');
+    this.commit(project, 'chore: sauvegarde automatique');
   }
 
   async history() {
@@ -257,7 +257,7 @@ export class Studio implements StudioApi {
     const rel = path.relative(resolveInside(project.dir, '.'), target);
     if (/^\.(git|gamemaker)(\/|$)/.test(rel)) throw new Error('Fichier protégé.');
     writeFileSync(target, content);
-    this.commit(project, `Édition : ${rel}`, rel);
+    this.commit(project, `chore: édition de ${rel}`, rel);
   }
 
   // --- Agents -----------------------------------------------------------
@@ -422,7 +422,7 @@ export class Studio implements StudioApi {
     if (label) {
       this.emit({ type: 'files', projectId: project.id });
       this.log(project, `Annulé : ${label}`);
-      this.commit(project, `Annulation : ${label}`);
+      this.commit(project, `revert: ${label}`);
     }
     return label;
   }
@@ -517,7 +517,7 @@ export class Studio implements StudioApi {
     });
     this.emit({ type: 'files', projectId: project.id });
     // Pendant une demande, c'est le commit de fin de demande qui les prendra.
-    if (!this.runs.size) this.commit(project, `Import : ${imported.map((file) => path.basename(file)).join(', ')}`);
+    if (!this.runs.size) this.commit(project, `feat(assets): import de ${imported.map((file) => path.basename(file)).join(', ')}`);
     return imported;
   }
 
@@ -546,7 +546,7 @@ export class Studio implements StudioApi {
     const result = library.addToProject(id, project.dir);
     if (result.missing.length) this.log(project, `Dépendances manquantes : ${result.missing.join(', ')}`);
     this.emit({ type: 'files', projectId: project.id });
-    if (!this.runs.size) this.commit(project, `Import : ${path.basename(result.path)}`);
+    if (!this.runs.size) this.commit(project, `feat(assets): import de ${path.basename(result.path)}`);
     return result.path;
   }
 

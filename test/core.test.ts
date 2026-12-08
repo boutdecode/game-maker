@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { checkToolUse } from '../src/core/agent/guard';
 import { AssetLibrary } from '../src/core/library/library';
 import { Checkpoints } from '../src/core/project/checkpoints';
-import { History } from '../src/core/project/history';
+import { conventional, History } from '../src/core/project/history';
 import { ProjectRegistry } from '../src/core/project/registry';
 import { newProject, temp } from './helpers';
 
@@ -77,7 +77,7 @@ describe('historique git', () => {
   it('initialise le dépôt à la création et commite les seuls changements', () => {
     const { dir } = newProject();
     const history = new History(dir);
-    expect(subjects(dir)).toEqual(['Création du projet']);
+    expect(subjects(dir)).toEqual(['chore: création du projet']);
     expect(history.commit('rien')).toBe(false);
     put(dir, 'data/a b.json', '1\n');
     put(dir, '.gamemaker/secret', 'x');
@@ -233,5 +233,14 @@ describe('bibliothèque', () => {
 
   it('refuse de sortir de la bibliothèque', () => {
     expect(() => library().addToProject('../secret', newProject().dir)).toThrow(/hors/);
+  });
+});
+
+describe('messages de commit', () => {
+  it('met une demande au format Conventional Commits', () => {
+    expect(conventional('Ajoute un double saut.')).toBe('feat: ajoute un double saut');
+    expect(conventional('Corrige la caméra')).toBe('fix: corrige la caméra');
+    expect(conventional('HUD de vie')).toBe('feat: HUD de vie');
+    expect(conventional('refactor(player): sépare le saut')).toBe('refactor(player): sépare le saut');
   });
 });

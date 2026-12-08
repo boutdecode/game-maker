@@ -121,7 +121,7 @@ describe('équipe d’agents', () => {
       expect(fake.offered.get('developer')).not.toContain(name);
     }
     expect(new Checkpoints(project.dir).list()[0]?.label).toBe('exécution du plan validé');
-    expect(new History(project.dir).log()[0]?.commit?.subject).toBe('exécution du plan validé');
+    expect(new History(project.dir).log()[0]?.commit?.subject).toBe('feat: exécution du plan validé');
     expect(readState(project.dir).plan).toBeUndefined();
     expect(readState(project.dir).sessions.director).toBeTruthy();
   });
