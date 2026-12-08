@@ -34,7 +34,7 @@ function Node({ node, ...shared }: { node: FileNode } & Shared) {
       </li>
     );
   }
-  const open = folders[node.path] ?? !CLOSED.includes(node.path);
+  const open = folders[node.path] ?? !(CLOSED.includes(node.path) || node.name.startsWith('.'));
   return (
     <li>
       <button className="file dir" aria-expanded={open} onClick={() => onToggle(node.path, !open)}>{open ? '▾' : '▸'} {node.name}</button>

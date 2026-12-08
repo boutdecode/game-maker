@@ -32,6 +32,9 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
   const [data, setData] = useState(opened);
   const [tree, setTree] = useState<FileNode[]>([]);
   const [version, setVersion] = useState(0);
+  const [showHidden, setShowHidden] = useState(() => localStorage.getItem('gm.hidden') === '1');
+  /** Arbre avec les fichiers masqués ; les références « @ » gardent l'arbre sans eux. */
+  const [fullTree, setFullTree] = useState<FileNode[] | null>(null);
   const [tab, setTab] = useState<Tab>('files');
   const [selection, setSelection] = useState<Selection | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
@@ -92,6 +95,17 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
       .then((parts) => !stale && setNotes(parts.filter(Boolean).join('\n')));
     return () => { stale = true; };
   }, [version, activity.runs.length, onError]);
+
+  useEffect(() => {
+    let stale = false;
+    if (showHidden) window.gm.tree(true).then((nodes) => !stale && setFullTree(nodes)).catch(onError);
+    return () => { stale = true; };
+  }, [showHidden, version, activity.runs.length, onError]);
+
+  const toggleHidden = (value: boolean) => {
+    localStorage.setItem('gm.hidden', value ? '1' : '0');
+    setShowHidden(value);
+  };
 
   useEffect(() => { logEnd.current?.scrollIntoView({ block: 'end' }); }, [logs.length]);
 
@@ -216,7 +230,11 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
               <button disabled={tabBusy} onClick={() => setCreating(true)}>Nouvel asset…</button>
               <button onClick={importAssets}>Importer des assets…</button>
             </div>
-            <Tree project={project.id} nodes={tree} selected={selection?.host === 'project' ? selection.path : null} onSelect={(path) => select({ host: 'project', path })} />
+            <Tree project={project.id} nodes={(showHidden && fullTree) || tree} selected={selection?.host === 'project' ? selection.path : null} onSelect={(path) => select({ host: 'project', path })} />
+            <label className="show-hidden">
+              <input type="checkbox" checked={showHidden} onChange={(e) => toggleHidden(e.target.checked)} />
+              Afficher les fichiers masqués
+            </label>
           </>
         )}
         {tab === 'library' && (

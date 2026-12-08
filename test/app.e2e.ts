@@ -188,6 +188,16 @@ describe('application', () => {
     await expect.poll(() => app.evaluate(() => (globalThis as { openedDir?: string }).openedDir)).toBe(path.join(parent, 'cristaux'));
   });
 
+  it('affiche les fichiers masqués à la demande', async () => {
+    const hidden = page.getByRole('button', { name: '▸ .gamemaker' });
+    const box = page.getByLabel('Afficher les fichiers masqués');
+    expect(await hidden.count()).toBe(0);
+    await box.check();
+    await hidden.waitFor();
+    await box.uncheck();
+    await hidden.waitFor({ state: 'detached' });
+  });
+
   it('redimensionne les colonnes latérales et s’en souvient', async () => {
     const width = (selector: string) => page.locator(selector).evaluate((el) => el.getBoundingClientRect().width);
     const drag = async (name: string, dx: number) => {

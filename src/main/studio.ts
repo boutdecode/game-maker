@@ -228,12 +228,13 @@ export class Studio implements StudioApi {
 
   // --- Fichiers ---------------------------------------------------------
 
-  async tree(): Promise<FileNode[]> {
+  /** `hidden` ajoute les fichiers masqués ; le dépôt git reste toujours à part. */
+  async tree(hidden = false): Promise<FileNode[]> {
     const root = this.project().dir;
     let count = 0;
     const walk = (dir: string): FileNode[] =>
       readdirSync(path.join(root, dir), { withFileTypes: true })
-        .filter((entry) => !HIDDEN.test(entry.name) && !entry.isSymbolicLink() && count++ < 5000)
+        .filter((entry) => (hidden ? entry.name !== '.git' : !HIDDEN.test(entry.name)) && !entry.isSymbolicLink() && count++ < 5000)
         .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
         .map((entry) => {
           const rel = dir ? `${dir}/${entry.name}` : entry.name;

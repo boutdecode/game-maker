@@ -107,7 +107,7 @@ export interface StudioApi {
   removeProject(id: string): Promise<void>;
   openProject(id: string): Promise<Workspace>;
   refresh(): Promise<Workspace>;
-  tree(): Promise<FileNode[]>;
+  tree(hidden?: boolean): Promise<FileNode[]>;
   captures(): Promise<Capture[]>;
   history(): Promise<HistoryLine[]>;
   commitDetail(hash: string): Promise<CommitDetail>;

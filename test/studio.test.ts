@@ -27,6 +27,9 @@ describe('service de l’application', () => {
     const names = (await studio.tree()).map((node) => node.name);
     expect(names).toContain('project.godot');
     expect(names.some((name) => name.startsWith('.'))).toBe(false);
+    const all = (await studio.tree(true)).map((node) => node.name);
+    expect(all).toContain('.gamemaker');
+    expect(all).not.toContain('.git');
     await expect(studio.writeFile('.gamemaker/state.json', '{}')).rejects.toThrow(/protégé/);
     await expect(studio.writeFile('../ailleurs', 'x')).rejects.toThrow(/hors/);
     await expect(studio.readFile('/etc/passwd')).rejects.toThrow(/hors/);
