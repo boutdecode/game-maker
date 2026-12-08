@@ -188,6 +188,15 @@ function commitRequest({ project, ticket, onWarning }: Request, message: string)
   if (!written.others) saveHistory(project.dir, 'chore: tâches parallèles', onWarning);
 }
 
+/** AGENTS.md du jeu, s'il existe ; un lien qui sort du projet est ignoré. */
+function projectMemory(dir: string): string {
+  try {
+    return readFileSync(resolveInside(dir, 'AGENTS.md'), 'utf8');
+  } catch {
+    return '';
+  }
+}
+
 export function buildOptions(request: Request, summarize?: (summary: Summary) => void): Options {
   const { project, role: mainRole } = request;
   const role: Role = ROLES[mainRole];
@@ -213,16 +222,17 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     };
   };
 
+  const memory = projectMemory(project.dir);
   const agents: Record<string, AgentDefinition> = Object.fromEntries(TEAM.map((member) => [member.id, {
     description: member.description,
-    prompt: systemPrompt(member, project.kind),
+    prompt: systemPrompt(member, project.kind, memory),
     tools: [...BUILTINS, ...member.tools.map((name) => STUDIO_PREFIX + name)],
     model: request.models?.[member.id] ?? DEFAULT_MODEL,
   }]));
 
   const builtins = planning ? READ_ONLY : team ? [...BUILTINS, 'Agent'] : BUILTINS;
   const allowed: readonly string[] = planning ? [...PLANNING_TOOLS, 'library_search'] : role.tools;
-  const prompt = systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT, writes: ['rien (mode plan)'] } : role, project.kind);
+  const prompt = systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT, writes: ['rien (mode plan)'] } : role, project.kind, memory);
   return {
     pathToClaudeCodeExecutable: request.claude,
     cwd: project.dir,

@@ -57,6 +57,10 @@ npm run agent -- play cristaux
 npm run agent -- undo cristaux
 ```
 
+### Mémoire du projet
+
+S'il existe, le fichier `AGENTS.md` à la racine du jeu est joint à la consigne de tous les agents : conventions, choix d'architecture, choses à ne pas faire. Seuls ses 20 000 premiers caractères le sont. Parmi les rôles, seul le Développeur peut le modifier. Relisez-le dans un projet reçu d'un tiers, car il oriente les agents.
+
 ### Jouer en débug
 
 **🐞 Jouer en débug** lance le jeu avec `--verbose`. À sa fermeture (fenêtre fermée, plantage ou **Arrêter le jeu**), un onglet de chat s'ouvre : le chef de projet analyse les logs, puis pose ses questions et propose un plan de correction. Rien n'est modifié tant que vous ne l'avez pas validé.

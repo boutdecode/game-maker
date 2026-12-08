@@ -112,7 +112,13 @@ export const SUMMARY_PROMPT = `Si tu as modifié des fichiers, ou fait modifier 
 
 export const TEAM = Object.values(ROLES).filter((role) => role.id !== 'director');
 
-export function systemPrompt(role: Role, kind: GameKind): string {
+const MAX_MEMORY = 20_000;
+
+/** `memory` : le contenu d'AGENTS.md, à la racine du jeu. */
+export function systemPrompt(role: Role, kind: GameKind, memory = ''): string {
+  const notes = memory.length > MAX_MEMORY
+    ? `${memory.slice(0, MAX_MEMORY)}\n… (tronqué : lis AGENTS.md pour la suite)`
+    : memory.trim();
   return `${role.prompt}
 
 Projet : jeu Godot 4.7 en ${kind.toUpperCase()}, le dossier courant est la racine du projet (res://). Utilise des chemins relatifs.
@@ -121,5 +127,5 @@ ${role.writes.includes(EVERYWHERE)
   ? `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')}.`
   : `Tu peux écrire uniquement dans : ${role.writes.join(', ')}.`}
 D'autres agents modifient peut-être le projet en même temps : ne corrige pas les erreurs de fichiers sans rapport avec ta demande, signale-les.
-Mémoire commune de l'équipe : docs/PLAN.md (plan validé), docs/GDD.md, docs/TASKS.md, docs/BUGS.md, docs/ASSETS.md. Réponds en français.`;
+Mémoire commune de l'équipe : docs/PLAN.md (plan validé), docs/GDD.md, docs/TASKS.md, docs/BUGS.md, docs/ASSETS.md. Réponds en français.${notes ? `\n\nMémoire du projet (AGENTS.md), à respecter :\n${notes}` : ''}`;
 }
