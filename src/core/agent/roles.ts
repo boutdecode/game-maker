@@ -46,7 +46,7 @@ Tiens docs/TASKS.md à jour (cases à cocher). Termine par un compte rendu court
     title: 'Développeur',
     description: 'GDScript, mécaniques, scènes, interface en jeu, project.godot.',
     prompt: `Tu es développeur Godot 4.7 (GDScript typé). Suis docs/GDD.md. Écris des scènes .tscn textuelles simples ; construis par script ce qui serait fragile à écrire à la main. Déclare les actions clavier dans project.godot ou avec InputMap au démarrage. Après chaque série de modifications, appelle godot_check puis godot_run et corrige jusqu'à zéro erreur. Quand le rendu change, regarde-le avec godot_screenshot.`,
-    writes: ['scripts/', 'scenes/', 'shaders/', 'resources/', 'project.godot'],
+    writes: ['scripts/', 'scenes/', 'shaders/', 'resources/', 'project.godot', 'assets/source/'],
     tools: ['godot_check', 'godot_run', 'godot_screenshot', 'library_search'],
   },
   artist: {
@@ -100,6 +100,7 @@ export function systemPrompt(role: Role, kind: GameKind): string {
   return `${role.prompt}
 
 Projet : jeu Godot 4.7 en ${kind.toUpperCase()}, le dossier courant est la racine du projet (res://). Utilise des chemins relatifs.
+Dans une demande, « @chemin » désigne un fichier ou un dossier du projet.
 Tu peux écrire uniquement dans : ${role.writes.join(', ')}.
 Mémoire commune de l'équipe : docs/PLAN.md (plan validé), docs/GDD.md, docs/TASKS.md, docs/BUGS.md, docs/ASSETS.md. Réponds en français.`;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Ask, type OnAsk } from './Ask';
 import { languageOf, monaco } from './monaco';
 
 interface Props {
@@ -6,10 +7,13 @@ interface Props {
   /** Change quand les fichiers du projet changent sur le disque. */
   version: number;
   onDirty: (dirty: boolean) => void;
+  /** Un agent travaille déjà. */
+  busy: boolean;
+  onAsk: OnAsk;
   onError: (error: unknown) => void;
 }
 
-export function Editor({ file, version, onDirty, onError }: Props) {
+export function Editor({ file, version, onDirty, busy, onAsk, onError }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const saved = useRef('');
@@ -19,16 +23,19 @@ export function Editor({ file, version, onDirty, onError }: Props) {
 
   const save = async () => {
     const content = editor.current!.getValue();
-    try {
-      await window.gm.writeFile(file, content);
-      saved.current = content;
-      mark(false);
-    } catch (error) {
-      onError(error);
-    }
+    await window.gm.writeFile(file, content);
+    saved.current = content;
+    mark(false);
   };
-  const saveRef = useRef(save);
-  saveRef.current = save;
+  const trySave = () => void save().catch(onError);
+  const saveRef = useRef(trySave);
+  saveRef.current = trySave;
+
+  /** L'agent lit le disque : on enregistre d'abord ce qui ne l'est pas. */
+  const ask: OnAsk = async (role, request) => {
+    if (dirty) await save();
+    await onAsk(role, request);
+  };
 
   useEffect(() => {
     const instance = monaco.editor.create(host.current!, {
@@ -37,7 +44,7 @@ export function Editor({ file, version, onDirty, onError }: Props) {
     });
     editor.current = instance;
     instance.onDidChangeModelContent(() => mark(instance.getValue() !== saved.current));
-    instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void saveRef.current());
+    instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current());
     return () => {
       instance.getModel()?.dispose();
       instance.dispose();
@@ -60,9 +67,10 @@ export function Editor({ file, version, onDirty, onError }: Props) {
     <div className="editor">
       <div className="bar">
         <code>{file}{dirty ? ' •' : ''}</code>
-        <button disabled={!dirty} onClick={() => void save()}>Enregistrer</button>
+        <button disabled={!dirty} onClick={trySave}>Enregistrer</button>
       </div>
       <div ref={host} className="code" />
+      <Ask file={file} busy={busy} onAsk={ask} onError={onError} />
     </div>
   );
 }

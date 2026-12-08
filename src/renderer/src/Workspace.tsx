@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Activity, FileNode, Status, Workspace as Opened } from '../../shared/api';
+import type { Activity, FileNode, RoleId, Status, Workspace as Opened } from '../../shared/api';
 import { Captures } from './Captures';
 import { Chat } from './Chat';
 import { Editor } from './Editor';
 import { Tree } from './Files';
 import { Library } from './Library';
 import { Markdown } from './Markdown';
+import { flatten } from './Mentions';
 import { Preview } from './Preview';
 import { Resizer, useColumns } from './Resizer';
 import { kindOf } from './util';
@@ -31,6 +32,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
   const [selection, setSelection] = useState<Selection | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
+  const [role, setRole] = useState<RoleId>('director');
   const columns = useColumns();
   const dirty = useRef(false);
   const logEnd = useRef<HTMLDivElement>(null);
@@ -109,6 +111,14 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
 
   const openFile = (path: string) => select({ host: 'project', path });
 
+  /** Demande faite depuis le viewer ; un fichier de la bibliothèque est d'abord copié dans le projet. */
+  const ask = async (to: RoleId, request: string) => {
+    const { host, path } = selection!;
+    const file = host === 'library' ? await window.gm.libraryAdd(path) : path;
+    await window.gm.send(to, `${request}\n\nFichier concerné : ${file}`);
+    setRole(to);
+  };
+
   const editable = selection?.host === 'project' && kindOf(selection.path) === 'text';
 
   return (
@@ -152,9 +162,11 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
       <main>
         {!selection && <p className="muted pad">Choisissez un fichier, ou glissez ici des assets (FBX, glTF, images, sons).</p>}
         {selection && editable && (
-          <Editor key={selection.path} file={selection.path} version={version} onDirty={(value) => { dirty.current = value; }} onError={onError} />
+          <Editor key={selection.path} file={selection.path} version={version} onDirty={(value) => { dirty.current = value; }}
+            busy={activity.busy !== null} onAsk={ask} onError={onError} />
         )}
-        {selection && !editable && <Preview host={selection.host} file={selection.path} version={version} onError={onError} />}
+        {selection && !editable && <Preview host={selection.host} file={selection.path} version={version}
+          busy={activity.busy !== null} onAsk={ask} onError={onError} />}
       </main>
 
       <footer>
@@ -168,7 +180,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
         </div>
       </footer>
 
-      <Chat projectId={project.id} chats={data.chats} activity={activity} costUsd={data.costUsd} pending={data.pending}
+      <Chat projectId={project.id} role={role} onRole={setRole} paths={flatten(tree)} chats={data.chats} activity={activity} costUsd={data.costUsd} pending={data.pending}
         subscription={status?.claude.subscription ?? false} onOpenFile={openFile} onError={onError} />
 
       <Resizer side="left" width={columns.left} onResize={columns.set} onReset={columns.reset} />

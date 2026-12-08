@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Ask, type OnAsk } from './Ask';
 import { Model } from './Model';
 import { assetUrl, kindOf } from './util';
 
@@ -6,6 +7,9 @@ interface Props {
   host: 'project' | 'library';
   file: string;
   version: number;
+  /** Un agent travaille déjà. */
+  busy: boolean;
+  onAsk: OnAsk;
   onError: (error: unknown) => void;
 }
 
@@ -31,7 +35,7 @@ function Publish({ file, onError }: { file: string; onError: (error: unknown) =>
 }
 
 /** Aperçu d'un asset 3D, image ou son, du projet ou de la bibliothèque. */
-export function Preview({ host, file, version, onError }: Props) {
+export function Preview({ host, file, version, busy, onAsk, onError }: Props) {
   const kind = kindOf(file);
   const url = assetUrl(host, file);
   const blend = /\.blend$/i.test(file);
@@ -51,6 +55,7 @@ export function Preview({ host, file, version, onError }: Props) {
       {kind === 'image' && <div className={capture ? 'media capture' : 'media'}><img src={`${url}?v=${version}`} alt={file} /></div>}
       {kind === 'sound' && <div className="media"><audio controls src={`${url}?v=${version}`} /></div>}
       {(kind === 'other' || kind === 'text' || blend) && <p className="muted pad">Pas d’aperçu pour ce format.</p>}
+      <Ask key={`${host}/${file}`} file={file} busy={busy} onAsk={onAsk} onError={onError} />
     </div>
   );
 }

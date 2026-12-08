@@ -213,6 +213,8 @@ describe('application', () => {
       { type: 'text', text: 'Le modèle est correct.' },
     ];
     fake.script = () => [turns.shift() ?? { type: 'text', text: 'fin' }];
+    // Ferme l'aperçu 3D : redessiné sans GPU pendant le rendu Blender, il fige les captures du test.
+    await click('main.gd');
     await page.getByLabel('Parler à').selectOption('artist');
     await page.getByLabel('Votre demande').fill('Vérifie la caisse');
     await click('Envoyer');
@@ -224,16 +226,64 @@ describe('application', () => {
     await click('Captures');
     await page.locator('.captures .thumbnail').click();
     await expect.poll(() => page.locator('.media.capture img').evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(512);
-    const probe = () => page.evaluate(() => Promise.race([
-      new Promise<string>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done('images produites')))),
-      new Promise<string>((done) => setTimeout(() => done('aucune image'), 3000)),
-    ]));
-    console.log('DIAG', await probe());
-    const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0]!.webContents.capturePage()).toPNG().toString('base64'));
-    (await import('node:fs')).writeFileSync('/tmp/claude-1000/s/139104601442/scratchpad/shots/3c-captures.png', Buffer.from(png, 'base64'));
-    console.log('DIAG capturePage', png.length);
+    await shot('3c-captures');
     await click('Fichiers');
     await page.getByLabel('Parler à').selectOption('director');
+  });
+
+  it('demande à un agent de modifier l’asset affiché', async () => {
+    fake.script = () => [{ type: 'text', text: 'Poignée ajoutée.' }];
+    await click('▸ external');
+    await click('caisse.fbx');
+    const agent = page.getByLabel('Agent', { exact: true });
+    expect(await agent.inputValue()).toBe('artist');
+    await page.getByLabel('Demande sur ce fichier').fill('Ajoute une poignée');
+    await shot('3d-demande');
+    await click('Demander');
+    await see('Poignée ajoutée.');
+    expect(await page.getByLabel('Parler à').inputValue()).toBe('artist');
+    expect(await page.locator('.chat .msg.user').last().innerText()).toMatch(/Ajoute une poignée\s+Fichier concerné : assets\/external\/caisse\/caisse\.fbx/);
+    expect(await page.getByLabel('Demande sur ce fichier').inputValue()).toBe('');
+    await page.getByText(/travaille…/).waitFor({ state: 'detached' });
+    await page.getByLabel('Parler à').selectOption('director');
+  });
+
+  it('enregistre puis confie à un agent le fichier de l’éditeur', async () => {
+    fake.script = () => [{ type: 'text', text: 'Fonction commentée.' }];
+    await click('main.gd');
+    expect(await page.getByLabel('Agent', { exact: true }).inputValue()).toBe('developer');
+    await page.locator('.view-lines').getByText('_ready').waitFor();
+    await page.locator('.view-lines').click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\n# pas encore enregistré');
+    await page.getByLabel('Demande sur ce fichier').fill('Commente _ready');
+    await shot('3f-editeur-demande');
+    await click('Demander');
+    await see('Fonction commentée.');
+    expect(readFileSync(path.join(parent, 'cristaux/scripts/main.gd'), 'utf8')).toContain('# pas encore enregistré');
+    expect(await page.locator('.chat .msg.user').last().innerText()).toMatch(/Fichier concerné : scripts\/main\.gd/);
+    await page.getByText(/travaille…/).waitFor({ state: 'detached' });
+    // Referme l'éditeur : son bouton « Enregistrer » gênerait la suite.
+    await click('caisse.fbx');
+    await page.getByLabel('Parler à').selectOption('director');
+  });
+
+  it('complète les références « @ » du chat', async () => {
+    const field = page.getByLabel('Votre demande');
+    const list = page.getByRole('listbox');
+    await field.pressSequentially('Regarde @cais');
+    await list.waitFor();
+    await shot('3e-mentions');
+    await field.press('Escape');
+    await list.waitFor({ state: 'detached' });
+    await field.pressSequentially('se.fb');
+    await field.press('Enter');
+    expect(await field.inputValue()).toBe('Regarde @assets/external/caisse/caisse.fbx ');
+    await list.waitFor({ state: 'detached' });
+    await field.pressSequentially('et @main.g');
+    await page.getByRole('option', { name: 'scripts/main.gd' }).click();
+    expect(await field.inputValue()).toBe('Regarde @assets/external/caisse/caisse.fbx et @scripts/main.gd ');
+    await field.fill('');
   });
 
   it('puise dans la bibliothèque partagée', async () => {

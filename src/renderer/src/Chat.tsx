@@ -3,10 +3,15 @@ import { ROLES } from '../../core/agent/roles';
 import type { Activity, ChatItem, PlanState, RoleId } from '../../shared/api';
 import { Thumbnail } from './Captures';
 import { Markdown } from './Markdown';
+import { Mentions } from './Mentions';
 import { Proposal, Questions } from './Plan';
 
 interface Props {
   projectId: string;
+  role: RoleId;
+  onRole: (role: RoleId) => void;
+  /** Fichiers et dossiers proposés après « @ ». */
+  paths: string[];
   chats: Partial<Record<RoleId, ChatItem[]>>;
   activity: Activity;
   costUsd: number;
@@ -32,8 +37,7 @@ function Item({ item, onOpenFile }: { item: ChatItem; onOpenFile: (file: string)
   }
 }
 
-export function Chat({ projectId, chats, activity, costUsd, subscription, pending, onOpenFile, onError }: Props) {
-  const [role, setRole] = useState<RoleId>('director');
+export function Chat({ projectId, role, onRole, paths, chats, activity, costUsd, subscription, pending, onOpenFile, onError }: Props) {
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
   const items = chats[role] ?? [];
@@ -60,7 +64,7 @@ export function Chat({ projectId, chats, activity, costUsd, subscription, pendin
     <section className="chat">
       <div className="bar">
         <label className="inline">Parler à
-          <select value={role} onChange={(e) => setRole(e.target.value as RoleId)}>
+          <select value={role} onChange={(e) => onRole(e.target.value as RoleId)}>
             {Object.values(ROLES).map((r) => <option key={r.id} value={r.id}>{r.id === 'director' ? 'Chef de projet (équipe)' : r.title}</option>)}
           </select>
         </label>
@@ -86,9 +90,8 @@ export function Chat({ projectId, chats, activity, costUsd, subscription, pendin
         </div>
       )}
       <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
-        <textarea aria-label="Votre demande" rows={3} value={text} placeholder={waiting?.plan ? 'Vos remarques sur le plan…' : 'Votre demande (Ctrl+Entrée pour envoyer)'}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void send(); }} />
+        <Mentions value={text} paths={paths} onChange={setText} onSubmit={() => void send()}
+          placeholder={waiting?.plan ? 'Vos remarques sur le plan…' : 'Votre demande (@ pour citer un fichier, Ctrl+Entrée pour envoyer)'} />
         <button className="primary" disabled={!text.trim() || activity.busy !== null}>Envoyer</button>
       </form>
     </section>
