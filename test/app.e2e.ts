@@ -30,6 +30,23 @@ function triangle(): string {
   });
 }
 
+/** Le même avec deux animations : « Repos » reste en place, « Fuite » le sort du champ. */
+function animatedTriangle(): string {
+  const gltf = JSON.parse(triangle());
+  const data = Buffer.from(new Float32Array([0, 1, 0, 0, 0, 0, 0, 0, 100, 0, 0, 100, 0, 0]).buffer);
+  gltf.buffers.push({ byteLength: data.length, uri: `data:application/octet-stream;base64,${data.toString('base64')}` });
+  gltf.bufferViews.push({ buffer: 1, byteLength: 8 }, { buffer: 1, byteOffset: 8, byteLength: 24 }, { buffer: 1, byteOffset: 32, byteLength: 24 });
+  gltf.accessors.push(
+    { bufferView: 1, componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [1] },
+    { bufferView: 2, componentType: 5126, count: 2, type: 'VEC3' },
+    { bufferView: 3, componentType: 5126, count: 2, type: 'VEC3' },
+  );
+  gltf.animations = [['Repos', 2], ['Fuite', 3]].map(([name, output]) => ({
+    name, samplers: [{ input: 1, output }], channels: [{ sampler: 0, target: { node: 0, path: 'translation' } }],
+  }));
+  return JSON.stringify(gltf);
+}
+
 /** Nombre de pixels franchement rouges à l'écran dans la zone d'aperçu 3D. */
 async function redPixels(): Promise<number> {
   const png = (await page.locator('.model').screenshot()).toString('base64');
@@ -62,6 +79,7 @@ async function create(name: string, kind: '2d' | '3d') {
 
 beforeAll(async () => {
   writeFileSync(path.join(sources, 'triangle.gltf'), triangle());
+  writeFileSync(path.join(sources, 'anime.gltf'), animatedTriangle());
   mkdirSync(path.join(library, 'icones'));
   writeFileSync(path.join(library, 'icones/etoile.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="gold"/></svg>');
   const env = { ...(process.env as Record<string, string>), ...(await fake.start()), GAME_MAKER_DATA: temp('gm-app-') };
@@ -258,6 +276,21 @@ describe('application', () => {
     await page.locator('.model p').waitFor({ state: 'detached', timeout: 30_000 });
     await expect.poll(redPixels, { timeout: 15_000 }).toBeGreaterThan(1000);
     await shot('3-modele');
+    expect(await page.getByLabel('Animation').count()).toBe(0);
+  });
+
+  it('laisse choisir l’animation d’un modèle', async () => {
+    await answer([path.join(sources, 'anime.gltf')]);
+    await click('Importer des assets…');
+    const choice = page.getByLabel('Animation');
+    await choice.waitFor({ timeout: 30_000 });
+    expect(await choice.locator('option').allTextContents()).toEqual(['Repos', 'Fuite']);
+    await expect.poll(redPixels, { timeout: 15_000 }).toBeGreaterThan(1000);
+    await choice.selectOption('1');
+    await expect.poll(redPixels, { timeout: 15_000 }).toBeLessThan(100);
+    await choice.selectOption('0');
+    await expect.poll(redPixels, { timeout: 15_000 }).toBeGreaterThan(1000);
+    await shot('3a-animation');
   });
 
   it('affiche un FBX externe avec sa texture', async () => {

@@ -7,6 +7,11 @@ import { createViewport, frame, NO_WEBGL } from './viewport';
 export function Model({ url, version }: { url: string; version: number }) {
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState('Chargement…');
+  const [clips, setClips] = useState<string[]>([]);
+  const [clip, setClip] = useState(0);
+  const play = useRef<(index: number) => void>(() => {});
+  /** Le choix survit au rechargement du même fichier. */
+  const chosen = useRef({ url, index: 0 });
 
   useEffect(() => {
     let stopped = false;
@@ -23,13 +28,24 @@ export function Model({ url, version }: { url: string; version: number }) {
     view.scene.add(sun);
 
     setState('Chargement…');
+    setClips([]);
+    if (chosen.current.url !== url) chosen.current = { url, index: 0 };
     loadModel(url).then(({ object, animations }) => {
       if (stopped) return;
       view.scene.add(object);
       frame(camera, view.controls, new THREE.Box3().setFromObject(object));
-      if (animations[0]) {
-        mixer = new THREE.AnimationMixer(object);
-        mixer.clipAction(animations[0]).play();
+      if (animations.length > 0) {
+        const current = new THREE.AnimationMixer(object);
+        mixer = current;
+        play.current = (index) => {
+          chosen.current.index = index;
+          setClip(index);
+          // L'arrêt rétablit la pose d'origine : rien ne reste de l'animation précédente.
+          current.stopAllAction();
+          current.clipAction(animations[index]!).play();
+        };
+        setClips(animations.map((animation, index) => animation.name || `Animation ${index + 1}`));
+        play.current(chosen.current.index < animations.length ? chosen.current.index : 0);
       }
       setState('');
     }).catch((error) => !stopped && setState(`Modèle illisible : ${message(error)}`));
@@ -44,6 +60,11 @@ export function Model({ url, version }: { url: string; version: number }) {
   return (
     <div className="model">
       <div ref={host} className="viewport" />
+      {clips.length > 0 ? (
+        <select aria-label="Animation" value={clip} onChange={(e) => play.current(Number(e.target.value))}>
+          {clips.map((name, index) => <option key={index} value={index}>{name}</option>)}
+        </select>
+      ) : null}
       {state ? <p className="muted">{state}</p> : null}
     </div>
   );
