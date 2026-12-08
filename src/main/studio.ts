@@ -10,7 +10,7 @@ import { importExternal } from '../core/library/external';
 import { AssetLibrary } from '../core/library/library';
 import { appRoot, resolveInside } from '../core/paths';
 import { Checkpoints } from '../core/project/checkpoints';
-import { History, saveHistory } from '../core/project/history';
+import { History, saveHistory, slugify } from '../core/project/history';
 import { ProjectRegistry } from '../core/project/registry';
 import { findXvfb, Godot } from '../core/tools/godot';
 import { locateTools } from '../core/tools/locate';
@@ -108,7 +108,7 @@ export class Studio implements StudioApi {
   }
 
   async createProject(name: string, kind: GameKind, parent: string): Promise<Project> {
-    const slug = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const slug = slugify(name);
     if (!slug) throw new Error('Nom de projet invalide.');
     return this.registry.create(name.trim(), kind, path.join(parent, slug));
   }
@@ -190,6 +190,20 @@ export class Studio implements StudioApi {
 
   async commitDetail(hash: string) {
     return new History(this.project().dir).show(hash);
+  }
+
+  async branches() {
+    return new History(this.project().dir).branches();
+  }
+
+  async switchBranch(branch: string): Promise<void> {
+    if (this.run) throw new Error('Arrêtez l’agent avant de changer de branche.');
+    const project = this.project();
+    // Le travail en cours reste sur la branche qu'on quitte.
+    this.autosave();
+    new History(project.dir).switchTo(branch);
+    this.emit({ type: 'files', projectId: project.id });
+    this.log(project, `Branche : ${branch}`);
   }
 
   // --- Fichiers ---------------------------------------------------------
@@ -289,6 +303,7 @@ export class Studio implements StudioApi {
           models: Object.fromEntries(Object.keys(ROLES).map((id) => [id, settings.models[id as RoleId] || settings.model])),
           maxBudgetUsd: settings.budgetUsd,
           abort,
+          branches: settings.branches,
           onWarning: (text) => this.log(project, text),
           onEvent: (event) => {
             this.record(project, role, event);

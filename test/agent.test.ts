@@ -65,11 +65,11 @@ describe('équipe d’agents', () => {
     const say = (text: string): Block => ({ type: 'text', text });
     const delegate = call('Agent', { description: 'code', prompt: 'Écris hello.gd', subagent_type: 'developer' });
     const events: AgentEvent[] = [];
-    const run = async (turns: Record<string, Block[]>, prompt: string, approved?: string) => {
+    const run = async (turns: Record<string, Block[]>, prompt: string, approved?: string, branches?: boolean) => {
       fake.script = (actor) => [turns[actor]?.shift() ?? say('fin')];
       events.length = 0;
       await runRequest({
-        project, role: 'director', prompt, approved, claude: locateClaude(), tools: locateTools(),
+        project, role: 'director', prompt, approved, branches, claude: locateClaude(), tools: locateTools(),
         onEvent: (event) => events.push(event),
       });
       expect(events.at(-1), JSON.stringify(events, null, 2)).toMatchObject({ type: 'done', ok: true });
@@ -105,7 +105,8 @@ describe('équipe d’agents', () => {
     await run({
       director: [delegate],
       developer: [write('assets/models/interdit.txt'), write('scripts/hello.gd'), call('mcp__studio__godot_check', {})],
-    }, '', '1. developer : hello.gd, sans musique');
+    }, '', '1. developer : hello.gd, sans musique', true);
+    expect(new History(project.dir).branches().current).toBe('plan/1-developer-hello-gd-sans-musique');
     expect(existsSync(hello)).toBe(true);
     expect(existsSync(path.join(project.dir, 'assets/models/interdit.txt'))).toBe(false);
     expect(readFileSync(path.join(project.dir, 'docs/PLAN.md'), 'utf8')).toContain('sans musique');

@@ -71,6 +71,8 @@ Chaque projet est un dépôt git. Game Maker commite avant et après chaque dema
 
 **Si votre projet importé a déjà un dépôt, ces commits vont sur votre branche courante, avec vos modifications non commitées.** Rien n'est poussé, vos hooks ne sont pas exécutés, et rien n'est commité pendant un merge, un rebase ou en HEAD détachée.
 
+L'onglet **Git** permet aussi de changer de branche ; le travail en cours est d'abord commité sur celle qu'on quitte. Avec l'option **Branches** des réglages, chaque plan validé est développé sur une branche `plan/…` partant de la branche courante. La fusion reste à faire vous-même. « Annuler la dernière demande » ne porte que sur les demandes de la branche courante.
+
 Rôles : `director` (par défaut, délègue), `designer`, `developer`, `artist`, `level`, `sound`, `tester`.
 
 Options de `ask` : `--library <dossier>` (ou `GAME_MAKER_LIBRARY`), `--budget <usd>` (5 par défaut), `--model <id>`.

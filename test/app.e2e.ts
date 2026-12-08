@@ -233,6 +233,7 @@ describe('application', () => {
     await page.locator('.history .commit', { hasText: 'Création du projet' }).click();
     await page.locator('.commit-view .added').first().waitFor();
     await shot('3e-git');
+    await expect.poll(() => page.getByLabel('Branche').inputValue()).toBe('main');
     await click('Fichiers');
     await page.getByLabel('Parler à').selectOption('director');
   });

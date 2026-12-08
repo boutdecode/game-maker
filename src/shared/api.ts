@@ -3,10 +3,10 @@ import type { AgentEvent, PlanState } from '../core/agent/session';
 import type { RoleId } from '../core/agent/roles';
 import type { Capture } from '../core/captures';
 import type { Asset, AssetType } from '../core/library/library';
-import type { CommitDetail, HistoryLine } from '../core/project/history';
+import type { Branches, CommitDetail, HistoryLine } from '../core/project/history';
 import type { GameKind, Project } from '../core/project/registry';
 
-export type { AgentEvent, Asset, AssetType, Capture, CommitDetail, GameKind, HistoryLine, PlanState, Project, Question, RoleId };
+export type { AgentEvent, Asset, AssetType, Branches, Capture, CommitDetail, GameKind, HistoryLine, PlanState, Project, Question, RoleId };
 
 export type ChatItem = AgentEvent | { type: 'user'; text: string } | { type: 'note'; text: string };
 
@@ -18,6 +18,8 @@ export interface Settings {
   godot?: string;
   blender?: string;
   claude?: string;
+  /** Le chef de projet crée une branche avant de lancer le développement. */
+  branches?: boolean;
 }
 
 export interface Status {
@@ -79,6 +81,8 @@ export interface StudioApi {
   captures(): Promise<Capture[]>;
   history(): Promise<HistoryLine[]>;
   commitDetail(hash: string): Promise<CommitDetail>;
+  branches(): Promise<Branches>;
+  switchBranch(branch: string): Promise<void>;
   readFile(path: string): Promise<string>;
   writeFile(path: string, content: string): Promise<void>;
   send(role: RoleId, prompt: string): Promise<void>;
@@ -101,7 +105,7 @@ export interface StudioApi {
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   status: true, getSettings: true, saveSettings: true, activity: true,
   listProjects: true, createProject: true, importProject: true, removeProject: true,
-  openProject: true, refresh: true, tree: true, captures: true, history: true, commitDetail: true, readFile: true, writeFile: true,
+  openProject: true, refresh: true, tree: true, captures: true, history: true, commitDetail: true, branches: true, switchBranch: true, readFile: true, writeFile: true,
   send: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
   openGodot: true, openBlender: true, importAssets: true,
   librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,

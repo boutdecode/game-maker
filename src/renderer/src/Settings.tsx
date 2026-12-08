@@ -57,6 +57,11 @@ export function Settings({ status, onClose, onError }: { status: Status | null; 
           <input type="number" min="0.1" step="0.1" value={values.budgetUsd} onChange={(e) => set({ budgetUsd: Number(e.target.value) })} />
         </label>
 
+        <label className="check">
+          <input type="checkbox" checked={values.branches ?? false} onChange={(e) => set({ branches: e.target.checked })} />
+          Branches : le chef de projet en crée une avant de lancer le développement
+        </label>
+
         {(['claude', 'godot', 'blender'] as const).map((tool) => (
           <label key={tool}>Chemin de {tool} (vide : détection automatique)
             <input value={values[tool] ?? ''} onChange={(e) => set({ [tool]: e.target.value || undefined })} />

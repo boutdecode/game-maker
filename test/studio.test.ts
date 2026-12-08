@@ -1,6 +1,7 @@
 import { existsSync, writeFileSync, chmodSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { History } from '../src/core/project/history';
 import { Studio } from '../src/main/studio';
 import type { StudioEvent } from '../src/shared/api';
 import { temp } from './helpers';
@@ -51,6 +52,19 @@ describe('service de l’application', () => {
     const subjects = (await studio.history()).flatMap((line) => line.commit?.subject ?? []);
     expect(subjects).toEqual(['Sauvegarde automatique', 'Édition : data.json', 'Création du projet']);
     expect(events).toContainEqual({ type: 'files', projectId: project.id });
+    await studio.dispose();
+  });
+
+  it('change de branche en laissant le travail sur celle qu’on quitte', async () => {
+    const { studio, project } = await setup();
+    new History(project.dir).createBranch('essai');
+    await studio.writeFile('a.txt', '1');
+    writeFileSync(path.join(project.dir, 'b.txt'), '2');
+    await studio.switchBranch('main');
+    expect(existsSync(path.join(project.dir, 'a.txt'))).toBe(false);
+    expect(existsSync(path.join(project.dir, 'b.txt'))).toBe(false);
+    await studio.switchBranch('plan/essai');
+    expect(existsSync(path.join(project.dir, 'b.txt'))).toBe(true);
     await studio.dispose();
   });
 

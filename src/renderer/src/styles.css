@@ -53,6 +53,10 @@ label.inline, .dialog label.inline { display: flex; gap: 8px; align-items: cente
 .tabs button { flex: 1 1 auto; border: 0; border-radius: 0; background: none; padding: 8px 1px; font-size: 11.5px; }
 .tabs button.selected { box-shadow: inset 0 -2px var(--accent); }
 .history { padding: 6px 4px; }
+.history .branch { display: flex; gap: 6px; align-items: center; padding: 2px 4px 8px; }
+.history .branch select { flex: 1; min-width: 0; }
+.dialog .check { display: flex; gap: 8px; align-items: center; }
+.dialog .check input { width: auto; }
 .history code { display: block; white-space: pre; line-height: 1.2; color: var(--muted); }
 .history .commit { display: flex; gap: 4px; width: 100%; border: 0; background: none; padding: 2px 4px; text-align: left; }
 .history .commit.selected { background: var(--panel); color: var(--accent); }

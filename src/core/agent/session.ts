@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { saveCapture, type Capture } from '../captures';
 import { Checkpoints } from '../project/checkpoints';
-import { saveHistory } from '../project/history';
+import { History, saveHistory } from '../project/history';
 import type { Project } from '../project/registry';
 import type { ToolPaths } from '../tools/locate';
 import type { AssetLibrary } from '../library/library';
@@ -23,6 +23,8 @@ export interface PlanState {
   answered: boolean;
   questions?: Question[];
   plan?: string;
+  /** Branche créée pour ce plan, reprise si on le relance après un échec. */
+  branch?: string;
 }
 
 export type AgentEvent =
@@ -49,6 +51,8 @@ export interface Request {
   maxBudgetUsd?: number;
   maxTurns?: number;
   abort?: AbortController;
+  /** Un plan validé se développe sur sa propre branche. */
+  branches?: boolean;
   /** Reçoit les échecs de l'historique git, qui n'arrêtent pas la demande. */
   onWarning?: (text: string) => void;
   onEvent: (event: AgentEvent) => void;
@@ -219,9 +223,18 @@ export async function runRequest(request: Request): Promise<void> {
   } else {
     label = (approved === undefined ? prompt.split('\n')[0]!.slice(0, 80) : 'exécution du plan validé') || 'demande';
     saveHistory(project.dir, 'Modifications hors agent', request.onWarning);
+    // Avant tout le reste : si la branche ne peut pas être créée, rien n'est développé.
+    let branch: string | undefined;
+    if (approved !== undefined && request.branches) {
+      const history = new History(project.dir);
+      const previous = readState(project.dir).plan?.branch;
+      if (previous && history.branches().all.includes(previous)) history.switchTo(branch = previous);
+      else branch = history.createBranch(approved);
+      onEvent({ type: 'tool', role, name: 'git_branch', detail: branch });
+    }
     new Checkpoints(project.dir).save(label);
     if (approved !== undefined) {
-      writeState(project.dir, { ...readState(project.dir), plan: { answered: true, plan: approved } });
+      writeState(project.dir, { ...readState(project.dir), plan: { answered: true, plan: approved, branch } });
       mkdirSync(path.join(project.dir, 'docs'), { recursive: true });
       writeFileSync(resolveInside(project.dir, 'docs/PLAN.md'), `${approved}\n`);
       prompt = execution(approved, prompt);

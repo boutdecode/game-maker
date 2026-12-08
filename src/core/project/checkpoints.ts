@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { git } from './git';
+import { History } from './history';
 
 const PREFIX = 'refs/gamemaker/undo/';
 
@@ -49,19 +50,32 @@ export class Checkpoints {
     });
   }
 
+  /** La branche est notée dans le nom de la référence : `<id>/<branche>`. */
   save(label: string): void {
     const commit = this.snapshot(label);
-    const id = `${Date.now()}-${String(this.list().length).padStart(5, '0')}`;
-    this.git(['update-ref', PREFIX + id, commit]);
+    const id = `${Date.now()}-${String(this.all().length).padStart(5, '0')}`;
+    const branch = new History(this.dir).branches().current;
+    this.git(['update-ref', PREFIX + id + (branch ? `/${branch}` : ''), commit]);
   }
 
-  /** Du plus récent au plus ancien. */
-  list(): { ref: string; label: string }[] {
+  private all(): { ref: string; label: string }[] {
     const out = this.git(['for-each-ref', '--sort=-refname', '--format=%(refname)%09%(subject)', PREFIX]);
     return out ? out.split('\n').map((line) => {
       const [ref = '', label = ''] = line.split('\t');
       return { ref, label };
     }) : [];
+  }
+
+  /**
+   * Ceux de la branche courante, du plus récent au plus ancien : restaurer celui d'une autre
+   * branche écraserait les fichiers avec les siens.
+   */
+  list(): { ref: string; label: string }[] {
+    const current = new History(this.dir).branches().current ?? '';
+    return this.all().filter(({ ref }) => {
+      const [, ...branch] = ref.slice(PREFIX.length).split('/');
+      return !branch.length || branch.join('/') === current;
+    });
   }
 
   /** Revient à l'état du dernier point de sauvegarde et le retire de la pile. */

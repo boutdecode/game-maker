@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { CommitDetail, HistoryLine } from '../../shared/api';
+import type { Branches, CommitDetail, HistoryLine } from '../../shared/api';
 
 const when = (date: string) => new Date(date).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -7,19 +7,32 @@ interface Props {
   version: number;
   selected: string | null;
   onSelect: (hash: string) => void;
+  /** Un agent travaille : pas de changement de branche. */
+  busy: boolean;
+  onSwitch: (branch: string) => void;
   onError: (error: unknown) => void;
 }
 
-export function History({ version, selected, onSelect, onError }: Props) {
+export function History({ version, selected, onSelect, busy, onSwitch, onError }: Props) {
+  const [branches, setBranches] = useState<Branches | null>(null);
   const [lines, setLines] = useState<HistoryLine[] | null>(null);
   useEffect(() => {
     let stale = false;
     window.gm.history().then((list) => !stale && setLines(list)).catch(onError);
+    window.gm.branches().then((value) => !stale && setBranches(value)).catch(onError);
     return () => { stale = true; };
   }, [version, onError]);
 
   return (
     <div className="history">
+      {branches && branches.all.length > 0 && (
+        <label className="branch">Branche
+          <select value={branches.current ?? ''} disabled={busy} onChange={(e) => onSwitch(e.target.value)}>
+            {branches.current === null && <option value="" disabled>HEAD détachée</option>}
+            {branches.all.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
+      )}
       {lines?.length === 0 && <p className="muted pad">Aucun commit pour l’instant.</p>}
       {lines?.map(({ graph, commit }, index) => commit ? (
         <button key={commit.hash} className={selected === commit.hash ? 'commit selected' : 'commit'}

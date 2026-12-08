@@ -108,6 +108,22 @@ describe('historique git', () => {
     expect(new History(dir).commit('pendant le merge')).toBe(false);
   });
 
+  it('crée des branches de plan et garde les annulations sur la leur', () => {
+    const { dir } = newProject();
+    const history = new History(dir);
+    const checkpoints = new Checkpoints(dir);
+    checkpoints.save('sur main');
+    expect(history.createBranch('# Plan\n\n## Écran d’accueil')).toBe('plan/ecran-d-accueil');
+    expect(checkpoints.list()).toEqual([]);
+    checkpoints.save('sur la branche');
+    expect(checkpoints.list().map((c) => c.label)).toEqual(['sur la branche']);
+    history.switchTo('main');
+    expect(checkpoints.list().map((c) => c.label)).toEqual(['sur main']);
+    expect(history.createBranch('Écran d’accueil')).toBe('plan/ecran-d-accueil-2');
+    expect(history.branches().all).toEqual(['main', 'plan/ecran-d-accueil', 'plan/ecran-d-accueil-2']);
+    expect(() => history.switchTo('--detach')).toThrow(/inconnue/);
+  });
+
   it('se limite au dossier du projet dans un dépôt parent qui le suit', () => {
     const root = temp();
     put(root, 'jeu/project.godot', 'config/name="Sous-dossier"\n');

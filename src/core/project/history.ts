@@ -8,6 +8,12 @@ export interface HistoryLine {
   commit?: { hash: string; author: string; date: string; refs: string; subject: string };
 }
 
+export interface Branches {
+  /** Nul en HEAD détachée. */
+  current: string | null;
+  all: string[];
+}
+
 export interface CommitDetail {
   hash: string;
   author: string;
@@ -17,6 +23,10 @@ export interface CommitDetail {
   patch: string;
   truncated: boolean;
 }
+
+/** Nom lisible pour une branche ou un dossier : minuscules, sans accents, avec des tirets. */
+export const slugify = (text: string) =>
+  text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 const MAX_PATCH = 200_000;
 const EXCLUDED = ['.gamemaker/', '.godot/'];
@@ -94,6 +104,36 @@ export class History {
     const identified = this.succeeds(['config', 'user.name']) && this.succeeds(['config', 'user.email']);
     this.git(['commit', '--quiet', '-m', message.trim() || 'Modifications', '--', file], identified ? {} : FALLBACK);
     return true;
+  }
+
+  branches(): Branches {
+    if (!this.hasRepository()) return { current: null, all: [] };
+    let current: string | null = null;
+    try {
+      current = this.git(['symbolic-ref', '--quiet', '--short', 'HEAD']);
+    } catch {
+      // HEAD détachée.
+    }
+    const all = this.git(['for-each-ref', '--format=%(refname:short)', 'refs/heads']);
+    return { current, all: all ? all.split('\n') : [] };
+  }
+
+  switchTo(branch: string): void {
+    if (!this.branches().all.includes(branch)) throw new Error(`Branche inconnue : ${branch}`);
+    this.git(['switch', '--quiet', '--no-guess', branch]);
+  }
+
+  /** Crée la branche d'un développement à partir de la branche courante, et s'y place. */
+  createBranch(plan: string): string {
+    this.ensure();
+    // Le premier titre ou la première ligne qui dit quelque chose du travail.
+    const title = plan.split('\n').map(slugify).find((slug) => slug && slug !== 'plan') ?? 'developpement';
+    const base = `plan/${title.slice(0, 40).replace(/-$/, '')}`;
+    const { all } = this.branches();
+    let name = base;
+    for (let n = 2; all.includes(name); n++) name = `${base}-${n}`;
+    this.git(['switch', '--quiet', '-c', name]);
+    return name;
   }
 
   /** Du plus récent au plus ancien, toutes branches confondues. */
