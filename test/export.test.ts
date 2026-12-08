@@ -78,7 +78,7 @@ describe('build', () => {
   });
 
   it('rapporte les erreurs, même quand Godot sort avec le code 0', async () => {
-    const { studio } = await setup('echo "ERROR: modèle introuvable"');
+    const { studio } = await setup('printf "\\033[91mERROR: modèle introuvable\\033[0m\\n"');
     const result = await studio.build('Mon Jeu', true);
     expect(result.ok).toBe(false);
     expect(result.message).toContain('modèle introuvable');

@@ -2,6 +2,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { claudeAuth, locateClaude } from '../core/agent/claude';
 import { Coordinator, type Ticket } from '../core/agent/coordinator';
 import { ROLES } from '../core/agent/roles';
@@ -585,8 +586,10 @@ export class Studio implements StudioApi {
       const child = spawn(godot, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
       let output = '';
       const forward = (chunk: Buffer) => {
-        output = (output + chunk.toString()).slice(-200_000);
-        this.log(project, chunk.toString().trimEnd());
+        // Godot colore sa progression même hors d'un terminal.
+        const text = stripVTControlCharacters(chunk.toString());
+        output = (output + text).slice(-200_000);
+        this.log(project, text.trimEnd());
       };
       child.stdout.on('data', forward);
       child.stderr.on('data', forward);
