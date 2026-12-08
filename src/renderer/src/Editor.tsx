@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Ask, type OnAsk } from './Ask';
 import { languageOf, monaco } from './monaco';
+import { SceneView } from './SceneView';
 
 interface Props {
   file: string;
@@ -18,6 +19,8 @@ export function Editor({ file, version, onDirty, busy, onAsk, onError }: Props) 
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const saved = useRef('');
   const [dirty, setDirty] = useState(false);
+  /** Texte montré par l'aperçu de scène ; `null` tant qu'on édite. */
+  const [preview, setPreview] = useState<string | null>(null);
 
   const mark = (value: boolean) => { setDirty(value); onDirty(value); };
 
@@ -37,13 +40,22 @@ export function Editor({ file, version, onDirty, busy, onAsk, onError }: Props) 
     await onAsk(role, request);
   };
 
+  /** Godot lit le disque : on enregistre d'abord ce qui ne l'est pas. */
+  const openInGodot = async () => {
+    if (dirty) await save();
+    await window.gm.openGodot(file);
+  };
+
   useEffect(() => {
     const instance = monaco.editor.create(host.current!, {
       theme: 'vs-dark', automaticLayout: true, minimap: { enabled: false }, language: languageOf(file), value: '',
       insertSpaces: !file.endsWith('.gd'),
     });
     editor.current = instance;
-    instance.onDidChangeModelContent(() => mark(instance.getValue() !== saved.current));
+    instance.onDidChangeModelContent(() => {
+      mark(instance.getValue() !== saved.current);
+      setPreview((shown) => (shown === null ? null : instance.getValue()));
+    });
     instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current());
     return () => {
       instance.getModel()?.dispose();
@@ -67,9 +79,23 @@ export function Editor({ file, version, onDirty, busy, onAsk, onError }: Props) 
     <div className="editor">
       <div className="bar">
         <code>{file}{dirty ? ' •' : ''}</code>
-        <button disabled={!dirty} onClick={trySave}>Enregistrer</button>
+        <span className="row">
+          {file.endsWith('.tscn') && (
+            <>
+              <button onClick={() => setPreview(preview === null ? editor.current!.getValue() : null)}>
+                {preview === null ? 'Aperçu' : 'Éditeur'}
+              </button>
+              <button title="L’éditeur exécute les scripts du projet avec vos droits" onClick={() => void openInGodot().catch(onError)}>
+                Ouvrir la scène dans Godot
+              </button>
+            </>
+          )}
+          <button disabled={!dirty} onClick={trySave}>Enregistrer</button>
+        </span>
       </div>
-      <div ref={host} className="code" />
+      {/* L'éditeur reste monté sous l'aperçu pour garder les modifications. */}
+      <div ref={host} className="code" hidden={preview !== null} />
+      {preview !== null && <SceneView file={file} source={preview} version={version} />}
       <Ask file={file} busy={busy} onAsk={ask} onError={onError} />
     </div>
   );

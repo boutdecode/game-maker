@@ -109,7 +109,8 @@ export interface StudioApi {
   play(): Promise<void>;
   stopGame(): Promise<void>;
   check(): Promise<void>;
-  openGodot(): Promise<void>;
+  /** Ouvre l'éditeur Godot, sur une scène du projet si elle est donnée. */
+  openGodot(scene?: string): Promise<void>;
   openBlender(path: string): Promise<void>;
   importAssets(files: string[]): Promise<string[]>;
   librarySearch(query: string, type?: AssetType): Promise<Asset[] | null>;

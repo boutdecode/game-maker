@@ -485,9 +485,15 @@ export class Studio implements StudioApi {
   }
 
   /** L'éditeur exécute les scripts @tool avec les droits de l'utilisateur. */
-  async openGodot(): Promise<void> {
-    const project = this.project();
-    this.detached((await this.toolPaths()).godot, ['--editor', '--path', project.dir]);
+  async openGodot(scene?: string): Promise<void> {
+    const { dir } = this.project();
+    const args = ['--editor', '--path', dir];
+    if (scene) {
+      resolveInside(dir, scene);
+      if (!/\.tscn$/i.test(scene)) throw new Error('Godot ouvre les scènes .tscn.');
+      args.push(`res://${scene}`);
+    }
+    this.detached((await this.toolPaths()).godot, args);
   }
 
   async openBlender(file: string): Promise<void> {

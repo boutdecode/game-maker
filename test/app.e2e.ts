@@ -184,6 +184,23 @@ describe('application', () => {
     expect(await width('.workspace > .chat')).toBe(580);
   });
 
+  it('montre l’aperçu d’une scène avec l’arbre de ses nœuds', async () => {
+    await click('main.tscn');
+    await page.locator('.view-lines').getByText('gd_scene').waitFor();
+    expect(await page.locator('.scene').count()).toBe(0);
+    await page.getByRole('button', { name: 'Ouvrir la scène dans Godot' }).waitFor();
+    await click('Aperçu');
+    await page.locator('.scene canvas').waitFor();
+    await page.locator('.scene .model p').waitFor({ state: 'detached', timeout: 30_000 });
+    const nodes = page.getByRole('list', { name: 'Nœuds de la scène' });
+    for (const text of ['Main', 'Node3D', 'Camera3D', 'DirectionalLight3D', 'MeshInstance3D']) await nodes.getByText(text).first().waitFor();
+    await shot('1b-apercu-scene');
+    await click('Éditeur');
+    await page.locator('.view-lines').getByText('gd_scene').waitFor();
+    await click('main.gd');
+    await page.locator('.view-lines').getByText('_ready').waitFor();
+  });
+
   it('vérifie le projet avec Godot', async () => {
     await click('Vérifier');
     await see('Vérification : aucune erreur.');

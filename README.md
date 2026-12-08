@@ -75,6 +75,10 @@ En ligne de commande, les questions et la validation se font au clavier (`approv
 
 Le graphiste crée les images par le code : sprites rendus avec Blender, textures, masques et particules calculés au pixel, SVG. Il n'y a pas de générateur d'images : les illustrations détaillées sont à importer. Dans l'onglet **Fichiers**, **Nouvel asset…** demande un asset (image, modèle ou son) à l'agent qui convient, à l'emplacement choisi, dans l'onglet de chat affiché.
 
+### Aperçu des scènes
+
+Un fichier `.tscn` s'ouvre en texte ; le bouton **Aperçu** le dessine avec Three.js (3D ou 2D), à côté de l'arbre des nœuds et de leur type. **Ouvrir la scène dans Godot** enregistre le fichier puis le charge dans l'éditeur Godot. Les nœuds sans géométrie (caméras, lumières, formes de collision…) ont un repère. C'est une approximation : les scripts ne sont pas exécutés, et les shaders, particules, TileMap, GridMap et opérations CSG ne sont pas rendus.
+
 ### Captures
 
 Chaque image regardée par un agent (jeu, modèle, sprite) apparaît dans le chat et dans l'onglet **Captures**, avec son auteur. Elles sont conservées dans `.gamemaker/captures/` du projet (les 200 dernières). Les captures du jeu demandent `xvfb`.
