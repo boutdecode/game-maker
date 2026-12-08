@@ -1,7 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { findTexture } from '../core/library/dependencies';
 import { dataDir, resolveInside } from '../core/paths';
 import { STUDIO_METHODS, type StudioApi } from '../shared/api';
 import { Studio } from './studio';
@@ -57,8 +58,13 @@ void app.whenReady().then(() => {
       const url = new URL(request.url);
       const root = url.host === 'project' ? studio.projectRoot() : url.host === 'library' ? await studio.libraryRoot() : null;
       if (!root) return new Response(null, { status: 404 });
-      const file = resolveInside(root, `.${decodeURIComponent(url.pathname)}`);
-      if (!existsSync(file) || !statSync(file).isFile()) return new Response(null, { status: 404 });
+      let file: string | null = resolveInside(root, `.${decodeURIComponent(url.pathname)}`);
+      if (!existsSync(file) || !statSync(file).isFile()) {
+        // Un modèle venu d'ailleurs désigne souvent sa texture au mauvais endroit : on la cherche par son nom.
+        const image = /\.(png|jpe?g|webp|bmp)$/i.test(file);
+        file = image ? findTexture(path.dirname(file), path.basename(file), realpathSync(root)) : null;
+      }
+      if (!file) return new Response(null, { status: 404 });
       const response = await net.fetch(pathToFileURL(file).href);
       return new Response(response.body, {
         headers: {

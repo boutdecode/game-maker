@@ -7,6 +7,7 @@ import { createViewport, frame, NO_WEBGL } from './viewport';
 export function Model({ url, version }: { url: string; version: number }) {
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState('Chargement…');
+  const [missing, setMissing] = useState<string[]>([]);
   const [clips, setClips] = useState<string[]>([]);
   const [clip, setClip] = useState(0);
   const play = useRef<(index: number) => void>(() => {});
@@ -28,9 +29,13 @@ export function Model({ url, version }: { url: string; version: number }) {
     view.scene.add(sun);
 
     setState('Chargement…');
+    setMissing([]);
     setClips([]);
     if (chosen.current.url !== url) chosen.current = { url, index: 0 };
-    loadModel(url).then(({ object, animations }) => {
+    const report = (name: string) => {
+      if (!stopped) setMissing((names) => (names.includes(name) ? names : [...names, name]));
+    };
+    loadModel(url, report).then(({ object, animations }) => {
       if (stopped) return;
       view.scene.add(object);
       frame(camera, view.controls, new THREE.Box3().setFromObject(object));
@@ -66,6 +71,7 @@ export function Model({ url, version }: { url: string; version: number }) {
         </select>
       ) : null}
       {state ? <p className="muted">{state}</p> : null}
+      {!state && missing.length > 0 ? <p className="muted">Texture introuvable : {missing.join(', ')}</p> : null}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 /** Pilote l'application compilée, sans fenêtre visible et avec un modèle simulé. */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -302,6 +302,22 @@ describe('application', () => {
     await page.locator('.model p').waitFor({ state: 'detached', timeout: 30_000 });
     await expect.poll(redPixels, { timeout: 15_000 }).toBeGreaterThan(1000);
     await shot('3b-fbx');
+  });
+
+  it('retrouve la texture d’un FBX qui n’en donne que le nom, sinon le signale', async () => {
+    await answer([await texturedFbx('tonneau', 'STRIP')]);
+    await click('Importer des assets…');
+    await see(/tonneau\.fbx/);
+    await page.locator('.model p').waitFor({ state: 'detached', timeout: 30_000 });
+    await expect.poll(redPixels, { timeout: 15_000 }).toBeGreaterThan(1000);
+    // Le même sans sa texture : l'absence est dite, et l'erreur réseau attendue est écartée.
+    const alone = await texturedFbx('bidon', 'STRIP');
+    rmSync(path.join(path.dirname(alone), 'textures'), { recursive: true });
+    const before = problems.length;
+    await answer([alone]);
+    await click('Importer des assets…');
+    await see('Texture introuvable : peau.png');
+    problems.splice(before);
   });
 
   it('montre les captures faites par les agents', async () => {

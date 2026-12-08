@@ -20,7 +20,7 @@ bpy.context.object.data.materials.append(material)
 `;
 
 /** Un FBX avec sa texture dans textures/, comme un asset venu de l'extérieur. */
-export async function texturedFbx(): Promise<string> {
+export async function texturedFbx(name = 'caisse', pathMode: 'RELATIVE' | 'STRIP' = 'RELATIVE'): Promise<string> {
   const dir = temp('gm-fbx-');
   writeFileSync(path.join(dir, 'make.py'), `${TEXTURED_CUBE}
 bpy.data.objects.remove(bpy.data.objects["Cube"]) if len(bpy.data.objects) > 1 else None
@@ -33,10 +33,10 @@ image.save()
 image.unpack(method="REMOVE")
 image.source = "FILE"
 image.filepath = image.filepath_raw
-bpy.ops.export_scene.fbx(filepath=os.path.join(here, "caisse.fbx"), path_mode="RELATIVE")
+bpy.ops.export_scene.fbx(filepath=os.path.join(here, "${name}.fbx"), path_mode="${pathMode}")
 `);
   const made = await exec(locateTools().blender, ['--background', '--factory-startup', '--python', path.join(dir, 'make.py')]);
-  const fbx = path.join(dir, 'caisse.fbx');
+  const fbx = path.join(dir, `${name}.fbx`);
   if (!existsSync(fbx)) throw new Error(made.output);
   return fbx;
 }
