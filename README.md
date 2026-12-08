@@ -4,6 +4,8 @@ IDE de jeu vidéo : une équipe d'agents construit un jeu Godot (2D ou 3D), avec
 
 **État** : application et ligne de commande utilisables. La génération d'un jeu complet par l'équipe reste à éprouver.
 
+![Game Maker : fichiers du projet à gauche, aperçu 3D d'une scène au centre, chat avec l'équipe d'agents à droite](docs/screenshot.png)
+
 ## Installation (Linux x86_64)
 
 ```sh
