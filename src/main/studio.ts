@@ -206,6 +206,20 @@ export class Studio implements StudioApi {
     this.log(project, `Branche : ${branch}`);
   }
 
+  async mergeBranch(): Promise<void> {
+    if (this.run) throw new Error('Arrêtez l’agent avant de fusionner.');
+    const project = this.project();
+    this.autosave();
+    try {
+      const { branch, into } = new History(project.dir).merge();
+      // Annuler une demande d'avant la fusion effacerait aussi ce qu'elle a apporté.
+      new Checkpoints(project.dir).forget();
+      this.log(project, `${branch} fusionnée dans ${into}.`);
+    } finally {
+      this.emit({ type: 'files', projectId: project.id });
+    }
+  }
+
   // --- Fichiers ---------------------------------------------------------
 
   async tree(): Promise<FileNode[]> {

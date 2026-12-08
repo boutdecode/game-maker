@@ -10,10 +10,11 @@ interface Props {
   /** Un agent travaille : pas de changement de branche. */
   busy: boolean;
   onSwitch: (branch: string) => void;
+  onMerge: (branch: string, into: string) => void;
   onError: (error: unknown) => void;
 }
 
-export function History({ version, selected, onSelect, busy, onSwitch, onError }: Props) {
+export function History({ version, selected, onSelect, busy, onSwitch, onMerge, onError }: Props) {
   const [branches, setBranches] = useState<Branches | null>(null);
   const [lines, setLines] = useState<HistoryLine[] | null>(null);
   useEffect(() => {
@@ -32,6 +33,11 @@ export function History({ version, selected, onSelect, busy, onSwitch, onError }
             {branches.all.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
+      )}
+      {branches?.current && branches.main && branches.current !== branches.main && (
+        <button className="merge" disabled={busy} onClick={() => onMerge(branches.current!, branches.main!)}>
+          Fusionner dans {branches.main}
+        </button>
       )}
       {lines?.length === 0 && <p className="muted pad">Aucun commit pour l’instant.</p>}
       {lines?.map(({ graph, commit }, index) => commit ? (

@@ -101,6 +101,13 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
     run(() => window.gm.switchBranch(branch))();
   };
 
+  const mergeBranch = (branch: string, into: string) => {
+    if (!window.confirm(`Fusionner « ${branch} » dans « ${into} » ?`) || !discard()) return;
+    dirty.current = false;
+    setSelection(null);
+    run(() => window.gm.mergeBranch())();
+  };
+
   const drop = (event: React.DragEvent) => {
     event.preventDefault();
     const files = [...event.dataTransfer.files].map((file) => window.gm.pathForFile(file)).filter(Boolean);
@@ -170,7 +177,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
         {tab === 'git' && (
           <History version={version} selected={selection?.host === 'git' ? selection.path : null}
             onSelect={(hash) => select({ host: 'git', path: hash })}
-            busy={activity.busy !== null} onSwitch={switchBranch} onError={onError} />
+            busy={activity.busy !== null} onSwitch={switchBranch} onMerge={mergeBranch} onError={onError} />
         )}
       </aside>
 

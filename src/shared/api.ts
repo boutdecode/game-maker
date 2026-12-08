@@ -83,6 +83,7 @@ export interface StudioApi {
   commitDetail(hash: string): Promise<CommitDetail>;
   branches(): Promise<Branches>;
   switchBranch(branch: string): Promise<void>;
+  mergeBranch(): Promise<void>;
   readFile(path: string): Promise<string>;
   writeFile(path: string, content: string): Promise<void>;
   send(role: RoleId, prompt: string): Promise<void>;
@@ -105,7 +106,7 @@ export interface StudioApi {
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   status: true, getSettings: true, saveSettings: true, activity: true,
   listProjects: true, createProject: true, importProject: true, removeProject: true,
-  openProject: true, refresh: true, tree: true, captures: true, history: true, commitDetail: true, branches: true, switchBranch: true, readFile: true, writeFile: true,
+  openProject: true, refresh: true, tree: true, captures: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
   send: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
   openGodot: true, openBlender: true, importAssets: true,
   librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,

@@ -68,6 +68,27 @@ describe('service de l’application', () => {
     await studio.dispose();
   });
 
+  it('fusionne une branche dans main, et renonce en cas de conflit', async () => {
+    const { studio, project } = await setup();
+    const history = new History(project.dir);
+    history.createBranch('essai');
+    writeFileSync(path.join(project.dir, 'a.txt'), 'branche');
+    await studio.mergeBranch();
+    expect(history.branches().current).toBe('main');
+    expect((await studio.history())[0]?.commit?.subject).toBe('Fusion de plan/essai');
+    await expect(studio.mergeBranch()).rejects.toThrow(/Placez-vous/);
+
+    await studio.switchBranch('plan/essai');
+    await studio.writeFile('a.txt', 'ici');
+    await studio.switchBranch('main');
+    await studio.writeFile('a.txt', 'là');
+    await studio.switchBranch('plan/essai');
+    await expect(studio.mergeBranch()).rejects.toThrow(/Conflit.*a\.txt/);
+    expect(history.branches().current).toBe('plan/essai');
+    expect(await studio.readFile('a.txt')).toBe('ici');
+    await studio.dispose();
+  });
+
   it('refuse les réglages invalides', async () => {
     const { studio } = await setup();
     const settings = await studio.getSettings();

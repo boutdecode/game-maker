@@ -78,6 +78,11 @@ export class Checkpoints {
     });
   }
 
+  /** Oublie ceux de la branche courante, quand elle a avancé autrement que par des demandes. */
+  forget(): void {
+    for (const { ref } of this.list()) this.git(['update-ref', '-d', ref]);
+  }
+
   /** Revient à l'état du dernier point de sauvegarde et le retire de la pile. */
   undo(): string | null {
     const last = this.list()[0];

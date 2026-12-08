@@ -12,6 +12,8 @@ export interface Branches {
   /** Nul en HEAD détachée. */
   current: string | null;
   all: string[];
+  /** Branche principale (main, à défaut master), si elle existe. */
+  main: string | null;
 }
 
 export interface CommitDetail {
@@ -101,13 +103,12 @@ export class History {
     if (this.git(['ls-files', '--unmerged']) !== '') return false;
     if (this.git(['status', '--porcelain', '--untracked-files=all', '--', file]) === '') return false;
     this.git(['add', '-A', '--', file]);
-    const identified = this.succeeds(['config', 'user.name']) && this.succeeds(['config', 'user.email']);
-    this.git(['commit', '--quiet', '-m', message.trim() || 'Modifications', '--', file], identified ? {} : FALLBACK);
+    this.git(['commit', '--quiet', '-m', message.trim() || 'Modifications', '--', file], this.identity());
     return true;
   }
 
   branches(): Branches {
-    if (!this.hasRepository()) return { current: null, all: [] };
+    if (!this.hasRepository()) return { current: null, all: [], main: null };
     let current: string | null = null;
     try {
       current = this.git(['symbolic-ref', '--quiet', '--short', 'HEAD']);
@@ -115,7 +116,8 @@ export class History {
       // HEAD détachée.
     }
     const all = this.git(['for-each-ref', '--format=%(refname:short)', 'refs/heads']);
-    return { current, all: all ? all.split('\n') : [] };
+    const names = all ? all.split('\n') : [];
+    return { current, all: names, main: ['main', 'master'].find((name) => names.includes(name)) ?? null };
   }
 
   switchTo(branch: string): void {
@@ -134,6 +136,34 @@ export class History {
     for (let n = 2; all.includes(name); n++) name = `${base}-${n}`;
     this.git(['switch', '--quiet', '-c', name]);
     return name;
+  }
+
+  private identity(): NodeJS.ProcessEnv {
+    return this.succeeds(['config', 'user.name']) && this.succeeds(['config', 'user.email']) ? {} : FALLBACK;
+  }
+
+  /**
+   * Fusionne la branche courante dans la principale et s'y place. En cas de conflit,
+   * tout est remis comme avant : la résolution se fait hors de l'application.
+   */
+  merge(): { branch: string; into: string } {
+    const { current, main } = this.branches();
+    if (!main) throw new Error('Aucune branche main.');
+    if (!current || current === main) throw new Error('Placez-vous sur la branche à fusionner.');
+    if (this.git(['status', '--porcelain', '--', '.']) !== '') throw new Error('Des modifications ne sont pas commitées : fusion impossible.');
+    this.switchTo(main);
+    try {
+      // Toujours un commit de fusion, pour que la branche reste visible dans l'arbre.
+      this.git(['merge', '--quiet', '--no-ff', '-m', `Fusion de ${current}`, current], this.identity());
+    } catch (error) {
+      const conflicts = this.git(['diff', '--name-only', '--diff-filter=U']);
+      if (this.succeeds(['rev-parse', '--quiet', '--verify', 'MERGE_HEAD'])) this.git(['merge', '--abort']);
+      this.switchTo(current);
+      throw conflicts
+        ? new Error(`Conflit, fusion annulée. Fichiers à départager : ${conflicts.split('\n').join(', ')}`)
+        : error;
+    }
+    return { branch: current, into: main };
   }
 
   /** Du plus récent au plus ancien, toutes branches confondues. */
