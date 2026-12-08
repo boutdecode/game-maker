@@ -1,9 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { GameKind, ProjectCard, Status } from '../../shared/api';
+import type { Brief, GameKind, ProjectCard, Status } from '../../shared/api';
+
+/** Propositions seulement : les deux champs acceptent une autre réponse. */
+const GENRES: Record<GameKind, string[]> = {
+  '3d': ['FPS', 'TPS', 'Stratégie', 'RPG', 'Aventure', 'Plateforme', 'Course', 'Survie', 'Puzzle'],
+  '2d': ['Plateforme', 'Metroidvania', 'Roguelite', 'RPG', 'Stratégie', 'Shoot’em up', 'Puzzle', 'Point and click'],
+};
+const STYLES: Record<GameKind, string[]> = {
+  '3d': ['Low poly', 'PSX', 'Réaliste', 'Cartoon', 'Voxel'],
+  '2d': ['Pixel art', 'Dessin à la main', 'Vectoriel', 'Cartoon', 'Réaliste'],
+};
+const NO_BRIEF: Brief = { genre: '', style: '', description: '' };
 
 interface Props {
   status: Status | null;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, brief?: Brief) => void;
   onSettings: () => void;
   onError: (error: unknown) => void;
 }
@@ -12,6 +23,12 @@ export function Home({ status, onOpen, onSettings, onError }: Props) {
   const [projects, setProjects] = useState<ProjectCard[]>([]);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<GameKind>('3d');
+  const [brief, setBrief] = useState(NO_BRIEF);
+  const complete = [name, brief.genre, brief.style, brief.description].every((value) => value.trim());
+  const field = (key: keyof Brief) => ({
+    value: brief[key],
+    onChange: (e: { target: { value: string } }) => setBrief((current) => ({ ...current, [key]: e.target.value })),
+  });
 
   const load = useCallback(() => void window.gm.listProjects().then(setProjects).catch(onError), [onError]);
   useEffect(load, [load]);
@@ -20,7 +37,7 @@ export function Home({ status, onOpen, onSettings, onError }: Props) {
     const parent = await window.gm.pickDirectory();
     if (!parent) return;
     try {
-      onOpen((await window.gm.createProject(name, kind, parent)).id);
+      onOpen((await window.gm.createProject(name, kind, parent)).id, brief);
     } catch (error) {
       onError(error);
     }
@@ -55,11 +72,16 @@ export function Home({ status, onOpen, onSettings, onError }: Props) {
 
       <form className="create" onSubmit={(event) => { event.preventDefault(); void create(); }}>
         <input aria-label="Nom du jeu" placeholder="Nom du nouveau jeu" value={name} onChange={(e) => setName(e.target.value)} />
-        <select aria-label="Type de jeu" value={kind} onChange={(e) => setKind(e.target.value as GameKind)}>
+        <select aria-label="Dimension" value={kind} onChange={(e) => setKind(e.target.value as GameKind)}>
           <option value="3d">3D</option>
           <option value="2d">2D</option>
         </select>
-        <button className="primary" disabled={!name.trim()}>Créer dans…</button>
+        <input aria-label="Type de jeu" placeholder="Type de jeu (FPS, stratégie…)" list="genres" {...field('genre')} />
+        <datalist id="genres">{GENRES[kind].map((value) => <option key={value} value={value} />)}</datalist>
+        <input aria-label="Graphisme" placeholder="Graphisme (low poly, PSX…)" list="styles" {...field('style')} />
+        <datalist id="styles">{STYLES[kind].map((value) => <option key={value} value={value} />)}</datalist>
+        <textarea aria-label="Description" placeholder="Description courte du jeu" rows={2} maxLength={1000} {...field('description')} />
+        <button className="primary" disabled={!complete}>Créer dans…</button>
         <button type="button" onClick={() => void importExisting()}>Importer un projet Godot ({kind.toUpperCase()})…</button>
       </form>
 

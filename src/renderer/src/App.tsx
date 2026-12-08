@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Activity, Status, Workspace as Opened } from '../../shared/api';
+import type { Activity, Brief, Status, Workspace as Opened } from '../../shared/api';
 import { Home } from './Home';
 import { Settings } from './Settings';
 import { message } from './util';
@@ -9,6 +9,8 @@ const IDLE: Activity = { busy: null, runs: [], playing: false, checking: false, 
 
 export function App() {
   const [opened, setOpened] = useState<Opened | null>(null);
+  /** Onglet à montrer à l'ouverture : celui qui rédige le AGENTS.md d'un nouveau jeu. */
+  const [briefing, setBriefing] = useState<string>();
   const [activity, setActivity] = useState<Activity>(IDLE);
   const [status, setStatus] = useState<Status | null>(null);
   const [settings, setSettings] = useState(false);
@@ -25,11 +27,23 @@ export function App() {
     });
   }, [checkStatus]);
 
-  const open = async (id: string) => {
+  const open = async (id: string, brief?: Brief) => {
     if (activity.busy && activity.busy !== id && !window.confirm('Un agent travaille sur un autre projet. L’interrompre ?')) return;
     try {
-      setOpened(await window.gm.openProject(id));
+      let workspace = await window.gm.openProject(id);
       setError(null);
+      let chat: string | undefined;
+      if (brief) {
+        // Le projet est créé : un échec ici ne doit pas empêcher de l'ouvrir.
+        try {
+          chat = await window.gm.describeGame(brief);
+          workspace = await window.gm.refresh();
+        } catch (cause) {
+          report(cause);
+        }
+      }
+      setBriefing(chat);
+      setOpened(workspace);
     } catch (cause) {
       report(cause);
     }
@@ -44,7 +58,7 @@ export function App() {
         </div>
       )}
       {opened ? (
-        <Workspace key={opened.project.id} opened={opened} activity={activity} status={status}
+        <Workspace key={opened.project.id} opened={opened} briefing={briefing} activity={activity} status={status}
           onClose={() => setOpened(null)} onSettings={() => setSettings(true)} onError={report} />
       ) : (
         <Home status={status} onOpen={open} onSettings={() => setSettings(true)} onError={report} />

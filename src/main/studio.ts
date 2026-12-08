@@ -6,6 +6,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { claudeAuth, locateClaude } from '../core/agent/claude';
 import { Coordinator, type Ticket } from '../core/agent/coordinator';
 import { ROLES } from '../core/agent/roles';
+import { briefPrompt, type Brief } from '../core/brief';
 import { DEFAULT_MODEL, discardPlan, forgetThread, MAIN_CHAT, readState, runRequest, threadOf } from '../core/agent/session';
 import { CAPTURES_DIR, listCaptures } from '../core/captures';
 import { debugPrompt, openLog } from '../core/debug';
@@ -128,6 +129,16 @@ export class Studio implements StudioApi {
     const slug = slugify(name);
     if (!slug) throw new Error('Nom de projet invalide.');
     return this.registry.create(name.trim(), kind, path.join(parent, slug));
+  }
+
+  /** Fait écrire par le développeur le AGENTS.md du projet ouvert, dans un onglet dédié qui est rendu. */
+  async describeGame(brief: Brief): Promise<string> {
+    // Avant d'ouvrir l'onglet : une fiche incomplète n'en laisse pas un vide.
+    const prompt = briefPrompt(brief);
+    const chat = await this.newChat();
+    await this.renameChat(chat, '📝 AGENTS.md');
+    await this.send(chat, 'developer', prompt);
+    return chat;
   }
 
   async importProject(dir: string, kind: GameKind): Promise<Project> {

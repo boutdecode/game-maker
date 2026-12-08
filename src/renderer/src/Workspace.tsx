@@ -16,6 +16,8 @@ import { kindOf } from './util';
 
 interface Props {
   opened: Opened;
+  /** Onglet du développeur à montrer d'emblée. */
+  briefing?: string;
   activity: Activity;
   status: Status | null;
   onClose: () => void;
@@ -27,7 +29,7 @@ type Tab = 'files' | 'library' | 'tasks' | 'captures' | 'git';
 /** Pour « git », le chemin est l'empreinte d'un commit. */
 type Selection = { host: 'project' | 'library' | 'git'; path: string };
 
-export function Workspace({ opened, activity, status, onClose, onSettings, onError }: Props) {
+export function Workspace({ opened, briefing, activity, status, onClose, onSettings, onError }: Props) {
   const { project } = opened;
   const [data, setData] = useState(opened);
   /** Pour les références « @ » : tout le projet, pas seulement les dossiers ouverts. */
@@ -38,9 +40,9 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
   const [selection, setSelection] = useState<Selection | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
-  const [active, setActive] = useState('main');
+  const [active, setActive] = useState(briefing ?? 'main');
   /** Rôle choisi dans chaque onglet. */
-  const [roles, setRoles] = useState<Record<string, RoleId>>({});
+  const [roles, setRoles] = useState<Record<string, RoleId>>(() => (briefing ? { [briefing]: 'developer' } : {}));
   const [creating, setCreating] = useState(false);
   const [building, setBuilding] = useState(false);
   const [ideas, setIdeas] = useState<Idea[]>([]);

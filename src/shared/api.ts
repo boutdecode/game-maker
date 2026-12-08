@@ -3,11 +3,12 @@ import type { AgentEvent, PlanState } from '../core/agent/session';
 import type { RoleId } from '../core/agent/roles';
 import type { Capture } from '../core/captures';
 import type { Idea, IdeaDraft, IdeaStatus } from '../core/ideas';
+import type { Brief } from '../core/brief';
 import type { Asset, AssetType } from '../core/library/library';
 import type { Branches, CommitDetail, HistoryLine } from '../core/project/history';
 import type { GameKind, Project } from '../core/project/registry';
 
-export type { AgentEvent, Asset, AssetType, Branches, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, RoleId };
+export type { AgentEvent, Asset, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, RoleId };
 
 export type ChatItem = AgentEvent | { type: 'user'; text: string } | { type: 'note'; text: string };
 
@@ -113,6 +114,8 @@ export interface StudioApi {
   activity(): Promise<Activity>;
   listProjects(): Promise<ProjectCard[]>;
   createProject(name: string, kind: GameKind, parent: string): Promise<Project>;
+  /** Fait rédiger le AGENTS.md du projet ouvert et rend l'onglet de la demande. */
+  describeGame(brief: Brief): Promise<string>;
   importProject(dir: string, kind: GameKind): Promise<Project>;
   removeProject(id: string): Promise<void>;
   openProject(id: string): Promise<Workspace>;
@@ -170,7 +173,7 @@ export interface StudioApi {
 
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   status: true, getSettings: true, saveSettings: true, activity: true,
-  listProjects: true, createProject: true, importProject: true, removeProject: true,
+  listProjects: true, createProject: true, describeGame: true, importProject: true, removeProject: true,
   openProject: true, refresh: true, folder: true, paths: true, captures: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
   newChat: true, renameChat: true, closeChat: true, send: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
   openGodot: true, openBlender: true, importAssets: true,

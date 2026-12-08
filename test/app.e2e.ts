@@ -72,9 +72,17 @@ const shot = (name: string) => page.screenshot({ path: path.join(shots, `${name}
 async function create(name: string, kind: '2d' | '3d') {
   await answer([parent]);
   await page.getByLabel('Nom du jeu').fill(name);
-  await page.getByLabel('Type de jeu').selectOption(kind);
+  await page.getByLabel('Dimension').selectOption(kind);
+  await page.getByLabel('Type de jeu').fill('Plateforme');
+  await page.getByLabel('Graphisme').fill('PSX');
+  await page.getByLabel('Description').fill('Un essai.');
   await click('Créer dans…');
   await see('← Projets');
+  // La fiche est confiée au développeur, dans son onglet affiché d'emblée.
+  await see(/Rédige le AGENTS\.md du jeu/);
+  await see(/Graphisme : PSX/);
+  await click('Fermer 📝 AGENTS.md');
+  await page.getByRole('button', { name: /^📝 AGENTS\.md/ }).waitFor({ state: 'detached' });
 }
 
 beforeAll(async () => {
