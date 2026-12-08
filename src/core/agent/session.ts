@@ -10,9 +10,9 @@ import type { AssetLibrary } from '../library/library';
 import { resolveInside } from '../paths';
 import { claudeEnv } from './claude';
 import type { Ticket } from './coordinator';
-import { checkToolUse, relative, STUDIO_PREFIX } from './guard';
-import { studioServer, type Planning, type Question } from './mcp';
-import { IDEA_PROMPT, PLANNING_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, TEAM, systemPrompt, type Role, type RoleId } from './roles';
+import { checkToolUse, relative, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
+import { studioServer, type Planning, type Question, type Summary } from './mcp';
+import { IDEA_PROMPT, PLANNING_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, systemPrompt, type Role, type RoleId } from './roles';
 
 export const DEFAULT_MODEL = 'claude-opus-5-5';
 const BUILTINS = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
@@ -163,18 +163,32 @@ const companions = (files: string[]) => files.flatMap((file) => [
   file, `${file}.import`, `${file}.uid`, ...(file.endsWith('.gltf') ? [file.replace(/gltf$/, 'bin')] : []),
 ]);
 
-function commitRequest({ project, ticket, onWarning }: Request, label: string): void {
+const MAX_BODY = 4000;
+
+/** Titre et corps du commit ; sans titre de l'agent, `fallback` en tient lieu. */
+function commitMessage(fallback: string, summary: Partial<Summary>): string {
+  const title = summary.title?.trim().split('\n')[0] || fallback;
+  const body = summary.body?.trim().slice(0, MAX_BODY);
+  return [conventional(title.slice(0, 80)), body].filter(Boolean).join('\n\n');
+}
+
+/** Première ligne du plan qui dit quelque chose du travail, sans sa mise en forme. */
+const planTitle = (plan: string) => plan.split('\n')
+  .map((line) => line.replace(/^[\s#>*-]*(\d+\.\s*)?/, '').replace(/[*`_]{2,}|`/g, '').trim())
+  .find((line) => line && !/^plan\s*:?$/i.test(line));
+
+function commitRequest({ project, ticket, onWarning }: Request, message: string): void {
   const written = ticket?.written();
   if (!written?.overlapped) {
-    saveHistory(project.dir, conventional(label), onWarning);
+    saveHistory(project.dir, message, onWarning);
     return;
   }
-  saveHistory(project.dir, conventional(label), onWarning, companions(written.files));
+  saveHistory(project.dir, message, onWarning, companions(written.files));
   // La dernière ramasse ce qu'aucune n'a réservé.
   if (!written.others) saveHistory(project.dir, 'chore: tâches parallèles', onWarning);
 }
 
-export function buildOptions(request: Request): Options {
+export function buildOptions(request: Request, summarize?: (summary: Summary) => void): Options {
   const { project, role: mainRole } = request;
   const role: Role = ROLES[mainRole];
   const planning = isPlanning(request);
@@ -208,11 +222,12 @@ export function buildOptions(request: Request): Options {
 
   const builtins = planning ? READ_ONLY : team ? [...BUILTINS, 'Agent'] : BUILTINS;
   const allowed: readonly string[] = planning ? [...PLANNING_TOOLS, 'library_search'] : role.tools;
+  const prompt = systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT, writes: ['rien (mode plan)'] } : role, project.kind);
   return {
     pathToClaudeCodeExecutable: request.claude,
     cwd: project.dir,
     model: request.models?.[mainRole] ?? DEFAULT_MODEL,
-    systemPrompt: systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT, writes: ['rien (mode plan)'] } : role, project.kind),
+    systemPrompt: planning ? prompt : `${prompt}\n${SUMMARY_PROMPT}`,
     tools: builtins,
     allowedTools: [...builtins, `${STUDIO_PREFIX}*`],
     // En direct, on retire les outils que le rôle n'a pas. En équipe, ce retrait
@@ -225,6 +240,7 @@ export function buildOptions(request: Request): Options {
       studio: studioServer(project.dir, request.tools, {
         library: request.library,
         planning: planning ? planningFor(request) : undefined,
+        summarize: planning ? undefined : summarize,
         capture: (source, kind, label) => {
           const capture = saveCapture(project.dir, source, { kind, label, role: author });
           request.onEvent({ type: 'capture', role: author, capture });
@@ -262,7 +278,8 @@ export function translator(mainRole: RoleId, onEvent: (event: AgentEvent) => voi
     const role = (parent ? delegations.get(parent) : undefined) ?? mainRole;
     for (const block of message.message.content) {
       if (block.type === 'text' && block.text.trim()) onEvent({ type: 'text', role, text: block.text });
-      if (block.type !== 'tool_use') continue;
+      // Le résumé du commit n'est pas une action à montrer.
+      if (block.type !== 'tool_use' || block.name === STUDIO_PREFIX + SUMMARY_TOOL) continue;
       const input = block.input as Record<string, unknown>;
       if (block.name === 'Agent' || block.name === 'Task') delegations.set(block.id, input.subagent_type as RoleId);
       const detail = input.file_path ?? input.subagent_type ?? input.output ?? input.id ?? input.pattern ?? input.query ?? '';
@@ -312,11 +329,15 @@ export async function runRequest(request: Request): Promise<void> {
   }
   const translate = translator(role, onEvent);
   let reported = false;
+  let summary: Summary | undefined;
+  /** Compte rendu final, à défaut de résumé. */
+  let report: string | undefined;
   try {
-    for await (const message of query({ prompt, options: buildOptions(request) })) {
+    for await (const message of query({ prompt, options: buildOptions(request, (value) => { summary = value; }) })) {
       translate(message);
       if (message.type !== 'result') continue;
       const ok = message.subtype === 'success' && !message.is_error;
+      if (message.subtype === 'success' && ok) report = message.result;
       updateThread(project.dir, request.chat, (thread, state) => {
         thread.sessions[role] = message.session_id;
         state.costUsd += message.total_cost_usd;
@@ -333,6 +354,9 @@ export async function runRequest(request: Request): Promise<void> {
     // Le SDK lève après un résultat d'erreur déjà signalé.
     if (!reported) onEvent({ type: 'done', ok: false, costUsd: 0, error: (error as Error).message });
   } finally {
-    if (label) commitRequest(request, label);
+    if (label) {
+      const fallback = (approved === undefined ? undefined : planTitle(approved)) ?? label;
+      commitRequest(request, commitMessage(fallback, summary ?? { body: report }));
+    }
   }
 }

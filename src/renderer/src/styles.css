@@ -67,7 +67,8 @@ label.inline, .dialog label.inline { display: flex; gap: 8px; align-items: cente
 .history .commit > span { display: grid; min-width: 0; font-size: 12.5px; }
 .history .commit > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .commit-view { overflow: auto; padding: 10px 14px; min-height: 0; flex: 1; }
-.commit-view h3 { margin: 0; white-space: pre-wrap; }
+.commit-view h3 { margin: 0; }
+.commit-view .body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .commit-view ul { list-style: none; padding: 0; }
 .commit-view pre { font-size: 12px; overflow-x: auto; }
 .commit-view .file-header { margin-top: 12px; font-weight: bold; }

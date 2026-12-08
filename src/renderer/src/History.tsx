@@ -72,9 +72,12 @@ export function Commit({ hash, onError }: { hash: string; onError: (error: unkno
   }, [hash, onError]);
 
   if (!detail) return <p className="muted pad">Chargement…</p>;
+  const [subject, ...rest] = detail.message.split('\n');
+  const body = rest.join('\n').trim();
   return (
     <div className="commit-view">
-      <h3>{detail.message}</h3>
+      <h3>{subject}</h3>
+      {body && <p className="body">{body}</p>}
       <p className="muted">{detail.author} · {when(detail.date)} · <code>{detail.hash.slice(0, 8)}</code></p>
       <ul>
         {detail.files.map((file) => <li key={file.path}><b>{file.status}</b> {file.path}</li>)}

@@ -121,9 +121,40 @@ describe('équipe d’agents', () => {
       expect(fake.offered.get('developer')).not.toContain(name);
     }
     expect(new Checkpoints(project.dir).list()[0]?.label).toBe('exécution du plan validé');
-    expect(new History(project.dir).log()[0]?.commit?.subject).toBe('feat: exécution du plan validé');
+    expect(new History(project.dir).log()[0]?.commit?.subject).toBe('feat: developer : hello.gd, sans musique');
     expect(readState(project.dir).plan).toBeUndefined();
     expect(readState(project.dir).sessions.director).toBeTruthy();
+  });
+
+  it('commite avec le titre et le résumé donnés par l’agent', async () => {
+    const { runRequest } = await import('../src/core/agent/session');
+    const project = newProject('2d');
+    const turns: Block[] = [
+      { type: 'tool_use', name: 'Write', input: { file_path: path.join(project.dir, 'scripts/saut.gd'), content: 'extends Node\n' } },
+      { type: 'tool_use', name: 'mcp__studio__commit_summary', input: { title: 'feat: double saut du joueur', body: '- ajoute scripts/saut.gd' } },
+      { type: 'text', text: 'Fait.' },
+    ];
+    fake.script = () => [turns.shift() ?? { type: 'text', text: 'fin' }];
+    const events: AgentEvent[] = [];
+    const run = (prompt: string) => runRequest({
+      project, role: 'developer', prompt, claude: locateClaude(), tools: locateTools(), onEvent: (event) => events.push(event),
+    });
+    const last = () => {
+      const history = new History(project.dir);
+      return history.show(history.log()[0]!.commit!.hash).message;
+    };
+
+    await run('Ajoute un truc pour sauter');
+    expect(last()).toBe('feat: double saut du joueur\n\n- ajoute scripts/saut.gd');
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'tool', name: 'commit_summary' }));
+
+    // Sans résumé : la demande donne le titre, le compte rendu le contenu.
+    turns.push(
+      { type: 'tool_use', name: 'Write', input: { file_path: path.join(project.dir, 'scripts/course.gd'), content: 'extends Node\n' } },
+      { type: 'text', text: 'Le joueur court.' },
+    );
+    await run('Ajoute la course');
+    expect(last()).toBe('feat: ajoute la course\n\nLe joueur court.');
   });
 
   it('parle à un rôle seul et reprend sa conversation', async () => {

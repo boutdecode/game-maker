@@ -21,9 +21,17 @@ export interface Planning {
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
+/** Ce que l'agent principal dit de son travail, pour le message du commit. */
+export interface Summary {
+  title: string;
+  body: string;
+}
+
 export interface StudioOptions {
   library?: AssetLibrary;
   planning?: Planning;
+  /** Présent quand la demande modifie le projet. */
+  summarize?: (summary: Summary) => void;
   /** Appelé pour chaque image produite, avant qu'elle ne soit écrasée par la suivante. */
   capture?: (source: string, kind: CaptureKind, label: string) => void;
 }
@@ -36,7 +44,7 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
   return result;
 }
 
-export function studioServer(projectDir: string, paths: ToolPaths, { library, planning, capture }: StudioOptions = {}) {
+export function studioServer(projectDir: string, paths: ToolPaths, { library, planning, summarize, capture }: StudioOptions = {}) {
   const godot = new Godot(paths.godot, projectDir);
   const blender = new Blender(paths.blender, projectDir);
 
@@ -80,11 +88,24 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
       async ({ plan }) => handOver(planning.propose(plan))),
   ] : [];
 
+  const summaryTools = summarize ? [
+    tool('commit_summary', 'Résume le travail terminé : ce sera le message du commit.',
+      {
+        title: z.string().min(1).describe('Titre Conventional Commits en français, 72 caractères au plus, ex. « feat: double saut du joueur »'),
+        body: z.string().default('').describe('Ce qui a été fait et changé, en quelques puces'),
+      },
+      async (summary) => {
+        summarize(summary);
+        return say('Noté.');
+      }),
+  ] : [];
+
   return createSdkMcpServer({
     name: 'studio',
     version: '0.1.0',
     tools: [
       ...planningTools,
+      ...summaryTools,
       tool('godot_check', 'Importe les ressources et vérifie tous les scripts, scènes et shaders.', {},
         () => inTurn(async () => report(await godot.check()))),
       tool('godot_run', 'Exécute le jeu sans affichage pendant N images et renvoie les erreurs et le journal.',

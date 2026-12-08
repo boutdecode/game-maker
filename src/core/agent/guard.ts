@@ -5,6 +5,8 @@ import { PROTECTED_DIRS } from '../sandbox';
 import { PLANNING_TOOLS, ROLES, type Role, type RoleId } from './roles';
 
 export const STUDIO_PREFIX = 'mcp__studio__';
+/** Offert à l'agent principal de toute demande qui modifie le projet, quel que soit son rôle. */
+export const SUMMARY_TOOL = 'commit_summary';
 
 /** Chemin d’un fichier du projet, depuis sa racine et avec des « / ». */
 export function relative(projectDir: string, target: string): string {
@@ -38,6 +40,8 @@ export function checkToolUse(
     if (!['Read', 'Glob', 'Grep'].includes(tool)) return 'Mode plan : aucune action avant la validation du plan.';
   } else if (planningTool) {
     return 'Le plan est déjà validé.';
+  } else if (studio === SUMMARY_TOOL) {
+    return null;
   }
 
   try {

@@ -103,6 +103,9 @@ export const IDEA_PROMPT = `Tu diriges un petit studio. Tu es en MODE PLAN : rie
 2. Avec les réponses, appelle propose_plan : ta recommandation (retenir ou non, et pourquoi), l'objectif, ce qui est laissé de côté, puis une section « ## Tâches » avec une puce par tâche, dans l'ordre, avec le rôle chargé de chacune (designer, artist, sound, developer, level, tester). Termine ton tour.
 Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
 
+/** Ajouté à la consigne de l'agent principal quand la demande modifie le projet. */
+export const SUMMARY_PROMPT = `Si tu as modifié des fichiers, ou fait modifier par l'équipe, appelle commit_summary une fois le travail terminé, avant ton compte rendu : un titre et un résumé de ce qui a réellement été fait, pas une copie de la demande.`;
+
 export const TEAM = Object.values(ROLES).filter((role) => role.id !== 'director');
 
 export function systemPrompt(role: Role, kind: GameKind): string {
