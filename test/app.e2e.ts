@@ -48,7 +48,9 @@ const answer = (paths: string[]) =>
 
 const click = (name: string | RegExp) => page.getByRole('button', { name }).first().click();
 const see = (text: string | RegExp) => page.getByText(text).first().waitFor({ timeout: 90_000 });
-const shot = (name: string) => page.screenshot({ path: path.join(shots, `${name}.png`) });
+/** Capture pour relecture : sans écran, elle échoue parfois, et ce n'est pas ce qu'on teste. */
+const shot = (name: string) => page.screenshot({ path: path.join(shots, `${name}.png`), timeout: 10_000 })
+  .catch((error: Error) => console.warn(`Capture « ${name} » manquée : ${error.message.split('\n')[0]}`));
 
 async function create(name: string, kind: '2d' | '3d') {
   await answer([parent]);
