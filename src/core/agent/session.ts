@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { saveCapture, type Capture } from '../captures';
 import { Checkpoints } from '../project/checkpoints';
+import { locked } from '../project/git';
 import { conventional, History, saveHistory } from '../project/history';
 import type { Project } from '../project/registry';
 import type { ToolPaths } from '../tools/locate';
@@ -177,15 +178,41 @@ const planTitle = (plan: string) => plan.split('\n')
   .map((line) => line.replace(/^[\s#>*-]*(\d+\.\s*)?/, '').replace(/[*`_]{2,}|`/g, '').trim())
   .find((line) => line && !/^plan\s*:?$/i.test(line));
 
-function commitRequest({ project, ticket, onWarning }: Request, message: string): void {
-  const written = ticket?.written();
-  if (!written?.overlapped) {
-    saveHistory(project.dir, message, onWarning);
-    return;
-  }
-  saveHistory(project.dir, message, onWarning, companions(written.files));
-  // La dernière ramasse ce qu'aucune n'a réservé.
-  if (!written.others) saveHistory(project.dir, 'chore: tâches parallèles', onWarning);
+function commitRequest({ project, ticket, onWarning }: Request, message: string): Promise<void> {
+  return locked(project.dir, async () => {
+    const written = ticket?.written();
+    if (!written?.overlapped) await saveHistory(project.dir, message, onWarning);
+    else {
+      await saveHistory(project.dir, message, onWarning, companions(written.files));
+      // La dernière ramasse ce qu'aucune n'a réservé.
+      if (!written.others) await saveHistory(project.dir, 'chore: tâches parallèles', onWarning);
+    }
+    // Avant de rendre le verrou : la demande suivante ne doit plus compter celle-ci.
+    ticket?.release();
+  });
+}
+
+/** Sauvegarde l'état du projet avant qu'une demande n'y touche ; rend la branche du plan, s'il en a une. */
+function prepare(request: Request, label: string): Promise<string | undefined> {
+  const { project, role, onEvent, approved } = request;
+  return locked(project.dir, async () => {
+    const group = request.ticket?.start(label) ?? { first: true, label };
+    // Avec une autre demande en cours, ce qui n'est pas commité est son travail.
+    if (group.first) await saveHistory(project.dir, 'chore: modifications hors agent', request.onWarning);
+    // Avant tout le reste : si la branche ne peut pas être créée, rien n'est développé.
+    let branch: string | undefined;
+    if (approved !== undefined && request.branches) {
+      const history = new History(project.dir);
+      const previous = threadOf(readState(project.dir), request.chat).plan?.branch;
+      if (previous && history.branches().all.includes(previous)) history.switchTo(branch = previous);
+      else branch = await history.createBranch(approved);
+      onEvent({ type: 'tool', role, name: 'git_branch', detail: branch });
+    }
+    const checkpoints = new Checkpoints(project.dir);
+    if (group.first) await checkpoints.save(label);
+    else checkpoints.relabel(group.label);
+    return branch;
+  });
 }
 
 /** AGENTS.md du jeu, s'il existe ; un lien qui sort du projet est ignoré. */
@@ -314,21 +341,7 @@ export async function runRequest(request: Request): Promise<void> {
     }
   } else {
     label = (approved === undefined ? prompt.split('\n')[0]!.slice(0, 80) : 'exécution du plan validé') || 'demande';
-    const group = request.ticket?.start(label) ?? { first: true, label };
-    // Avec une autre demande en cours, ce qui n'est pas commité est son travail.
-    if (group.first) saveHistory(project.dir, 'chore: modifications hors agent', request.onWarning);
-    // Avant tout le reste : si la branche ne peut pas être créée, rien n'est développé.
-    let branch: string | undefined;
-    if (approved !== undefined && request.branches) {
-      const history = new History(project.dir);
-      const previous = threadOf(readState(project.dir), request.chat).plan?.branch;
-      if (previous && history.branches().all.includes(previous)) history.switchTo(branch = previous);
-      else branch = history.createBranch(approved);
-      onEvent({ type: 'tool', role, name: 'git_branch', detail: branch });
-    }
-    const checkpoints = new Checkpoints(project.dir);
-    if (group.first) checkpoints.save(label);
-    else checkpoints.relabel(group.label);
+    const branch = await prepare(request, label);
     if (approved !== undefined) {
       updateThread(project.dir, request.chat, (thread) => { thread.plan = { answered: true, plan: approved, branch }; });
       mkdirSync(path.join(project.dir, 'docs'), { recursive: true });
@@ -343,6 +356,8 @@ export async function runRequest(request: Request): Promise<void> {
   /** Compte rendu final, à défaut de résumé. */
   let report: string | undefined;
   try {
+    // L'utilisateur a pu interrompre pendant la sauvegarde.
+    if (request.abort?.signal.aborted) throw new Error('Demande interrompue.');
     for await (const message of query({ prompt, options: buildOptions(request, (value) => { summary = value; }) })) {
       translate(message);
       if (message.type !== 'result') continue;
@@ -366,7 +381,7 @@ export async function runRequest(request: Request): Promise<void> {
   } finally {
     if (label) {
       const fallback = (approved === undefined ? undefined : planTitle(approved)) ?? label;
-      commitRequest(request, commitMessage(fallback, summary ?? { body: report }));
+      await commitRequest(request, commitMessage(fallback, summary ?? { body: report }));
     }
   }
 }

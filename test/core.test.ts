@@ -17,10 +17,10 @@ const put = (root: string, file: string, content: string) => {
 const read = (root: string, file: string) => readFileSync(path.join(root, file), 'utf8');
 
 describe('registre de projets', () => {
-  it('crée, liste et retire sans supprimer les fichiers', () => {
+  it('crée, liste et retire sans supprimer les fichiers', async () => {
     const registry = new ProjectRegistry(temp());
-    const a = registry.create('Un', '2d', path.join(temp(), 'un'));
-    registry.create('Deux', '3d', path.join(temp(), 'deux'));
+    const a = await registry.create('Un', '2d', path.join(temp(), 'un'));
+    await registry.create('Deux', '3d', path.join(temp(), 'deux'));
     expect(registry.list()).toHaveLength(2);
     expect(read(a.dir, 'project.godot')).toContain('config/name="Un"');
     registry.remove(a.id);
@@ -28,33 +28,58 @@ describe('registre de projets', () => {
     expect(existsSync(a.dir)).toBe(true);
   });
 
-  it('refuse un dossier non vide et importe un projet existant', () => {
+  it('refuse un dossier non vide et importe un projet existant', async () => {
     const registry = new ProjectRegistry(temp());
     const dir = temp();
     put(dir, 'project.godot', 'config/name="Ancien"\n');
-    expect(() => registry.create('X', '2d', dir)).toThrow(/pas vide/);
-    expect(registry.import(dir, '2d').name).toBe('Ancien');
+    await expect(registry.create('X', '2d', dir)).rejects.toThrow(/pas vide/);
+    expect((await registry.import(dir, '2d')).name).toBe('Ancien');
   });
 });
 
 describe('points de sauvegarde', () => {
-  it('annule les ajouts, modifications et suppressions', () => {
-    const { dir } = newProject();
+  it('annule les ajouts, modifications et suppressions', async () => {
+    const { dir } = await newProject();
     put(dir, 'data/a.json', '1');
     const checkpoints = new Checkpoints(dir);
-    checkpoints.save('étape 1');
+    await checkpoints.save('étape 1');
     put(dir, 'data/a.json', '2');
     put(dir, 'data/nouveau.json', 'x');
     execFileSync('rm', [path.join(dir, 'docs/GDD.md')]);
-    expect(checkpoints.undo()).toBe('étape 1');
+    expect(await checkpoints.undo()).toBe('étape 1');
     expect(read(dir, 'data/a.json')).toBe('1');
     expect(existsSync(path.join(dir, 'data/nouveau.json'))).toBe(false);
     expect(existsSync(path.join(dir, 'docs/GDD.md'))).toBe(true);
-    expect(checkpoints.undo()).toBeNull();
+    expect(await checkpoints.undo()).toBeNull();
   });
 
-  it('ne touche pas à un dépôt git existant', () => {
-    const { dir } = newProject();
+  it('garde son index d’une sauvegarde à l’autre et se remet d’un verrou abandonné', async () => {
+    const { dir } = await newProject();
+    const checkpoints = new Checkpoints(dir);
+    const index = path.join(dir, '.gamemaker/checkpoints.git/gamemaker-index');
+    put(dir, 'data/a.json', '1');
+    await checkpoints.save('un');
+    expect(existsSync(index)).toBe(true);
+    writeFileSync(`${index}.lock`, '');
+    put(dir, 'data/a.json', '2');
+    await checkpoints.save('deux');
+    put(dir, 'data/a.json', '3');
+    expect(await checkpoints.undo()).toBe('deux');
+    expect(read(dir, 'data/a.json')).toBe('2');
+    expect(await checkpoints.undo()).toBe('un');
+    expect(read(dir, 'data/a.json')).toBe('1');
+  });
+
+  it('laisse la main pendant la sauvegarde', async () => {
+    const { dir } = await newProject();
+    let ticked = false;
+    setImmediate(() => { ticked = true; });
+    await new Checkpoints(dir).save('étape');
+    expect(ticked).toBe(true);
+  });
+
+  it('ne touche pas à un dépôt git existant', async () => {
+    const { dir } = await newProject();
     const git = (...args: string[]) =>
       execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, encoding: 'utf8' }).trim();
     git('init', '-q');
@@ -62,9 +87,9 @@ describe('points de sauvegarde', () => {
     git('commit', '-qm', 'à moi', '--allow-empty');
     const head = git('rev-parse', 'HEAD');
     const checkpoints = new Checkpoints(dir);
-    checkpoints.save('étape');
+    await checkpoints.save('étape');
     put(dir, 'scripts/main.gd', 'changé');
-    checkpoints.undo();
+    await checkpoints.undo();
     expect(git('rev-parse', 'HEAD')).toBe(head);
     expect(git('status', '--porcelain')).toBe('');
   });
@@ -75,14 +100,14 @@ describe('historique git', () => {
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, encoding: 'utf8' }).trim();
   const subjects = (dir: string) => new History(dir).log().flatMap((line) => line.commit?.subject ?? []);
 
-  it('initialise le dépôt à la création et commite les seuls changements', () => {
-    const { dir } = newProject();
+  it('initialise le dépôt à la création et commite les seuls changements', async () => {
+    const { dir } = await newProject();
     const history = new History(dir);
     expect(subjects(dir)).toEqual(['chore: création du projet']);
-    expect(history.commit('rien')).toBe(false);
+    expect(await history.commit('rien')).toBe(false);
     put(dir, 'data/a b.json', '1\n');
     put(dir, '.gamemaker/secret', 'x');
-    expect(history.commit('ajout')).toBe(true);
+    expect(await history.commit('ajout')).toBe(true);
     const detail = history.show(history.log()[0]!.commit!.hash);
     expect(detail.message).toBe('ajout');
     expect(detail.files).toEqual([{ status: 'A', path: 'data/a b.json' }]);
@@ -90,7 +115,7 @@ describe('historique git', () => {
     expect(() => history.show('HEAD')).toThrow(/inconnu/);
   });
 
-  it('commite sur la branche d’un dépôt existant, sans ses hooks ni pendant un merge', () => {
+  it('commite sur la branche d’un dépôt existant, sans ses hooks ni pendant un merge', async () => {
     const dir = temp();
     put(dir, 'project.godot', 'config/name="Ancien"\n');
     run(dir, 'init', '-q');
@@ -101,31 +126,31 @@ describe('historique git', () => {
     execFileSync('chmod', ['+x', path.join(dir, '.git/hooks/pre-commit')]);
     new ProjectRegistry(temp()).import(dir, '2d');
     expect(subjects(dir)).toEqual(['à moi']);
-    expect(new History(dir).commit('auto')).toBe(true);
+    expect(await new History(dir).commit('auto')).toBe(true);
     expect(run(dir, 'branch', '--show-current')).toBe('travail');
     expect(run(dir, 'status', '--porcelain')).toBe('');
     put(dir, '.git/MERGE_HEAD', `${run(dir, 'rev-parse', 'HEAD')}\n`);
     put(dir, 'data/b.json', '2');
-    expect(new History(dir).commit('pendant le merge')).toBe(false);
+    expect(await new History(dir).commit('pendant le merge')).toBe(false);
   });
 
-  it('crée des branches de plan et garde les annulations sur la leur', () => {
-    const { dir } = newProject();
+  it('crée des branches de plan et garde les annulations sur la leur', async () => {
+    const { dir } = await newProject();
     const history = new History(dir);
     const checkpoints = new Checkpoints(dir);
-    checkpoints.save('sur main');
-    expect(history.createBranch('# Plan\n\n## Écran d’accueil')).toBe('plan/ecran-d-accueil');
+    await checkpoints.save('sur main');
+    expect(await history.createBranch('# Plan\n\n## Écran d’accueil')).toBe('plan/ecran-d-accueil');
     expect(checkpoints.list()).toEqual([]);
-    checkpoints.save('sur la branche');
+    await checkpoints.save('sur la branche');
     expect(checkpoints.list().map((c) => c.label)).toEqual(['sur la branche']);
     history.switchTo('main');
     expect(checkpoints.list().map((c) => c.label)).toEqual(['sur main']);
-    expect(history.createBranch('Écran d’accueil')).toBe('plan/ecran-d-accueil-2');
+    expect(await history.createBranch('Écran d’accueil')).toBe('plan/ecran-d-accueil-2');
     expect(history.branches().all).toEqual(['main', 'plan/ecran-d-accueil', 'plan/ecran-d-accueil-2']);
     expect(() => history.switchTo('--detach')).toThrow(/inconnue/);
   });
 
-  it('se limite au dossier du projet dans un dépôt parent qui le suit', () => {
+  it('se limite au dossier du projet dans un dépôt parent qui le suit', async () => {
     const root = temp();
     put(root, 'jeu/project.godot', 'config/name="Sous-dossier"\n');
     run(root, 'init', '-q');
@@ -134,14 +159,16 @@ describe('historique git', () => {
     put(root, 'ailleurs.txt', 'x');
     put(root, 'jeu/data.json', '1');
     const dir = path.join(root, 'jeu');
-    expect(new History(dir).commit('auto')).toBe(true);
+    expect(await new History(dir).commit('auto')).toBe(true);
     expect(existsSync(path.join(dir, '.git'))).toBe(false);
     expect(run(root, 'status', '--porcelain')).toBe('?? ailleurs.txt');
   });
 });
 
+const shared = await newProject();
+
 describe('garde-fou', () => {
-  const { dir } = newProject();
+  const { dir } = shared;
   const write = (role: string, file: string) => checkToolUse(role, 'Write', { file_path: file }, dir);
 
   it('limite chaque rôle à ses dossiers', () => {
@@ -215,9 +242,9 @@ describe('bibliothèque', () => {
     expect(lib.search('explosion')[0]?.license).toBe('CC0');
   });
 
-  it('copie avec les dépendances, sans lien entre projets', () => {
+  it('copie avec les dépendances, sans lien entre projets', async () => {
     const lib = library();
-    const [a, b] = [newProject(), newProject()];
+    const [a, b] = [await newProject(), await newProject()];
     for (const project of [a, b]) lib.addToProject('ennemis/slime/slime.gltf', project.dir);
     expect(existsSync(path.join(a.dir, 'assets/library/ennemis/slime/tex/peau.png'))).toBe(true);
     put(a.dir, 'assets/library/ennemis/slime/slime.bin', 'adapté');
@@ -229,9 +256,9 @@ describe('bibliothèque', () => {
     expect(lib.outdated(b.dir)).toEqual(['ennemis/slime/slime.bin']);
   });
 
-  it('réécrit les chemins res:// des scènes d’effets', () => {
+  it('réécrit les chemins res:// des scènes d’effets', async () => {
     const lib = library();
-    const { dir } = newProject();
+    const { dir } = await newProject();
     lib.addToProject('fx/feu.tscn', dir);
     expect(read(dir, 'assets/library/fx/feu.tscn')).toContain('res://assets/library/fx/feu.gdshader');
     expect(existsSync(path.join(dir, 'assets/library/fx/feu.gdshader'))).toBe(true);
@@ -253,8 +280,9 @@ describe('bibliothèque', () => {
     expect(findTexture(dir, 'secret.png', root)).toBeNull();
   });
 
-  it('refuse de sortir de la bibliothèque', () => {
-    expect(() => library().addToProject('../secret', newProject().dir)).toThrow(/hors/);
+  it('refuse de sortir de la bibliothèque', async () => {
+    const { dir } = await newProject();
+    expect(() => library().addToProject('../secret', dir)).toThrow(/hors/);
   });
 });
 

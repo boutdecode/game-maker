@@ -36,7 +36,7 @@ describe('CLI claude', () => {
 describe('captures', () => {
   it.skipIf(!findXvfb())('garde chaque capture du jeu demandée par un agent, avec son auteur', async () => {
     const { runRequest } = await import('../src/core/agent/session');
-    const project = newProject('3d');
+    const project = await newProject('3d');
     const turns: Block[] = [
       { type: 'tool_use', name: 'mcp__studio__godot_screenshot', input: { frames: 10 } },
       { type: 'tool_use', name: 'mcp__studio__godot_screenshot', input: { frames: 20 } },
@@ -57,7 +57,7 @@ describe('captures', () => {
 describe('équipe d’agents', () => {
   it('pose des questions, propose un plan, et ne fait rien avant la validation', async () => {
     const { runRequest, readState } = await import('../src/core/agent/session');
-    const project = newProject('2d');
+    const project = await newProject('2d');
     const write = (file: string): Block => (
       { type: 'tool_use', name: 'Write', input: { file_path: path.join(project.dir, file), content: 'extends Node\n' } }
     );
@@ -128,7 +128,7 @@ describe('équipe d’agents', () => {
 
   it('commite avec le titre et le résumé donnés par l’agent', async () => {
     const { runRequest } = await import('../src/core/agent/session');
-    const project = newProject('2d');
+    const project = await newProject('2d');
     const turns: Block[] = [
       { type: 'tool_use', name: 'Write', input: { file_path: path.join(project.dir, 'scripts/saut.gd'), content: 'extends Node\n' } },
       { type: 'tool_use', name: 'mcp__studio__commit_summary', input: { title: 'feat: double saut du joueur', body: '- ajoute scripts/saut.gd' } },
@@ -159,7 +159,7 @@ describe('équipe d’agents', () => {
 
   it('parle à un rôle seul et reprend sa conversation', async () => {
     const { runRequest, readState } = await import('../src/core/agent/session');
-    const project = newProject('2d');
+    const project = await newProject('2d');
     const seen: number[] = [];
     fake.script = (_actor, step) => {
       seen.push(step);

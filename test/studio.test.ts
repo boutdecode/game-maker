@@ -65,7 +65,7 @@ describe('service de l’application', () => {
     const { studio, project, events } = await setup();
     await studio.writeFile('data.json', '1');
     writeFileSync(path.join(project.dir, 'externe.txt'), 'x');
-    studio.autosave();
+    await studio.autosave();
     const subjects = (await studio.history()).flatMap((line) => line.commit?.subject ?? []);
     expect(subjects).toEqual(['chore: sauvegarde automatique', 'chore: édition de data.json', 'chore: création du projet']);
     expect(events).toContainEqual({ type: 'files', projectId: project.id });
@@ -74,7 +74,7 @@ describe('service de l’application', () => {
 
   it('change de branche en laissant le travail sur celle qu’on quitte', async () => {
     const { studio, project } = await setup();
-    new History(project.dir).createBranch('essai');
+    await new History(project.dir).createBranch('essai');
     await studio.writeFile('a.txt', '1');
     writeFileSync(path.join(project.dir, 'b.txt'), '2');
     await studio.switchBranch('main');
@@ -88,7 +88,7 @@ describe('service de l’application', () => {
   it('fusionne une branche dans main, et renonce en cas de conflit', async () => {
     const { studio, project } = await setup();
     const history = new History(project.dir);
-    history.createBranch('essai');
+    await history.createBranch('essai');
     writeFileSync(path.join(project.dir, 'a.txt'), 'branche');
     await studio.mergeBranch();
     expect(history.branches().current).toBe('main');

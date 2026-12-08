@@ -14,6 +14,7 @@ import { importExternal } from '../core/library/external';
 import { AssetLibrary } from '../core/library/library';
 import { appRoot, resolveInside } from '../core/paths';
 import { Checkpoints } from '../core/project/checkpoints';
+import { locked } from '../core/project/git';
 import { History, saveHistory, slugify } from '../core/project/history';
 import { ProjectRegistry } from '../core/project/registry';
 import { godotVersion, hasTemplate, installTemplates, outputFile, parsePresets, PLATFORMS, type Preset } from '../core/tools/export';
@@ -46,7 +47,7 @@ export class Studio implements StudioApi {
 
   constructor(private readonly dataDir: string, private readonly emit: (event: StudioEvent) => void) {
     this.registry = new ProjectRegistry(dataDir);
-    this.autosaveTimer = setInterval(() => this.autosave(), AUTOSAVE_MS).unref();
+    this.autosaveTimer = setInterval(() => void this.autosave(), AUTOSAVE_MS).unref();
   }
 
   // --- Réglages et état -------------------------------------------------
@@ -152,12 +153,12 @@ export class Studio implements StudioApi {
       await this.stop();
       this.abandonGame();
       this.building?.abort.abort();
-      this.autosave();
+      await this.autosave();
     }
     this.current = project;
     this.registry.touch(id);
     try {
-      new History(project.dir).ensure('Import du projet');
+      await locked(project.dir, () => new History(project.dir).ensure('Import du projet'));
     } catch (error) {
       this.log(project, `Historique git : ${(error as Error).message}`);
     }
@@ -182,17 +183,22 @@ export class Studio implements StudioApi {
 
   // --- Historique -------------------------------------------------------
 
-  private commit(project: Project, message: string, file?: string): void {
-    if (saveHistory(project.dir, message, (text) => this.log(project, text), file)) {
+  /** Seulement sous le verrou du dossier ; sinon, passer par `commit`. */
+  private async save(project: Project, message: string, file?: string): Promise<void> {
+    if (await saveHistory(project.dir, message, (text) => this.log(project, text), file)) {
       this.emit({ type: 'files', projectId: project.id });
     }
   }
 
+  private commit(project: Project, message: string, file?: string): Promise<void> {
+    return locked(project.dir, () => this.save(project, message, file));
+  }
+
   /** Rattrape ce qui a changé hors de l'application (éditeur Godot, Blender…). */
-  autosave(): void {
+  async autosave(): Promise<void> {
     const project = this.current;
     if (!project || this.runs.size || !existsSync(path.join(project.dir, 'project.godot'))) return;
-    this.commit(project, 'chore: sauvegarde automatique');
+    await this.commit(project, 'chore: sauvegarde automatique');
   }
 
   async history() {
@@ -210,9 +216,11 @@ export class Studio implements StudioApi {
   async switchBranch(branch: string): Promise<void> {
     if (this.runs.size) throw new Error('Arrêtez l’agent avant de changer de branche.');
     const project = this.project();
-    // Le travail en cours reste sur la branche qu'on quitte.
-    this.autosave();
-    new History(project.dir).switchTo(branch);
+    await locked(project.dir, async () => {
+      // Le travail en cours reste sur la branche qu'on quitte.
+      await this.save(project, 'chore: sauvegarde automatique');
+      new History(project.dir).switchTo(branch);
+    });
     this.emit({ type: 'files', projectId: project.id });
     this.log(project, `Branche : ${branch}`);
   }
@@ -220,15 +228,17 @@ export class Studio implements StudioApi {
   async mergeBranch(): Promise<void> {
     if (this.runs.size) throw new Error('Arrêtez l’agent avant de fusionner.');
     const project = this.project();
-    this.autosave();
-    try {
-      const { branch, into } = new History(project.dir).merge();
-      // Annuler une demande d'avant la fusion effacerait aussi ce qu'elle a apporté.
-      new Checkpoints(project.dir).forget();
-      this.log(project, `${branch} fusionnée dans ${into}.`);
-    } finally {
-      this.emit({ type: 'files', projectId: project.id });
-    }
+    await locked(project.dir, async () => {
+      await this.save(project, 'chore: sauvegarde automatique');
+      try {
+        const { branch, into } = new History(project.dir).merge();
+        // Annuler une demande d'avant la fusion effacerait aussi ce qu'elle a apporté.
+        new Checkpoints(project.dir).forget();
+        this.log(project, `${branch} fusionnée dans ${into}.`);
+      } finally {
+        this.emit({ type: 'files', projectId: project.id });
+      }
+    });
   }
 
   // --- Fichiers ---------------------------------------------------------
@@ -286,7 +296,7 @@ export class Studio implements StudioApi {
     const rel = path.relative(resolveInside(project.dir, '.'), target);
     if (/^\.(git|gamemaker)(\/|$)/.test(rel)) throw new Error('Fichier protégé.');
     writeFileSync(target, content);
-    this.commit(project, `chore: édition de ${rel}`, rel);
+    await this.commit(project, `chore: édition de ${rel}`, rel);
   }
 
   // --- Agents -----------------------------------------------------------
@@ -463,13 +473,15 @@ export class Studio implements StudioApi {
   async undo(): Promise<string | null> {
     if (this.runs.size) throw new Error('Arrêtez l’agent avant d’annuler.');
     const project = this.project();
-    const label = new Checkpoints(project.dir).undo();
-    if (label) {
-      this.emit({ type: 'files', projectId: project.id });
-      this.log(project, `Annulé : ${label}`);
-      this.commit(project, `revert: ${label}`);
-    }
-    return label;
+    return locked(project.dir, async () => {
+      const label = await new Checkpoints(project.dir).undo();
+      if (label) {
+        this.emit({ type: 'files', projectId: project.id });
+        this.log(project, `Annulé : ${label}`);
+        await this.save(project, `revert: ${label}`);
+      }
+      return label;
+    });
   }
 
   // --- Boîte à idées ----------------------------------------------------
@@ -533,7 +545,7 @@ export class Studio implements StudioApi {
   }
 
   /** Le plan complet dans docs/idees/, ses tâches à la suite de docs/TASKS.md. */
-  private writeTasks(project: Project, idea: Idea): void {
+  private async writeTasks(project: Project, idea: Idea): Promise<void> {
     const file = `docs/idees/${slugify(idea.title) || 'idee'}-${idea.id}.md`;
     const target = resolveInside(project.dir, file);
     mkdirSync(path.dirname(target), { recursive: true });
@@ -550,24 +562,25 @@ export class Studio implements StudioApi {
     }
     updateIdea(project.dir, idea.id, { status: 'tasked' });
     // Pendant une demande, c'est le commit de fin de demande qui les prendra.
-    if (!this.runs.size) this.commit(project, `docs: tâches de l’idée « ${idea.title} »`);
+    if (!this.runs.size) await this.commit(project, `docs: tâches de l’idée « ${idea.title} »`);
   }
 
   async taskIdea(id: string, launch: boolean): Promise<string | null> {
     const project = this.project();
     const idea = this.idleIdea(project, id);
     if (idea.status !== 'retained' && idea.status !== 'tasked') throw new Error('Retenez d’abord l’idée.');
-    const write = () => {
-      if (idea.status === 'retained') this.writeTasks(project, ideaById(project.dir, id));
+    // Le commit prend sa place dans la file dès l'appel : la demande lancée passe après.
+    const write = async () => {
+      if (idea.status === 'retained') await this.writeTasks(project, ideaById(project.dir, id));
     };
     if (!launch) {
-      write();
+      await write();
       this.emit({ type: 'files', projectId: project.id });
       return null;
     }
     const chat = await this.ideaChat(project, idea);
     const plan = idea.plan || [`# ${idea.title}`, idea.description].filter(Boolean).join('\n\n');
-    await this.start(chat, 'director', 'Coche les tâches de cette idée dans docs/TASKS.md au fur et à mesure.', plan, write);
+    await this.start(chat, 'director', 'Coche les tâches de cette idée dans docs/TASKS.md au fur et à mesure.', plan, () => void write());
     this.emit({ type: 'files', projectId: project.id });
     return chat;
   }
@@ -827,7 +840,7 @@ export class Studio implements StudioApi {
     });
     this.emit({ type: 'files', projectId: project.id });
     // Pendant une demande, c'est le commit de fin de demande qui les prendra.
-    if (!this.runs.size) this.commit(project, `feat(assets): import de ${imported.map((file) => path.basename(file)).join(', ')}`);
+    if (!this.runs.size) await this.commit(project, `feat(assets): import de ${imported.map((file) => path.basename(file)).join(', ')}`);
     return imported;
   }
 
@@ -856,7 +869,7 @@ export class Studio implements StudioApi {
     const result = library.addToProject(id, project.dir);
     if (result.missing.length) this.log(project, `Dépendances manquantes : ${result.missing.join(', ')}`);
     this.emit({ type: 'files', projectId: project.id });
-    if (!this.runs.size) this.commit(project, `feat(assets): import de ${path.basename(result.path)}`);
+    if (!this.runs.size) await this.commit(project, `feat(assets): import de ${path.basename(result.path)}`);
     return result.path;
   }
 
@@ -875,6 +888,6 @@ export class Studio implements StudioApi {
     await this.stop();
     this.abandonGame();
     await this.stopBuild();
-    this.autosave();
+    await this.autosave();
   }
 }

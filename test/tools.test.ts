@@ -16,8 +16,10 @@ const put = (root: string, file: string, content: string) => {
   writeFileSync(path.join(root, file), content);
 };
 
+const sandbox = await newProject();
+
 describe('bac à sable', () => {
-  const { dir } = newProject();
+  const { dir } = sandbox;
   const sh = (command: string) => sandboxed('/usr/bin/sh', ['-c', command], { projectDir: dir, readOnly: [] });
 
   it('n’a ni réseau ni accès au HOME', async () => {
@@ -37,13 +39,13 @@ describe('bac à sable', () => {
 
 describe('Godot', () => {
   it.each(['2d', '3d'] as const)('le gabarit %s se lance sans erreur', async (kind) => {
-    const godot = new Godot(tools.godot, newProject(kind).dir);
+    const godot = new Godot(tools.godot, (await newProject(kind)).dir);
     expect((await godot.check()).errors).toEqual([]);
     expect((await godot.runFrames(60)).errors).toEqual([]);
   });
 
   it('rend un SVG et signale un SVG illisible', async () => {
-    const { dir } = newProject('2d');
+    const { dir } = await newProject('2d');
     const godot = new Godot(tools.godot, dir);
     put(dir, 'assets/sprites/rond.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><circle cx="16" cy="16" r="14" fill="gold"/></svg>');
     const rendered = await godot.svg('assets/sprites/rond.svg', '.godot/gamemaker/image.png', 256);
@@ -55,7 +57,7 @@ describe('Godot', () => {
   });
 
   it('remonte un script invalide avec son emplacement', async () => {
-    const { dir } = newProject();
+    const { dir } = await newProject();
     put(dir, 'scripts/bad.gd', 'extends Node\nfunc _ready():\n\tvar x = \n');
     const report = await new Godot(tools.godot, dir).check();
     expect(report.ok).toBe(false);
@@ -65,7 +67,7 @@ describe('Godot', () => {
 
 describe('Blender', () => {
   it('exporte un glTF texturé que Godot importe', async () => {
-    const { dir } = newProject();
+    const { dir } = await newProject();
     put(dir, 'assets/source/cube.py', TEXTURED_CUBE);
     const built = await new Blender(tools.blender, dir).build('assets/source/cube.py', 'assets/models/cube.gltf');
     expect(built.errors, built.log).toEqual([]);
@@ -77,7 +79,7 @@ describe('Blender', () => {
   });
 
   it('ne laisse pas de dossier de textures vide', async () => {
-    const { dir } = newProject();
+    const { dir } = await newProject();
     put(dir, 'assets/source/uni.py', 'import bpy\nbpy.ops.mesh.primitive_cube_add()\n');
     const built = await new Blender(tools.blender, dir).build('assets/source/uni.py', 'assets/models/uni.gltf');
     expect(built.errors, built.log).toEqual([]);
@@ -86,7 +88,7 @@ describe('Blender', () => {
   });
 
   it('rend un sprite, un aperçu et un son', async () => {
-    const { dir } = newProject('2d');
+    const { dir } = await newProject('2d');
     const blender = new Blender(tools.blender, dir);
     put(dir, 'assets/source/cube.py', TEXTURED_CUBE);
     const sprite = await blender.build('assets/source/cube.py', 'assets/sprites/cube.png', 64);
@@ -103,7 +105,7 @@ describe('Blender', () => {
   });
 
   it('calcule une image aux valeurs exactes, avec son aperçu', async () => {
-    const { dir } = newProject('2d');
+    const { dir } = await newProject('2d');
     const blender = new Blender(tools.blender, dir);
     put(dir, 'assets/source/images/degrade.py', 'import numpy as np\nsave(np.tile(np.arange(64, dtype=np.uint8), (32, 1)))\n');
     const built = await blender.image('assets/source/images/degrade.py', 'assets/textures/degrade.png', '.godot/gamemaker/image.png', true);
@@ -123,7 +125,7 @@ describe('Blender', () => {
   });
 
   it('signale un script qui échoue', async () => {
-    const { dir } = newProject();
+    const { dir } = await newProject();
     put(dir, 'assets/source/x.py', 'raise RuntimeError("raté")');
     const report = await new Blender(tools.blender, dir).build('assets/source/x.py', 'assets/models/x.gltf');
     expect(report.ok).toBe(false);
@@ -133,7 +135,7 @@ describe('Blender', () => {
   it('importe un FBX texturé externe : aperçu et scène Godot', async () => {
     const fbx = await texturedFbx();
 
-    const { dir } = newProject();
+    const { dir } = await newProject();
     const imported = importExternal(fbx, dir);
     expect(imported.missing).toEqual([]);
     expect(existsSync(path.join(dir, 'assets/external/caisse/textures/peau.png'))).toBe(true);

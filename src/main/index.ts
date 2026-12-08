@@ -107,10 +107,16 @@ void app.whenReady().then(() => {
 });
 
 let quitting = false;
+let disposed = false;
 app.on('before-quit', (event) => {
+  if (disposed) return;
+  // Un second « quitter » ne doit pas couper la dernière sauvegarde.
+  event.preventDefault();
   if (quitting) return;
   quitting = true;
-  event.preventDefault();
-  void studio.dispose().finally(() => app.quit());
+  void studio.dispose().finally(() => {
+    disposed = true;
+    app.quit();
+  });
 });
 app.on('window-all-closed', () => app.quit());

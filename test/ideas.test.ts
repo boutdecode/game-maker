@@ -39,8 +39,8 @@ const PLAN = `Recommandation : retenir.
 - le planeur`;
 
 describe('stockage', () => {
-  it('garde les idées d’une lecture à l’autre et refuse un titre vide', () => {
-    const { dir } = newProject('2d');
+  it('garde les idées d’une lecture à l’autre et refuse un titre vide', async () => {
+    const { dir } = await newProject('2d');
     const first = saveIdea(dir, { title: '  Double   saut ', description: ' En l’air. ' });
     saveIdea(dir, { title: 'Planeur', description: '' });
     saveIdea(dir, { id: first.id, title: 'Triple saut', description: '' });

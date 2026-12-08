@@ -39,7 +39,7 @@ export class ProjectRegistry {
     return project;
   }
 
-  create(name: string, kind: GameKind, dir: string): Project {
+  async create(name: string, kind: GameKind, dir: string): Promise<Project> {
     if (!name.trim() || /["\\\n]/.test(name)) throw new Error('Nom de projet invalide.');
     if (existsSync(dir) && readdirSync(dir).length > 0) throw new Error(`Le dossier n'est pas vide : ${dir}`);
     cpSync(path.join(appRoot, 'templates', kind), dir, { recursive: true });
@@ -47,17 +47,17 @@ export class ProjectRegistry {
     const config = path.join(dir, 'project.godot');
     writeFileSync(config, readFileSync(config, 'utf8').replace('__NAME__', name));
     prepareProject(dir);
-    initHistory(dir, 'chore: création du projet');
+    await initHistory(dir, 'chore: création du projet');
     return this.register(name, kind, dir);
   }
 
   /** Ajoute un projet Godot existant. */
-  import(dir: string, kind: GameKind): Project {
+  async import(dir: string, kind: GameKind): Promise<Project> {
     const config = path.join(dir, 'project.godot');
     if (!existsSync(config)) throw new Error(`Aucun project.godot dans ${dir}`);
     const name = /config\/name="([^"]*)"/.exec(readFileSync(config, 'utf8'))?.[1] ?? path.basename(dir);
     prepareProject(dir);
-    initHistory(dir, 'chore: import du projet');
+    await initHistory(dir, 'chore: import du projet');
     return this.register(name, kind, dir);
   }
 
@@ -77,9 +77,9 @@ export class ProjectRegistry {
 }
 
 /** Un échec de git n'empêche pas d'avoir le projet : l'ouverture réessaiera et le signalera. */
-function initHistory(dir: string, message: string): void {
+async function initHistory(dir: string, message: string): Promise<void> {
   try {
-    new History(dir).ensure(message);
+    await new History(dir).ensure(message);
   } catch (error) {
     console.warn(`Historique git : ${(error as Error).message}`);
   }

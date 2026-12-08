@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { git } from './git';
+import { git, gitAsync } from './git';
 import { History } from './history';
 
 const PREFIX = 'refs/gamemaker/undo/';
+const EXCLUDE = '.gamemaker/\n.godot/\n/build/\n';
 
 /**
  * Points de sauvegarde dans un dépôt git à part (.gamemaker/checkpoints.git) :
@@ -11,6 +12,8 @@ const PREFIX = 'refs/gamemaker/undo/';
  */
 export class Checkpoints {
   private readonly gitDir: string;
+  /** Conservé d'une sauvegarde à l'autre : git ne relit alors que les fichiers modifiés. */
+  private readonly index: string;
 
   constructor(private readonly dir: string) {
     this.gitDir = path.join(dir, '.gamemaker/checkpoints.git');
@@ -18,13 +21,18 @@ export class Checkpoints {
       mkdirSync(path.dirname(this.gitDir), { recursive: true });
       this.git(['init', '--quiet']);
     }
-    // Réécrit à chaque fois : les projets déjà ouverts profitent des nouvelles exclusions.
-    mkdirSync(path.join(this.gitDir, 'info'), { recursive: true });
-    writeFileSync(path.join(this.gitDir, 'info/exclude'), '.gamemaker/\n.godot/\n/build/\n');
+    this.index = path.join(this.gitDir, 'gamemaker-index');
+    // Mis à jour à l'ouverture : les projets déjà ouverts profitent des nouvelles exclusions.
+    const exclude = path.join(this.gitDir, 'info/exclude');
+    if (existsSync(exclude) && readFileSync(exclude, 'utf8') === EXCLUDE) return;
+    mkdirSync(path.dirname(exclude), { recursive: true });
+    writeFileSync(exclude, EXCLUDE);
+    // L'index garderait les fichiers désormais exclus.
+    rmSync(this.index, { force: true });
   }
 
-  private git(args: string[], env: NodeJS.ProcessEnv = {}): string {
-    return git(this.dir, args, {
+  private env(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+    return {
       GIT_DIR: this.gitDir,
       GIT_WORK_TREE: this.dir,
       GIT_AUTHOR_NAME: 'Game Maker',
@@ -32,29 +40,45 @@ export class Checkpoints {
       GIT_COMMITTER_NAME: 'Game Maker',
       GIT_COMMITTER_EMAIL: 'gamemaker@localhost',
       ...env,
-    });
+    };
   }
 
-  private withIndex<T>(run: (env: NodeJS.ProcessEnv) => T): T {
+  private git(args: string[], env: NodeJS.ProcessEnv = {}): string {
+    return git(this.dir, args, this.env(env));
+  }
+
+  private gitAsync(args: string[], env: NodeJS.ProcessEnv = {}): Promise<string> {
+    return gitAsync(this.dir, args, this.env(env));
+  }
+
+  /** Index jetable, pour restaurer sans toucher à celui des sauvegardes. */
+  private async withIndex(run: (env: NodeJS.ProcessEnv) => Promise<void>): Promise<void> {
     const index = path.join(this.gitDir, `gamemaker-index-${process.pid}`);
     try {
-      return run({ GIT_INDEX_FILE: index });
+      await run({ GIT_INDEX_FILE: index });
     } finally {
       rmSync(index, { force: true });
     }
   }
 
-  private snapshot(label: string): string {
-    return this.withIndex((env) => {
-      this.git(['add', '-A'], env);
-      const tree = this.git(['write-tree'], env);
-      return this.git(['commit-tree', tree, '-m', label], env);
-    });
+  private async snapshot(label: string): Promise<string> {
+    const env = { GIT_INDEX_FILE: this.index };
+    const add = () => this.gitAsync(['add', '-A'], env);
+    try {
+      await add();
+    } catch {
+      // Index abîmé, ou verrou laissé par un processus tué : on repart de zéro.
+      rmSync(this.index, { force: true });
+      rmSync(`${this.index}.lock`, { force: true });
+      await add();
+    }
+    const tree = await this.gitAsync(['write-tree'], env);
+    return this.git(['commit-tree', tree, '-m', label]);
   }
 
   /** La branche est notée dans le nom de la référence : `<id>/<branche>`. */
-  save(label: string): void {
-    const commit = this.snapshot(label);
+  async save(label: string): Promise<void> {
+    const commit = await this.snapshot(label);
     const id = `${Date.now()}-${String(this.all().length).padStart(5, '0')}`;
     const branch = new History(this.dir).branches().current;
     this.git(['update-ref', PREFIX + id + (branch ? `/${branch}` : ''), commit]);
@@ -93,15 +117,15 @@ export class Checkpoints {
   }
 
   /** Revient à l'état du dernier point de sauvegarde et le retire de la pile. */
-  undo(): string | null {
+  async undo(): Promise<string | null> {
     const last = this.list()[0];
     if (!last) return null;
-    const current = this.snapshot('avant annulation');
-    const added = this.git(['diff', '--name-only', '--no-renames', '--diff-filter=A', '-z', last.ref, current]);
+    const current = await this.snapshot('avant annulation');
+    const added = await this.gitAsync(['diff', '--name-only', '--no-renames', '--diff-filter=A', '-z', last.ref, current]);
     for (const file of added.split('\0').filter(Boolean)) rmSync(path.join(this.dir, file), { force: true });
-    this.withIndex((env) => {
-      this.git(['read-tree', last.ref], env);
-      this.git(['checkout-index', '--all', '--force'], env);
+    await this.withIndex(async (env) => {
+      await this.gitAsync(['read-tree', last.ref], env);
+      await this.gitAsync(['checkout-index', '--all', '--force'], env);
     });
     this.git(['update-ref', '-d', last.ref]);
     return last.label;

@@ -45,7 +45,7 @@ describe('logs de débug', () => {
   });
 
   it('ne garde que les cinq derniers', async () => {
-    const { dir } = newProject('2d');
+    const { dir } = await newProject('2d');
     for (let i = 0; i < 7; i++) {
       openLog(dir);
       await new Promise((resolve) => setTimeout(resolve, 5));

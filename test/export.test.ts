@@ -70,7 +70,7 @@ describe('build', () => {
     await expect(studio.build('Mon Jeu', false)).resolves.toEqual({ ok: true, message: 'Build terminé : build/mon-jeu/mon-jeu.x86_64' });
     expect(existsSync(path.join(project.dir, 'build/mon-jeu/.gdignore'))).toBe(true);
     expect((await studio.buildInfo()).presets).toEqual([{ name: 'Mon Jeu', platform: 'Linux', duplicate: false, built: true }]);
-    studio.autosave();
+    await studio.autosave();
     const tracked = await exec('git', ['ls-files'], { cwd: project.dir });
     expect(tracked.output).toContain('export_presets.cfg');
     expect(tracked.output).not.toContain('build/');

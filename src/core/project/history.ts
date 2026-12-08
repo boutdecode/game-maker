@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { git } from './git';
+import { git, gitAsync } from './git';
 
 /** Une ligne de `git log --graph` : un commit, ou seulement des traits de liaison. */
 export interface HistoryLine {
@@ -69,6 +69,10 @@ export class History {
     return git(this.dir, ['--literal-pathspecs', ...args], env);
   }
 
+  private gitAsync(args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
+    return gitAsync(this.dir, ['--literal-pathspecs', ...args], env);
+  }
+
   private succeeds(args: string[]): boolean {
     try {
       this.git(args);
@@ -89,14 +93,14 @@ export class History {
   }
 
   /** Crée au besoin le dépôt et son premier commit. */
-  ensure(message = 'chore: création du projet'): void {
+  async ensure(message = 'chore: création du projet'): Promise<void> {
     const created = !this.hasRepository();
     if (created) {
       this.git(['init', '--quiet']);
       this.git(['symbolic-ref', 'HEAD', 'refs/heads/main']);
     }
     this.exclude();
-    if (created) this.record(message, ['.']);
+    if (created) await this.record(message, ['.']);
   }
 
   /** Sans toucher au .gitignore de l'utilisateur. */
@@ -111,28 +115,28 @@ export class History {
   }
 
   /** Commite le projet, ou seulement les chemins donnés. Rend faux s'il n'y avait rien à faire. */
-  commit(message: string, files: string | string[] = '.'): boolean {
-    this.ensure();
-    return this.record(message, typeof files === 'string' ? [files] : this.existing(files));
+  async commit(message: string, files: string | string[] = '.'): Promise<boolean> {
+    await this.ensure();
+    return this.record(message, typeof files === 'string' ? [files] : await this.existing(files));
   }
 
   /** Parmi des chemins, ceux que git peut commiter : un fichier réservé n'a pas forcément été écrit. */
-  private existing(files: string[]): string[] {
+  private async existing(files: string[]): Promise<string[]> {
     if (!files.length) return [];
-    const found = this.git(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...files]);
+    const found = await this.gitAsync(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...files]);
     return [...new Set(found.split('\0').filter(Boolean))];
   }
 
-  private record(message: string, files: string[]): boolean {
+  private async record(message: string, files: string[]): Promise<boolean> {
     // Sans chemin, git commiterait tout.
     if (!files.length) return false;
     // Un merge, un rebase ou une HEAD détachée appartiennent à l'utilisateur : on n'y touche pas.
     if (!this.succeeds(['symbolic-ref', '--quiet', 'HEAD'])) return false;
     if (IN_PROGRESS.some((name) => existsSync(this.gitPath(name)))) return false;
-    if (this.git(['ls-files', '--unmerged']) !== '') return false;
-    if (this.git(['status', '--porcelain', '--untracked-files=all', '--', ...files]) === '') return false;
-    this.git(['add', '-A', '--', ...files]);
-    this.git(['commit', '--quiet', '-m', message.trim() || 'chore: modifications', '--', ...files], this.identity());
+    if (await this.gitAsync(['ls-files', '--unmerged']) !== '') return false;
+    if (await this.gitAsync(['status', '--porcelain', '--untracked-files=all', '--', ...files]) === '') return false;
+    await this.gitAsync(['add', '-A', '--', ...files]);
+    await this.gitAsync(['commit', '--quiet', '-m', message.trim() || 'chore: modifications', '--', ...files], this.identity());
     return true;
   }
 
@@ -155,8 +159,8 @@ export class History {
   }
 
   /** Crée la branche d'un développement à partir de la branche courante, et s'y place. */
-  createBranch(plan: string): string {
-    this.ensure();
+  async createBranch(plan: string): Promise<string> {
+    await this.ensure();
     // Le premier titre ou la première ligne qui dit quelque chose du travail.
     const title = plan.split('\n').map(slugify).find((slug) => slug && slug !== 'plan') ?? 'developpement';
     const base = `plan/${title.slice(0, 40).replace(/-$/, '')}`;
@@ -232,11 +236,11 @@ export class History {
 }
 
 /** Commit qui ne fait jamais échouer l'action en cours. */
-export function saveHistory(
+export async function saveHistory(
   dir: string, message: string, report: (text: string) => void = console.warn, files?: string | string[],
-): boolean {
+): Promise<boolean> {
   try {
-    return new History(dir).commit(message, files);
+    return await new History(dir).commit(message, files);
   } catch (error) {
     report(`Historique git : ${(error as Error).message}`);
     return false;

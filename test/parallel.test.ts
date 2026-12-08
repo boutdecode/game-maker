@@ -58,28 +58,28 @@ describe('coordination', () => {
     coordinator.join(job('b')).release();
   });
 
-  it('ne commite que les chemins donnés', () => {
-    const { dir } = newProject('2d');
+  it('ne commite que les chemins donnés', async () => {
+    const { dir } = await newProject('2d');
     const history = new History(dir);
-    history.ensure('départ');
+    await history.ensure('départ');
     writeFileSync(path.join(dir, 'a.txt'), 'a');
     writeFileSync(path.join(dir, 'b.txt'), 'b');
-    expect(history.commit('rien', ['absent.txt'])).toBe(false);
-    expect(history.commit('rien', [])).toBe(false);
-    expect(history.commit('a seul', ['a.txt', 'a.txt.import'])).toBe(true);
+    expect(await history.commit('rien', ['absent.txt'])).toBe(false);
+    expect(await history.commit('rien', [])).toBe(false);
+    expect(await history.commit('a seul', ['a.txt', 'a.txt.import'])).toBe(true);
     expect(history.show(history.log()[0]!.commit!.hash).files.map((f) => f.path)).toEqual(['a.txt']);
   });
 });
 
 describe('deux onglets', () => {
   it('refuse le fichier réservé, commite à part et partage le point de sauvegarde', async () => {
-    const project = newProject('2d');
-    new History(project.dir).ensure('départ');
+    const project = await newProject('2d');
+    await new History(project.dir).ensure('départ');
     const coordinator = new Coordinator();
 
     // Un autre onglet est au milieu de son travail.
     const other = coordinator.join(job('c1'));
-    new Checkpoints(project.dir).save(other.start('autre tâche').label);
+    await new Checkpoints(project.dir).save(other.start('autre tâche').label);
     expect(other.claim('scripts/pris.gd')).toBeNull();
     writeFileSync(path.join(project.dir, 'scripts/pris.gd'), '# en cours\n');
 
@@ -102,8 +102,27 @@ describe('deux onglets', () => {
     expect(readState(project.dir).sessions.developer).toBeUndefined();
   });
 
+  it('ordonne les sauvegardes de demandes envoyées ensemble, puis en refait une pour la suivante', async () => {
+    const project = await newProject('2d');
+    const coordinator = new Coordinator();
+    const ask = async (chat: string, prompt: string) => {
+      const ticket = coordinator.join(job(chat));
+      fake.script = () => [{ type: 'text', text: 'Fait.' }];
+      try {
+        await runRequest({ project, chat, ticket, role: 'developer', prompt, claude: locateClaude(), tools: locateTools(), onEvent: () => {} });
+      } finally {
+        ticket.release();
+      }
+    };
+    const labels = () => new Checkpoints(project.dir).list().map((c) => c.label);
+    await Promise.all([ask('main', 'première'), ask('c1', 'deuxième')]);
+    expect(labels()).toEqual(['première + deuxième']);
+    await ask('main', 'troisième');
+    expect(labels()).toEqual(['troisième', 'première + deuxième']);
+  });
+
   it('n’écrase pas un document partagé modifié depuis sa lecture', async () => {
-    const project = newProject('2d');
+    const project = await newProject('2d');
     const assets = path.join(project.dir, 'docs/ASSETS.md');
     writeFileSync(assets, '# Assets\n');
     let step = 0;

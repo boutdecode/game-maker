@@ -86,10 +86,10 @@ async function main(): Promise<void> {
   if (command === 'list') {
     for (const p of registry.list()) console.log(`${p.name}\t${p.kind}\t${p.dir}`);
   } else if (command === 'new' && first) {
-    const created = registry.create(first, kind(second), path.resolve(third ?? first));
+    const created = await registry.create(first, kind(second), path.resolve(third ?? first));
     console.log(`Projet créé : ${created.dir}`);
   } else if (command === 'import' && first) {
-    console.log(`Projet ajouté : ${registry.import(path.resolve(first), kind(second)).name}`);
+    console.log(`Projet ajouté : ${(await registry.import(path.resolve(first), kind(second))).name}`);
   } else if (command === 'asset' && second) {
     const result = importExternal(second, project(first).dir);
     console.log(`Importé : ${result.path}`);
