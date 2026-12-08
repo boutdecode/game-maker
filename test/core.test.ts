@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { checkToolUse } from '../src/core/agent/guard';
 import { AssetLibrary } from '../src/core/library/library';
 import { Checkpoints } from '../src/core/project/checkpoints';
+import { History } from '../src/core/project/history';
 import { ProjectRegistry } from '../src/core/project/registry';
 import { newProject, temp } from './helpers';
 
@@ -57,7 +58,7 @@ describe('points de sauvegarde', () => {
       execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, encoding: 'utf8' }).trim();
     git('init', '-q');
     git('add', '-A');
-    git('commit', '-qm', 'à moi');
+    git('commit', '-qm', 'à moi', '--allow-empty');
     const head = git('rev-parse', 'HEAD');
     const checkpoints = new Checkpoints(dir);
     checkpoints.save('étape');
@@ -65,6 +66,60 @@ describe('points de sauvegarde', () => {
     checkpoints.undo();
     expect(git('rev-parse', 'HEAD')).toBe(head);
     expect(git('status', '--porcelain')).toBe('');
+  });
+});
+
+describe('historique git', () => {
+  const run = (dir: string, ...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, encoding: 'utf8' }).trim();
+  const subjects = (dir: string) => new History(dir).log().flatMap((line) => line.commit?.subject ?? []);
+
+  it('initialise le dépôt à la création et commite les seuls changements', () => {
+    const { dir } = newProject();
+    const history = new History(dir);
+    expect(subjects(dir)).toEqual(['Création du projet']);
+    expect(history.commit('rien')).toBe(false);
+    put(dir, 'data/a b.json', '1\n');
+    put(dir, '.gamemaker/secret', 'x');
+    expect(history.commit('ajout')).toBe(true);
+    const detail = history.show(history.log()[0]!.commit!.hash);
+    expect(detail.message).toBe('ajout');
+    expect(detail.files).toEqual([{ status: 'A', path: 'data/a b.json' }]);
+    expect(detail.patch).toContain('+1');
+    expect(() => history.show('HEAD')).toThrow(/inconnu/);
+  });
+
+  it('commite sur la branche d’un dépôt existant, sans ses hooks ni pendant un merge', () => {
+    const dir = temp();
+    put(dir, 'project.godot', 'config/name="Ancien"\n');
+    run(dir, 'init', '-q');
+    run(dir, 'checkout', '-qb', 'travail');
+    run(dir, 'add', '-A');
+    run(dir, 'commit', '-qm', 'à moi');
+    put(dir, '.git/hooks/pre-commit', '#!/bin/sh\nexit 1\n');
+    execFileSync('chmod', ['+x', path.join(dir, '.git/hooks/pre-commit')]);
+    new ProjectRegistry(temp()).import(dir, '2d');
+    expect(subjects(dir)).toEqual(['à moi']);
+    expect(new History(dir).commit('auto')).toBe(true);
+    expect(run(dir, 'branch', '--show-current')).toBe('travail');
+    expect(run(dir, 'status', '--porcelain')).toBe('');
+    put(dir, '.git/MERGE_HEAD', `${run(dir, 'rev-parse', 'HEAD')}\n`);
+    put(dir, 'data/b.json', '2');
+    expect(new History(dir).commit('pendant le merge')).toBe(false);
+  });
+
+  it('se limite au dossier du projet dans un dépôt parent qui le suit', () => {
+    const root = temp();
+    put(root, 'jeu/project.godot', 'config/name="Sous-dossier"\n');
+    run(root, 'init', '-q');
+    run(root, 'add', '-A');
+    run(root, 'commit', '-qm', 'à moi');
+    put(root, 'ailleurs.txt', 'x');
+    put(root, 'jeu/data.json', '1');
+    const dir = path.join(root, 'jeu');
+    expect(new History(dir).commit('auto')).toBe(true);
+    expect(existsSync(path.join(dir, '.git'))).toBe(false);
+    expect(run(root, 'status', '--porcelain')).toBe('?? ailleurs.txt');
   });
 });
 

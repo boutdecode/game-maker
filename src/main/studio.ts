@@ -10,6 +10,7 @@ import { importExternal } from '../core/library/external';
 import { AssetLibrary } from '../core/library/library';
 import { appRoot, resolveInside } from '../core/paths';
 import { Checkpoints } from '../core/project/checkpoints';
+import { History, saveHistory } from '../core/project/history';
 import { ProjectRegistry } from '../core/project/registry';
 import { findXvfb, Godot } from '../core/tools/godot';
 import { locateTools } from '../core/tools/locate';
@@ -18,6 +19,7 @@ import type {
 } from '../shared/api';
 
 const MAX_TEXT = 2_000_000;
+const AUTOSAVE_MS = 5 * 60_000;
 const HIDDEN = /^\.|\.(import|uid)$/;
 
 export class Studio implements StudioApi {
@@ -26,9 +28,11 @@ export class Studio implements StudioApi {
   private run: { projectId: string; role: RoleId; abort: AbortController; done: Promise<void> } | null = null;
   private game: ChildProcess | null = null;
   private checking = false;
+  private readonly autosaveTimer: NodeJS.Timeout;
 
   constructor(private readonly dataDir: string, private readonly emit: (event: StudioEvent) => void) {
     this.registry = new ProjectRegistry(dataDir);
+    this.autosaveTimer = setInterval(() => this.autosave(), AUTOSAVE_MS).unref();
   }
 
   // --- Réglages et état -------------------------------------------------
@@ -130,9 +134,15 @@ export class Studio implements StudioApi {
     if (this.current && this.current.id !== id) {
       if (this.run) await this.stop();
       await this.stopGame();
+      this.autosave();
     }
     this.current = project;
     this.registry.touch(id);
+    try {
+      new History(project.dir).ensure('Import du projet');
+    } catch (error) {
+      this.log(project, `Historique git : ${(error as Error).message}`);
+    }
     return this.refresh();
   }
 
@@ -157,6 +167,29 @@ export class Studio implements StudioApi {
       pending: readState(project.dir).plan ?? null,
       undo: new Checkpoints(project.dir).list()[0]?.label ?? null,
     };
+  }
+
+  // --- Historique -------------------------------------------------------
+
+  private commit(project: Project, message: string, file?: string): void {
+    if (saveHistory(project.dir, message, (text) => this.log(project, text), file)) {
+      this.emit({ type: 'files', projectId: project.id });
+    }
+  }
+
+  /** Rattrape ce qui a changé hors de l'application (éditeur Godot, Blender…). */
+  autosave(): void {
+    const project = this.current;
+    if (!project || this.run || !existsSync(path.join(project.dir, 'project.godot'))) return;
+    this.commit(project, 'Sauvegarde automatique');
+  }
+
+  async history() {
+    return new History(this.project().dir).log();
+  }
+
+  async commitDetail(hash: string) {
+    return new History(this.project().dir).show(hash);
   }
 
   // --- Fichiers ---------------------------------------------------------
@@ -198,6 +231,7 @@ export class Studio implements StudioApi {
     const rel = path.relative(resolveInside(project.dir, '.'), target);
     if (/^\.(git|gamemaker)(\/|$)/.test(rel)) throw new Error('Fichier protégé.');
     writeFileSync(target, content);
+    this.commit(project, `Édition : ${rel}`, rel);
   }
 
   // --- Agents -----------------------------------------------------------
@@ -255,6 +289,7 @@ export class Studio implements StudioApi {
           models: Object.fromEntries(Object.keys(ROLES).map((id) => [id, settings.models[id as RoleId] || settings.model])),
           maxBudgetUsd: settings.budgetUsd,
           abort,
+          onWarning: (text) => this.log(project, text),
           onEvent: (event) => {
             this.record(project, role, event);
             if (event.type === 'tool' || event.type === 'capture') this.emit({ type: 'files', projectId: project.id });
@@ -290,6 +325,7 @@ export class Studio implements StudioApi {
     if (label) {
       this.emit({ type: 'files', projectId: project.id });
       this.log(project, `Annulé : ${label}`);
+      this.commit(project, `Annulation : ${label}`);
     }
     return label;
   }
@@ -377,6 +413,8 @@ export class Studio implements StudioApi {
       return result.path;
     });
     this.emit({ type: 'files', projectId: project.id });
+    // Pendant une demande, c'est le commit de fin de demande qui les prendra.
+    if (!this.run) this.commit(project, `Import : ${imported.map((file) => path.basename(file)).join(', ')}`);
     return imported;
   }
 
@@ -405,6 +443,7 @@ export class Studio implements StudioApi {
     const result = library.addToProject(id, project.dir);
     if (result.missing.length) this.log(project, `Dépendances manquantes : ${result.missing.join(', ')}`);
     this.emit({ type: 'files', projectId: project.id });
+    if (!this.run) this.commit(project, `Import : ${path.basename(result.path)}`);
     return result.path;
   }
 
@@ -419,7 +458,9 @@ export class Studio implements StudioApi {
   }
 
   async dispose(): Promise<void> {
+    clearInterval(this.autosaveTimer);
     await this.stop();
     await this.stopGame();
+    this.autosave();
   }
 }

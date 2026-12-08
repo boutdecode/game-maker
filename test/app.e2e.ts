@@ -227,6 +227,12 @@ describe('application', () => {
     await page.locator('.captures .thumbnail').click();
     await expect.poll(() => page.locator('.media.capture img').evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(512);
     await shot('3c-captures');
+    // Les onglets tiennent sur une ligne à la largeur d'origine.
+    expect(await page.locator('.tabs button').evaluateAll((tabs) => new Set(tabs.map((t) => t.getBoundingClientRect().top)).size)).toBe(1);
+    await click('Git');
+    await page.locator('.history .commit', { hasText: 'Création du projet' }).click();
+    await page.locator('.commit-view .added').first().waitFor();
+    await shot('3e-git');
     await click('Fichiers');
     await page.getByLabel('Parler à').selectOption('director');
   });

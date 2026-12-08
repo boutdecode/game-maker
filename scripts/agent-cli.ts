@@ -7,6 +7,7 @@ import { ROLES, type RoleId } from '../src/core/agent/roles';
 import { AssetLibrary } from '../src/core/library/library';
 import { importExternal } from '../src/core/library/external';
 import { Checkpoints } from '../src/core/project/checkpoints';
+import { saveHistory } from '../src/core/project/history';
 import { ProjectRegistry, type GameKind } from '../src/core/project/registry';
 import { locateTools } from '../src/core/tools/locate';
 
@@ -96,6 +97,7 @@ async function main(): Promise<void> {
   } else if (command === 'undo') {
     const label = new Checkpoints(project(first).dir).undo();
     console.log(label ? `Annulé : ${label}` : 'Rien à annuler.');
+    if (label) saveHistory(project(first).dir, `Annulation : ${label}`);
   } else if (command === 'play') {
     const { spawn } = await import('node:child_process');
     spawn(locateTools().godot, ['--path', project(first).dir], { stdio: 'inherit' });

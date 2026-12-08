@@ -50,8 +50,22 @@ label.inline, .dialog label.inline { display: flex; gap: 8px; align-items: cente
 .workspace > .chat { grid-column: 3; grid-row: 2 / 4; }
 
 .tabs { display: flex; flex-wrap: wrap; z-index: 1; position: sticky; top: 0; background: var(--bg); border-bottom: 1px solid var(--line); }
-.tabs button { flex: 1 1 auto; border: 0; border-radius: 0; background: none; padding: 8px 4px; }
+.tabs button { flex: 1 1 auto; border: 0; border-radius: 0; background: none; padding: 8px 1px; font-size: 11.5px; }
 .tabs button.selected { box-shadow: inset 0 -2px var(--accent); }
+.history { padding: 6px 4px; }
+.history code { display: block; white-space: pre; line-height: 1.2; color: var(--muted); }
+.history .commit { display: flex; gap: 4px; width: 100%; border: 0; background: none; padding: 2px 4px; text-align: left; }
+.history .commit.selected { background: var(--panel); color: var(--accent); }
+.history .commit > span { display: grid; min-width: 0; font-size: 12.5px; }
+.history .commit > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commit-view { overflow: auto; padding: 10px 14px; min-height: 0; flex: 1; }
+.commit-view h3 { margin: 0; white-space: pre-wrap; }
+.commit-view ul { list-style: none; padding: 0; }
+.commit-view pre { font-size: 12px; overflow-x: auto; }
+.commit-view .file-header { margin-top: 12px; font-weight: bold; }
+.commit-view .hunk { color: var(--accent); }
+.commit-view .added { color: #7ec98f; background: #7ec98f1a; }
+.commit-view .removed { color: #e58a8a; background: #e58a8a1a; }
 .import { margin: 8px; width: calc(100% - 16px); }
 .tree { list-style: none; margin: 0; padding: 0 0 0 10px; }
 .file { border: 0; background: none; padding: 2px 6px; width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -11,6 +11,7 @@ import { listCaptures } from '../src/core/captures';
 import { findXvfb } from '../src/core/tools/godot';
 import { locateTools } from '../src/core/tools/locate';
 import { Checkpoints } from '../src/core/project/checkpoints';
+import { History } from '../src/core/project/history';
 import { FakeModel, type Block } from './fake-model';
 import { newProject } from './helpers';
 
@@ -119,6 +120,7 @@ describe('équipe d’agents', () => {
       expect(fake.offered.get('developer')).not.toContain(name);
     }
     expect(new Checkpoints(project.dir).list()[0]?.label).toBe('exécution du plan validé');
+    expect(new History(project.dir).log()[0]?.commit?.subject).toBe('exécution du plan validé');
     expect(readState(project.dir).plan).toBeUndefined();
     expect(readState(project.dir).sessions.director).toBeTruthy();
   });

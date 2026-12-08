@@ -43,6 +43,17 @@ describe('service de l’application', () => {
     expect((await studio.activity()).playing).toBe(false);
   });
 
+  it('commite les sauvegardes de l’éditeur et les changements faits ailleurs', async () => {
+    const { studio, project, events } = await setup();
+    await studio.writeFile('data.json', '1');
+    writeFileSync(path.join(project.dir, 'externe.txt'), 'x');
+    studio.autosave();
+    const subjects = (await studio.history()).flatMap((line) => line.commit?.subject ?? []);
+    expect(subjects).toEqual(['Sauvegarde automatique', 'Édition : data.json', 'Création du projet']);
+    expect(events).toContainEqual({ type: 'files', projectId: project.id });
+    await studio.dispose();
+  });
+
   it('refuse les réglages invalides', async () => {
     const { studio } = await setup();
     const settings = await studio.getSettings();

@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { git } from './git';
 
 const PREFIX = 'refs/gamemaker/undo/';
 
@@ -21,22 +21,15 @@ export class Checkpoints {
   }
 
   private git(args: string[], env: NodeJS.ProcessEnv = {}): string {
-    // Pas de hooks ni de fsmonitor : rien de ce que contient le projet ne doit s'exécuter ici.
-    return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args], {
-      cwd: this.dir,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        GIT_DIR: this.gitDir,
-        GIT_WORK_TREE: this.dir,
-        GIT_AUTHOR_NAME: 'Game Maker',
-        GIT_AUTHOR_EMAIL: 'gamemaker@localhost',
-        GIT_COMMITTER_NAME: 'Game Maker',
-        GIT_COMMITTER_EMAIL: 'gamemaker@localhost',
-        ...env,
-      },
-    }).trim();
+    return git(this.dir, args, {
+      GIT_DIR: this.gitDir,
+      GIT_WORK_TREE: this.dir,
+      GIT_AUTHOR_NAME: 'Game Maker',
+      GIT_AUTHOR_EMAIL: 'gamemaker@localhost',
+      GIT_COMMITTER_NAME: 'Game Maker',
+      GIT_COMMITTER_EMAIL: 'gamemaker@localhost',
+      ...env,
+    });
   }
 
   private withIndex<T>(run: (env: NodeJS.ProcessEnv) => T): T {

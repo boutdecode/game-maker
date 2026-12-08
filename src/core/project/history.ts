@@ -1,0 +1,143 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { git } from './git';
+
+/** Une ligne de `git log --graph` : un commit, ou seulement des traits de liaison. */
+export interface HistoryLine {
+  graph: string;
+  commit?: { hash: string; author: string; date: string; refs: string; subject: string };
+}
+
+export interface CommitDetail {
+  hash: string;
+  author: string;
+  date: string;
+  message: string;
+  files: { status: string; path: string }[];
+  patch: string;
+  truncated: boolean;
+}
+
+const MAX_PATCH = 200_000;
+const EXCLUDED = ['.gamemaker/', '.godot/'];
+const IN_PROGRESS = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply'];
+const FALLBACK = {
+  GIT_AUTHOR_NAME: 'Game Maker', GIT_AUTHOR_EMAIL: 'gamemaker@localhost',
+  GIT_COMMITTER_NAME: 'Game Maker', GIT_COMMITTER_EMAIL: 'gamemaker@localhost',
+};
+
+/**
+ * Historique visible du projet, dans son dépôt git (celui de l'utilisateur s'il en a déjà un).
+ * Rien n'est jamais poussé.
+ */
+export class History {
+  constructor(private readonly dir: string) {}
+
+  private git(args: string[], env?: NodeJS.ProcessEnv): string {
+    return git(this.dir, ['--literal-pathspecs', ...args], env);
+  }
+
+  private succeeds(args: string[]): boolean {
+    try {
+      this.git(args);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private gitPath(name: string): string {
+    return path.resolve(this.dir, this.git(['rev-parse', '--git-path', name]));
+  }
+
+  /** Un dépôt parent n'est repris que s'il suit déjà des fichiers du projet. */
+  private hasRepository(): boolean {
+    if (existsSync(path.join(this.dir, '.git'))) return true;
+    return this.succeeds(['rev-parse', '--show-toplevel']) && this.git(['ls-files', '--', '.']) !== '';
+  }
+
+  /** Crée au besoin le dépôt et son premier commit. */
+  ensure(message = 'Création du projet'): void {
+    const created = !this.hasRepository();
+    if (created) {
+      this.git(['init', '--quiet']);
+      this.git(['symbolic-ref', 'HEAD', 'refs/heads/main']);
+    }
+    this.exclude();
+    if (created) this.record(message, '.');
+  }
+
+  /** Sans toucher au .gitignore de l'utilisateur. */
+  private exclude(): void {
+    const file = this.gitPath('info/exclude');
+    const content = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    const lines = content.split('\n');
+    const missing = EXCLUDED.filter((line) => !lines.includes(line));
+    if (!missing.length) return;
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, `${content}${content && !content.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
+  }
+
+  /** Commite le projet, ou un seul de ses fichiers. Rend faux s'il n'y avait rien à faire. */
+  commit(message: string, file = '.'): boolean {
+    this.ensure();
+    return this.record(message, file);
+  }
+
+  private record(message: string, file: string): boolean {
+    // Un merge, un rebase ou une HEAD détachée appartiennent à l'utilisateur : on n'y touche pas.
+    if (!this.succeeds(['symbolic-ref', '--quiet', 'HEAD'])) return false;
+    if (IN_PROGRESS.some((name) => existsSync(this.gitPath(name)))) return false;
+    if (this.git(['ls-files', '--unmerged']) !== '') return false;
+    if (this.git(['status', '--porcelain', '--untracked-files=all', '--', file]) === '') return false;
+    this.git(['add', '-A', '--', file]);
+    const identified = this.succeeds(['config', 'user.name']) && this.succeeds(['config', 'user.email']);
+    this.git(['commit', '--quiet', '-m', message.trim() || 'Modifications', '--', file], identified ? {} : FALLBACK);
+    return true;
+  }
+
+  /** Du plus récent au plus ancien, toutes branches confondues. */
+  log(limit = 200): HistoryLine[] {
+    if (!this.hasRepository() || !this.succeeds(['rev-parse', '--quiet', '--verify', 'HEAD'])) return [];
+    const out = this.git([
+      'log', '--graph', '--no-color', `--max-count=${limit}`, '--format=%x00%H%x00%an%x00%aI%x00%D%x00%s',
+      '--branches', '--remotes', '--tags', 'HEAD', '--',
+    ]);
+    return out.split('\n').map((line) => {
+      const [graph = '', hash, author = '', date = '', refs = '', subject = ''] = line.split('\0');
+      return hash ? { graph, commit: { hash, author, date, refs, subject } } : { graph };
+    });
+  }
+
+  show(hash: string): CommitDetail {
+    if (!/^[0-9a-f]{40,64}$/.test(hash)) throw new Error('Commit inconnu.');
+    const show = (...args: string[]) =>
+      this.git(['show', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--diff-merges=first-parent', ...args, hash, '--']);
+    const [author = '', date = '', message = ''] = this.git(['show', '--no-patch', '--format=%an%x00%aI%x00%B', hash, '--']).split('\0');
+    const names = show('--format=', '--name-status', '-z').split('\0');
+    const files: CommitDetail['files'] = [];
+    for (let i = 0; i + 1 < names.length; i += 2) files.push({ status: names[i]!.trim(), path: names[i + 1]! });
+    let patch = '';
+    let truncated = false;
+    try {
+      patch = show('--format=', '--patch');
+    } catch {
+      truncated = true; // Diff plus gros que le tampon.
+    }
+    if (patch.length > MAX_PATCH) {
+      patch = patch.slice(0, MAX_PATCH);
+      truncated = true;
+    }
+    return { hash, author, date, message: message.trim(), files, patch, truncated };
+  }
+}
+
+/** Commit qui ne fait jamais échouer l'action en cours. */
+export function saveHistory(dir: string, message: string, report: (text: string) => void = console.warn, file?: string): boolean {
+  try {
+    return new History(dir).commit(message, file);
+  } catch (error) {
+    report(`Historique git : ${(error as Error).message}`);
+    return false;
+  }
+}

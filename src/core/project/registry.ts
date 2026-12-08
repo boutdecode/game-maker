@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { appRoot, dataDir } from '../paths';
+import { History } from './history';
 
 export type GameKind = '2d' | '3d';
 
@@ -46,6 +47,7 @@ export class ProjectRegistry {
     const config = path.join(dir, 'project.godot');
     writeFileSync(config, readFileSync(config, 'utf8').replace('__NAME__', name));
     prepareProject(dir);
+    initHistory(dir, 'Création du projet');
     return this.register(name, kind, dir);
   }
 
@@ -55,6 +57,7 @@ export class ProjectRegistry {
     if (!existsSync(config)) throw new Error(`Aucun project.godot dans ${dir}`);
     const name = /config\/name="([^"]*)"/.exec(readFileSync(config, 'utf8'))?.[1] ?? path.basename(dir);
     prepareProject(dir);
+    initHistory(dir, 'Import du projet');
     return this.register(name, kind, dir);
   }
 
@@ -70,6 +73,15 @@ export class ProjectRegistry {
   /** Retire de la liste sans supprimer les fichiers. */
   remove(id: string): void {
     this.write(this.list().filter((p) => p.id !== id));
+  }
+}
+
+/** Un échec de git n'empêche pas d'avoir le projet : l'ouverture réessaiera et le signalera. */
+function initHistory(dir: string, message: string): void {
+  try {
+    new History(dir).ensure(message);
+  } catch (error) {
+    console.warn(`Historique git : ${(error as Error).message}`);
   }
 }
 

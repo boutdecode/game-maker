@@ -4,6 +4,7 @@ import { Captures } from './Captures';
 import { Chat } from './Chat';
 import { Editor } from './Editor';
 import { Tree } from './Files';
+import { Commit, History } from './History';
 import { Library } from './Library';
 import { Markdown } from './Markdown';
 import { flatten } from './Mentions';
@@ -20,8 +21,9 @@ interface Props {
   onError: (error: unknown) => void;
 }
 
-type Tab = 'files' | 'library' | 'tasks' | 'captures';
-type Selection = { host: 'project' | 'library'; path: string };
+type Tab = 'files' | 'library' | 'tasks' | 'captures' | 'git';
+/** Pour « git », le chemin est l'empreinte d'un commit. */
+type Selection = { host: 'project' | 'library' | 'git'; path: string };
 
 export function Workspace({ opened, activity, status, onClose, onSettings, onError }: Props) {
   const { project } = opened;
@@ -114,6 +116,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
   /** Demande faite depuis le viewer ; un fichier de la bibliothèque est d'abord copié dans le projet. */
   const ask = async (to: RoleId, request: string) => {
     const { host, path } = selection!;
+    if (host === 'git') return;
     const file = host === 'library' ? await window.gm.libraryAdd(path) : path;
     await window.gm.send(to, `${request}\n\nFichier concerné : ${file}`);
     setRole(to);
@@ -139,7 +142,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
 
       <aside>
         <nav className="tabs">
-          {([['files', 'Fichiers'], ['library', 'Bibliothèque'], ['tasks', 'Tâches'], ['captures', 'Captures']] as const).map(([id, label]) => (
+          {([['files', 'Fichiers'], ['library', 'Bibliothèque'], ['tasks', 'Tâches'], ['captures', 'Captures'], ['git', 'Git']] as const).map(([id, label]) => (
             <button key={id} className={tab === id ? 'selected' : ''} onClick={() => setTab(id)}>{label}</button>
           ))}
         </nav>
@@ -157,6 +160,10 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
         {tab === 'captures' && (
           <Captures version={version} canCaptureGame={status?.xvfb ?? true} onOpen={openFile} onError={onError} />
         )}
+        {tab === 'git' && (
+          <History version={version} selected={selection?.host === 'git' ? selection.path : null}
+            onSelect={(hash) => select({ host: 'git', path: hash })} onError={onError} />
+        )}
       </aside>
 
       <main>
@@ -165,7 +172,8 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
           <Editor key={selection.path} file={selection.path} version={version} onDirty={(value) => { dirty.current = value; }}
             busy={activity.busy !== null} onAsk={ask} onError={onError} />
         )}
-        {selection && !editable && <Preview host={selection.host} file={selection.path} version={version}
+        {selection?.host === 'git' && <Commit hash={selection.path} onError={onError} />}
+        {selection && selection.host !== 'git' && !editable && <Preview host={selection.host} file={selection.path} version={version}
           busy={activity.busy !== null} onAsk={ask} onError={onError} />}
       </main>
 

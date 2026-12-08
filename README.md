@@ -65,6 +65,12 @@ En ligne de commande, les questions et la validation se font au clavier (`approv
 
 Chaque image regardée par un agent (jeu, modèle, sprite) apparaît dans le chat et dans l'onglet **Captures**, avec son auteur. Elles sont conservées dans `.gamemaker/captures/` du projet (les 200 dernières). Les captures du jeu demandent `xvfb`.
 
+### Historique
+
+Chaque projet est un dépôt git. Game Maker commite avant et après chaque demande, à chaque sauvegarde dans l'éditeur, import d'asset ou annulation, et toutes les 5 minutes pour rattraper ce qui change ailleurs. L'onglet **Git** montre l'arbre des commits, avec les fichiers et le diff de chacun.
+
+**Si votre projet importé a déjà un dépôt, ces commits vont sur votre branche courante, avec vos modifications non commitées.** Rien n'est poussé, vos hooks ne sont pas exécutés, et rien n'est commité pendant un merge, un rebase ou en HEAD détachée.
+
 Rôles : `director` (par défaut, délègue), `designer`, `developer`, `artist`, `level`, `sound`, `tester`.
 
 Options de `ask` : `--library <dossier>` (ou `GAME_MAKER_LIBRARY`), `--budget <usd>` (5 par défaut), `--model <id>`.

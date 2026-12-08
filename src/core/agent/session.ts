@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { saveCapture, type Capture } from '../captures';
 import { Checkpoints } from '../project/checkpoints';
+import { saveHistory } from '../project/history';
 import type { Project } from '../project/registry';
 import type { ToolPaths } from '../tools/locate';
 import type { AssetLibrary } from '../library/library';
@@ -48,6 +49,8 @@ export interface Request {
   maxBudgetUsd?: number;
   maxTurns?: number;
   abort?: AbortController;
+  /** Reçoit les échecs de l'historique git, qui n'arrêtent pas la demande. */
+  onWarning?: (text: string) => void;
   onEvent: (event: AgentEvent) => void;
 }
 
@@ -204,6 +207,8 @@ ${plan}`;
 export async function runRequest(request: Request): Promise<void> {
   const { project, role, onEvent, approved } = request;
   let prompt = request.prompt;
+  /** Libellé de la demande ; absent en mode plan, qui ne modifie aucun fichier. */
+  let label: string | undefined;
   if (isPlanning(request)) {
     // Un message reçu pendant que des questions attendent en est la réponse.
     const state = readState(project.dir);
@@ -212,8 +217,9 @@ export async function runRequest(request: Request): Promise<void> {
       writeState(project.dir, state);
     }
   } else {
-    const label = approved === undefined ? prompt.split('\n')[0]!.slice(0, 80) : 'exécution du plan validé';
-    new Checkpoints(project.dir).save(label || 'demande');
+    label = (approved === undefined ? prompt.split('\n')[0]!.slice(0, 80) : 'exécution du plan validé') || 'demande';
+    saveHistory(project.dir, 'Modifications hors agent', request.onWarning);
+    new Checkpoints(project.dir).save(label);
     if (approved !== undefined) {
       writeState(project.dir, { ...readState(project.dir), plan: { answered: true, plan: approved } });
       mkdirSync(path.join(project.dir, 'docs'), { recursive: true });
@@ -243,5 +249,7 @@ export async function runRequest(request: Request): Promise<void> {
   } catch (error) {
     // Le SDK lève après un résultat d'erreur déjà signalé.
     if (!reported) onEvent({ type: 'done', ok: false, costUsd: 0, error: (error as Error).message });
+  } finally {
+    if (label) saveHistory(project.dir, label, request.onWarning);
   }
 }

@@ -3,9 +3,10 @@ import type { AgentEvent, PlanState } from '../core/agent/session';
 import type { RoleId } from '../core/agent/roles';
 import type { Capture } from '../core/captures';
 import type { Asset, AssetType } from '../core/library/library';
+import type { CommitDetail, HistoryLine } from '../core/project/history';
 import type { GameKind, Project } from '../core/project/registry';
 
-export type { AgentEvent, Asset, AssetType, Capture, GameKind, PlanState, Project, Question, RoleId };
+export type { AgentEvent, Asset, AssetType, Capture, CommitDetail, GameKind, HistoryLine, PlanState, Project, Question, RoleId };
 
 export type ChatItem = AgentEvent | { type: 'user'; text: string } | { type: 'note'; text: string };
 
@@ -76,6 +77,8 @@ export interface StudioApi {
   refresh(): Promise<Workspace>;
   tree(): Promise<FileNode[]>;
   captures(): Promise<Capture[]>;
+  history(): Promise<HistoryLine[]>;
+  commitDetail(hash: string): Promise<CommitDetail>;
   readFile(path: string): Promise<string>;
   writeFile(path: string, content: string): Promise<void>;
   send(role: RoleId, prompt: string): Promise<void>;
@@ -98,7 +101,7 @@ export interface StudioApi {
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   status: true, getSettings: true, saveSettings: true, activity: true,
   listProjects: true, createProject: true, importProject: true, removeProject: true,
-  openProject: true, refresh: true, tree: true, captures: true, readFile: true, writeFile: true,
+  openProject: true, refresh: true, tree: true, captures: true, history: true, commitDetail: true, readFile: true, writeFile: true,
   send: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
   openGodot: true, openBlender: true, importAssets: true,
   librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,
