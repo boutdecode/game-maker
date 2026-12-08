@@ -13,13 +13,15 @@ export interface RunReport {
 
 const scriptsDir = path.join(appRoot, 'src/core/tools/godot');
 
-/** Extrait les erreurs (et leur emplacement) d'une sortie Godot. */
-export function parseErrors(output: string): string[] {
+const ERRORS = /^(SCRIPT ERROR|ERROR|USER ERROR|CHECK FAILED|USER SCRIPT ERROR):/;
+
+/** Extrait les erreurs (et leur emplacement) d'une sortie Godot, ou les lignes d'un autre motif. */
+export function parseErrors(output: string, pattern = ERRORS): string[] {
   const lines = output.split('\n');
   const errors: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    if (!/^(SCRIPT ERROR|ERROR|USER ERROR|CHECK FAILED|USER SCRIPT ERROR):/.test(line)) continue;
+    if (!pattern.test(line)) continue;
     const at = lines[i + 1]?.trim().startsWith('at:') ? ` (${lines[i + 1]!.trim()})` : '';
     errors.push(line + at);
   }

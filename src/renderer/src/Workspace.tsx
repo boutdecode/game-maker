@@ -68,6 +68,8 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
             items: { ...chat.items, [event.role]: [...(chat.items[event.role] ?? []), event.item] },
           })),
         }));
+      } else if (event.type === 'open-chat') {
+        showChat(event.chat, event.role).catch(onError);
       } else if (event.type === 'log') {
         setLogs((current) => [...current.slice(-400), event.text]);
       } else {
@@ -157,13 +159,13 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
     })();
   };
 
-  /** Affiche l'onglet d'une idée, que le service a pu ouvrir de son côté. */
-  const showChat = async (id: string) => {
+  /** Affiche un onglet que le service a pu ouvrir de son côté. */
+  const showChat = async (id: string, role: RoleId = 'director') => {
     const [fresh, list] = await Promise.all([window.gm.refresh(), window.gm.ideas()]);
     setData((current) => ({ ...current, chats: fresh.chats }));
     setIdeas(list);
     setActive(id);
-    setRoles((current) => ({ ...current, [id]: 'director' }));
+    setRoles((current) => ({ ...current, [id]: role }));
     setBrainstorming(false);
   };
 
@@ -217,7 +219,10 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
         <button onClick={() => setBrainstorming(true)}>Boîte à idées</button>
         {activity.playing
           ? <button onClick={run(() => window.gm.stopGame())}>■ Arrêter le jeu</button>
-          : <button className="primary" title="Le jeu s’exécute avec vos droits" onClick={run(() => window.gm.play())}>▶ Jouer</button>}
+          : <>
+              <button className="primary" title="Le jeu s’exécute avec vos droits" onClick={run(() => window.gm.play())}>▶ Jouer</button>
+              <button title="Jeu verbeux, avec vos droits ; à sa fermeture, le chef de projet analyse les logs" onClick={run(() => window.gm.play(true))}>🐞 Jouer en débug</button>
+            </>}
         <button title="L’export exécute les scripts d’outil du projet avec vos droits" onClick={() => setBuilding(true)}>{activity.building ? 'Build en cours…' : 'Build'}</button>
         <button disabled={activity.checking} onClick={run(() => window.gm.check())}>{activity.checking ? 'Vérification…' : 'Vérifier'}</button>
         <button title="L’éditeur exécute les scripts du projet avec vos droits" onClick={run(() => window.gm.openGodot())}>Ouvrir dans Godot</button>

@@ -57,6 +57,12 @@ npm run agent -- play cristaux
 npm run agent -- undo cristaux
 ```
 
+### Jouer en débug
+
+**🐞 Jouer en débug** lance le jeu avec `--verbose`. À sa fermeture (fenêtre fermée, plantage ou **Arrêter le jeu**), un onglet de chat s'ouvre : le chef de projet analyse les logs, puis pose ses questions et propose un plan de correction. Rien n'est modifié tant que vous ne l'avez pas validé.
+
+Chaque partie lancée ainsi est analysée, et consomme donc du budget. Les logs complets des 5 dernières sont dans `.gamemaker/logs/` du projet. Quitter le projet ou l'application pendant la partie annule l'analyse.
+
 ### Le chef de projet planifie d'abord
 
 Pour toute demande au chef de projet : il pose des questions, puis propose un plan. Vous le validez, le corrigez ou l'abandonnez. Tant qu'il n'est pas validé, aucun fichier n'est modifié et aucun rôle ne travaille. Le plan validé est écrit dans `docs/PLAN.md`. Un rôle parlé en direct agit sans cette étape.
@@ -122,7 +128,7 @@ Options de `ask` : `--library <dossier>` (ou `GAME_MAKER_LIBRARY`), `--budget <u
 - Les agents n'ont pas de shell. Leurs écritures de fichiers sont limitées aux dossiers de leur rôle ; le Développeur écrit dans tout le projet, sauf `.git`, `.gamemaker`, `assets/external` et `assets/library`.
 - Godot et Blender, lancés par un agent, tournent sans réseau et sans accès à votre dossier personnel.
 - **Le code généré qui s'exécute dans ce bac à sable peut écrire partout dans le projet**, au-delà des dossiers du rôle. `undo` permet de revenir en arrière.
-- **`play` (et l'ouverture dans l'éditeur Godot) exécute le jeu avec tous vos droits.** Relisez le code avant, comme pour tout projet reçu d'un tiers.
+- **`play`, en débug ou non (et l'ouverture dans l'éditeur Godot) exécute le jeu avec tous vos droits.** Relisez le code avant, comme pour tout projet reçu d'un tiers.
 
 ## Développement
 

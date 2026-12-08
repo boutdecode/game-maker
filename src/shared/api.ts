@@ -101,7 +101,9 @@ export type StudioEvent =
   | { type: 'chat'; projectId: string; chat: string; role: RoleId; item: ChatItem }
   | { type: 'log'; projectId: string; text: string }
   | { type: 'activity'; activity: Activity }
-  | { type: 'files'; projectId: string };
+  | { type: 'files'; projectId: string }
+  /** Onglet ouvert par le service de lui-même, à afficher. */
+  | { type: 'open-chat'; projectId: string; chat: string; role: RoleId };
 
 /** Méthodes du service, appelables depuis l'interface. */
 export interface StudioApi {
@@ -145,7 +147,8 @@ export interface StudioApi {
   setIdeaStatus(id: string, status: 'retained' | 'rejected' | 'archived', plan?: string): Promise<void>;
   /** Inscrit une idée retenue dans les tâches ; avec `launch`, l'équipe la réalise et son onglet est rendu. */
   taskIdea(id: string, launch: boolean): Promise<string | null>;
-  play(): Promise<void>;
+  /** Avec `debug`, le jeu est verbeux et ses logs sont analysés à sa fermeture. */
+  play(debug?: boolean): Promise<void>;
   stopGame(): Promise<void>;
   check(): Promise<void>;
   /** Ouvre l'éditeur Godot, sur une scène du projet si elle est donnée. */

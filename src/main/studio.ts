@@ -8,6 +8,7 @@ import { Coordinator, type Ticket } from '../core/agent/coordinator';
 import { ROLES } from '../core/agent/roles';
 import { DEFAULT_MODEL, discardPlan, forgetThread, MAIN_CHAT, readState, runRequest, threadOf } from '../core/agent/session';
 import { CAPTURES_DIR, listCaptures } from '../core/captures';
+import { debugPrompt, openLog } from '../core/debug';
 import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '../core/ideas';
 import { importExternal } from '../core/library/external';
 import { AssetLibrary } from '../core/library/library';
@@ -36,6 +37,8 @@ export class Studio implements StudioApi {
   private readonly runs = new Map<string, { projectId: string; role: RoleId; abort: AbortController; done: Promise<void> }>();
   private readonly coordinator = new Coordinator();
   private game: ChildProcess | null = null;
+  /** Parties arrêtées par le studio lui-même : leurs logs ne sont pas analysés. */
+  private readonly abandoned = new WeakSet<ChildProcess>();
   private checking = false;
   private building: { abort: AbortController } | null = null;
   private installing: { abort: AbortController; percent: number } | null = null;
@@ -133,7 +136,7 @@ export class Studio implements StudioApi {
   async removeProject(id: string): Promise<void> {
     if (this.current?.id === id) await this.stop();
     if (this.current?.id === id) {
-      await this.stopGame();
+      this.abandonGame();
       this.building?.abort.abort();
       this.current = null;
     }
@@ -147,7 +150,7 @@ export class Studio implements StudioApi {
     if (!existsSync(path.join(project.dir, 'project.godot'))) throw new Error(`Dossier introuvable : ${project.dir}`);
     if (this.current && this.current.id !== id) {
       await this.stop();
-      await this.stopGame();
+      this.abandonGame();
       this.building?.abort.abort();
       this.autosave();
     }
@@ -580,14 +583,20 @@ export class Studio implements StudioApi {
     return locateTools({ godot: settings.godot, blender: settings.blender });
   }
 
-  /** Lance le jeu hors bac à sable, avec les droits de l'utilisateur. */
-  async play(): Promise<void> {
+  /** Lance le jeu hors bac à sable, avec les droits de l'utilisateur. En débug, ses logs sont analysés à la fermeture. */
+  async play(debug = false): Promise<void> {
     const project = this.project();
     if (this.game) return;
     const { godot } = await this.toolPaths();
-    const game = spawn(godot, ['--path', project.dir], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const log = debug ? openLog(project.dir) : undefined;
+    const args = [...(debug ? ['--verbose'] : []), '--path', project.dir];
+    const game = spawn(godot, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     this.game = game;
-    const forward = (chunk: Buffer) => this.log(project, chunk.toString().trimEnd());
+    const forward = (chunk: Buffer) => {
+      const text = stripVTControlCharacters(chunk.toString());
+      if (!this.abandoned.has(game)) log?.write(text);
+      this.log(project, text.trimEnd());
+    };
     game.stdout.on('data', forward);
     game.stderr.on('data', forward);
     const ended = (message: string) => {
@@ -598,12 +607,37 @@ export class Studio implements StudioApi {
     };
     game.on('error', (error) => ended(`Échec du lancement : ${error.message}`));
     game.on('exit', (code) => ended(`Jeu arrêté${code ? ` (code ${code})` : ''}.`));
-    this.log(project, 'Jeu lancé.');
+    // « close » et non « exit » : toute la sortie est alors arrivée.
+    game.on('close', (code, signal) => {
+      if (!log || game.pid === undefined || this.abandoned.has(game) || this.current?.id !== project.id) return;
+      const end = game.killed ? 'arrêté depuis le studio'
+        : signal ? `interrompu par le signal ${signal}` : `fermé avec le code ${code}`;
+      void this.analyzeLog(project, log.file, end).catch((error: Error) => {
+        this.log(project, `Analyse impossible : ${error.message} Le log reste dans ${log.file}.`);
+      });
+    });
+    this.log(project, debug ? 'Jeu lancé en débug.' : 'Jeu lancé.');
     await this.publishActivity();
+  }
+
+  /** Confie les logs d'une partie au chef de projet, dans un nouvel onglet qui s'affiche. */
+  private async analyzeLog(project: Project, file: string, end: string): Promise<void> {
+    const prompt = debugPrompt(readFileSync(path.join(project.dir, file), 'utf8'), file, end);
+    const chat = await this.newChat();
+    await this.renameChat(chat, `🐞 Débug ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`);
+    await this.send(chat, 'director', prompt);
+    this.emit({ type: 'open-chat', projectId: project.id, chat, role: 'director' });
   }
 
   async stopGame(): Promise<void> {
     this.game?.kill();
+  }
+
+  /** Arrête le jeu parce que son projet est quitté : pas d'analyse. */
+  private abandonGame(): void {
+    if (!this.game) return;
+    this.abandoned.add(this.game);
+    this.game.kill();
   }
 
   async check(): Promise<void> {
@@ -839,7 +873,7 @@ export class Studio implements StudioApi {
   async dispose(): Promise<void> {
     clearInterval(this.autosaveTimer);
     await this.stop();
-    await this.stopGame();
+    this.abandonGame();
     await this.stopBuild();
     this.autosave();
   }
