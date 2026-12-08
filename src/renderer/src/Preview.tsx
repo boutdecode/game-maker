@@ -48,7 +48,7 @@ export function Preview({ host, file, version, busy, onAsk, onError }: Props) {
         <code>{file}</code>
         <span className="row">
           {host === 'project' && kind === 'model' && <button onClick={() => void window.gm.openBlender(file).catch(onError)}>Ouvrir dans Blender</button>}
-          {host === 'project' && <Publish key={file} file={file} onError={onError} />}
+          {host === 'project' && !capture && <Publish key={file} file={file} onError={onError} />}
         </span>
       </div>
       {kind === 'model' && !blend && <Model url={url} version={version} />}
