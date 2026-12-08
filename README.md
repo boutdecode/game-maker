@@ -57,6 +57,10 @@ npm run agent -- play cristaux
 npm run agent -- undo cristaux
 ```
 
+### Réutilisation de la bibliothèque
+
+Le Graphiste, le Sound designer et le Développeur ont pour consigne de chercher dans la bibliothèque avant de créer, et le chef de projet d'indiquer dans son plan ce qui sera réutilisé. Ce sont des consignes, pas une garantie : les appels `library_search` visibles dans le chat montrent ce qui a été cherché.
+
 ### Mémoire du projet
 
 S'il existe, le fichier `AGENTS.md` à la racine du jeu est joint à la consigne de tous les agents : conventions, choix d'architecture, choses à ne pas faire. Seuls ses 20 000 premiers caractères le sont. Parmi les rôles, seul le Développeur peut le modifier. Relisez-le dans un projet reçu d'un tiers, car il oriente les agents.

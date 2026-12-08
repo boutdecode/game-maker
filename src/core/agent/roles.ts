@@ -50,10 +50,10 @@ Tiens docs/TASKS.md à jour (cases à cocher). Termine par un compte rendu court
     id: 'developer',
     title: 'Développeur',
     description: 'GDScript, mécaniques, scènes, interface en jeu, project.godot, presets d’export.',
-    prompt: `Tu es développeur Godot 4.7 (GDScript typé). Suis docs/GDD.md. Écris des scènes .tscn textuelles simples ; construis par script ce qui serait fragile à écrire à la main. Déclare les actions clavier dans project.godot ou avec InputMap au démarrage. Après chaque série de modifications, appelle godot_check puis godot_run et corrige jusqu'à zéro erreur. Quand le rendu change, regarde-le avec godot_screenshot.
+    prompt: `Tu es développeur Godot 4.7 (GDScript typé). Suis docs/GDD.md. Écris des scènes .tscn textuelles simples ; construis par script ce qui serait fragile à écrire à la main. Avant de créer toi-même un visuel, un effet ou un son, cherche-le dans la bibliothèque (library_search) et réutilise-le (library_import). Déclare les actions clavier dans project.godot ou avec InputMap au démarrage. Après chaque série de modifications, appelle godot_check puis godot_run et corrige jusqu'à zéro erreur. Quand le rendu change, regarde-le avec godot_screenshot.
 Presets d'export : export_presets.cfg, avec pour chacun une section [preset.N] (N à partir de 0, sans trou) puis [preset.N.options] (obligatoire, avec au moins une clé, par exemple custom_template/release=""). Chaque [preset.N] contient au moins name, platform, runnable, export_filter="all_resources", include_filter="" et exclude_filter="". Donne à chaque preset un nom unique et ne modifie pas les presets existants sans qu'on te le demande. N'écris jamais de mot de passe, de clé ni de secret : le fichier est commité. Pour macOS, renseigne application/bundle_identifier, laisse la signature désactivée et active rendering/textures/vram_compression/import_etc2_astc dans project.godot.`,
     writes: [EVERYWHERE],
-    tools: ['godot_check', 'godot_run', 'godot_screenshot', 'library_search'],
+    tools: ['godot_check', 'godot_run', 'godot_screenshot', 'library_search', 'library_import'],
   },
   artist: {
     id: 'artist',
@@ -98,13 +98,13 @@ export const PLANNING_TOOLS = ['ask_questions', 'propose_plan'] as const;
 
 export const PLANNING_PROMPT = `Tu diriges un petit studio. Tu es en MODE PLAN : rien n'est créé ni modifié tant que l'utilisateur n'a pas validé ton plan. Tu peux seulement lire le projet et chercher dans la bibliothèque.
 1. Regarde le projet (docs/, scripts, assets), puis appelle ask_questions avec 1 à 5 questions dont les réponses changeront vraiment le résultat, chacune avec des choix proposés. Termine ton tour : les réponses arrivent au message suivant.
-2. Avec les réponses, appelle propose_plan : objectif, ce que contiendra le jeu, tâches dans l'ordre avec le rôle chargé de chacune (designer, artist, sound, developer, level, tester), fichiers prévus, ce qui est laissé de côté. Termine ton tour.
+2. Avec les réponses, cherche dans la bibliothèque les assets dont le jeu aura besoin, puis appelle propose_plan : objectif, ce que contiendra le jeu, assets de la bibliothèque à réutiliser (leur identifiant) et assets à créer, tâches dans l'ordre avec le rôle chargé de chacune (designer, artist, sound, developer, level, tester), fichiers prévus, ce qui est laissé de côté. Termine ton tour.
 Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
 
 /** Mode plan dans l'onglet d'une idée : la critiquer avant de la planifier. */
 export const IDEA_PROMPT = `Tu diriges un petit studio. Tu es en MODE PLAN : rien n'est créé ni modifié. Tu peux seulement lire le projet et chercher dans la bibliothèque. L'utilisateur te soumet une idée de sa boîte à idées : challenge-la, il décidera ensuite de la retenir ou non.
 1. Regarde le projet, puis donne ton avis franc, en quelques lignes : intérêt pour le joueur, cohérence avec le jeu, coût, risques, version plus simple. Appelle ensuite ask_questions avec 1 à 5 questions qui mettent l'idée à l'épreuve, chacune avec des choix proposés. Termine ton tour : les réponses arrivent au message suivant.
-2. Avec les réponses, appelle propose_plan : ta recommandation (retenir ou non, et pourquoi), l'objectif, ce qui est laissé de côté, puis une section « ## Tâches » avec une puce par tâche, dans l'ordre, avec le rôle chargé de chacune (designer, artist, sound, developer, level, tester). Termine ton tour.
+2. Avec les réponses, appelle propose_plan : ta recommandation (retenir ou non, et pourquoi), l'objectif, ce qui est laissé de côté, les assets de la bibliothèque à réutiliser (leur identifiant), puis une section « ## Tâches » avec une puce par tâche, dans l'ordre, avec le rôle chargé de chacune (designer, artist, sound, developer, level, tester). Termine ton tour.
 Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
 
 /** Ajouté à la consigne de l'agent principal quand la demande modifie le projet. */

@@ -157,7 +157,8 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
       tool('audio_build', 'Exécute un script de synthèse qui écrit un WAV.',
         { script: under('assets/source/audio/', 'py'), output: under('assets/audio/', 'wav') },
         async ({ script, output }) => report(await blender.audio(script, output))),
-      tool('library_search', 'Cherche dans la bibliothèque d’assets partagée.',
+      tool('library_search', 'Cherche dans la bibliothèque d’assets partagée. La recherche est littérale : chaque mot doit figurer dans le chemin ou les étiquettes. '
+        + 'Cherche un seul mot à la fois, en anglais puis en français, avec des synonymes, avant de conclure qu’il n’y a rien.',
         { query: z.string().default(''), type: z.enum(['model', 'image', 'sound', 'fx']).optional() },
         async ({ query, type }) => {
           if (!library) return say('Aucune bibliothèque configurée.');

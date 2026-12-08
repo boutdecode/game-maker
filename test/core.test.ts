@@ -206,6 +206,10 @@ describe('garde-fou', () => {
     expect(checkToolUse('director', 'mcp__studio__propose_plan', {}, dir)).not.toBeNull();
   });
 
+  it('laisse le développeur importer depuis la bibliothèque', () => {
+    expect(checkToolUse('developer', 'mcp__studio__library_import', {}, dir)).toBeNull();
+  });
+
   it('réserve les outils d’image au graphiste', () => {
     for (const tool of ['mcp__studio__image_build', 'mcp__studio__svg_preview']) {
       expect(checkToolUse('artist', tool, {}, dir)).toBeNull();
