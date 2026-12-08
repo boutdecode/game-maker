@@ -336,6 +336,46 @@ describe('application', () => {
     await page.getByLabel('Parler à').selectOption('director');
   });
 
+  it('challenge une idée, la retient et l’inscrit dans les tâches', async () => {
+    const turns: Block[] = [
+      { type: 'tool_use', name: 'mcp__studio__ask_questions', input: { questions: [{ question: 'Pour quel joueur ?', options: ['Débutant', 'Expert'] }] } },
+      { type: 'text', text: 'Bonne idée, mais coûteuse.' },
+      { type: 'tool_use', name: 'mcp__studio__propose_plan', input: { plan: 'Retenir.\n\n## Tâches\n- developer : double saut' } },
+      { type: 'text', text: 'Voici le plan.' },
+    ];
+    fake.script = () => [turns.shift() ?? { type: 'text', text: 'fin' }];
+    const column = (name: string) => page.getByRole('region', { name, exact: true });
+
+    await click('Boîte à idées');
+    await click('Créer nouvelle idée');
+    await page.getByLabel('Titre de l’idée').fill('Double saut');
+    await page.getByLabel('Description de l’idée').fill('Sauter une seconde fois en l’air');
+    await shot('3i-nouvelle-idee');
+    await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+    await column('Nouvelles').getByText('Double saut', { exact: true }).waitFor();
+    await shot('3i-idees');
+    await page.getByRole('button', { name: 'Challenger', exact: true }).click();
+
+    await see('Bonne idée, mais coûteuse.');
+    await page.getByRole('radio', { name: 'Débutant' }).check();
+    await click('Envoyer les réponses');
+    await page.getByRole('button', { name: 'Retenir l’idée' }).waitFor({ timeout: 60_000 });
+    await shot('3j-idee-plan');
+    expect(await page.getByRole('button', { name: 'Valider et lancer' }).count()).toBe(0);
+    await page.getByText(/travaille…/).waitFor({ state: 'detached' });
+    await click('Retenir l’idée');
+
+    await click('Boîte à idées');
+    await column('Retenues').getByText('Double saut', { exact: true }).waitFor();
+    await shot('3k-idee-retenue');
+    await click('Ajouter aux tâches');
+    await column('En tâches').getByText('Double saut', { exact: true }).waitFor();
+    expect(readFileSync(path.join(parent, 'cristaux/docs/TASKS.md'), 'utf8')).toContain('- [ ] developer : double saut');
+    await page.getByRole('button', { name: 'Fermer', exact: true }).click();
+    expect(await page.locator('.dialog').count()).toBe(0);
+    await page.getByRole('button', { name: 'Principal', exact: true }).click();
+  });
+
   it('fait créer par le développeur un preset d’export manquant', async () => {
     fake.script = () => [{ type: 'text', text: 'Preset créé.' }];
     await click('Build');

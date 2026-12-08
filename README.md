@@ -63,6 +63,16 @@ Pour toute demande au chef de projet : il pose des questions, puis propose un pl
 
 En ligne de commande, les questions et la validation se font au clavier (`approve` et `discard` pour plus tard).
 
+### Boîte à idées
+
+Le bouton **Boîte à idées** ouvre un kanban pour les idées qu'on ne veut pas lancer tout de suite.
+
+- **Challenger** ouvre un onglet de chat dédié : le chef de projet donne son avis, pose des questions, puis propose un plan avec ses tâches. Rien n'est modifié.
+- Vous **retenez** l'idée ou non. Une idée non retenue peut être archivée ou challengée à nouveau.
+- Une idée retenue part en tâches : **Ajouter aux tâches** les inscrit dans `docs/TASKS.md` (le plan complet dans `docs/idees/`), **Ajouter et lancer** la fait en plus réaliser par l'équipe.
+
+Les idées sont gardées dans `.gamemaker/ideas.json` : propres à votre machine, hors de git, et **Annuler la dernière demande** ne les touche pas.
+
 ### Plusieurs tâches en parallèle
 
 **+ Nouveau chat** ouvre un onglet dans la colonne de droite, avec ses propres conversations et son propre plan ; un double-clic sur un onglet le renomme. Les onglets travaillent en même temps, **dans le même dossier** : un agent peut voir le travail à moitié fini d'un autre.

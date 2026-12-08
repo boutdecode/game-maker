@@ -2,11 +2,12 @@ import type { Question } from '../core/agent/mcp';
 import type { AgentEvent, PlanState } from '../core/agent/session';
 import type { RoleId } from '../core/agent/roles';
 import type { Capture } from '../core/captures';
+import type { Idea, IdeaDraft, IdeaStatus } from '../core/ideas';
 import type { Asset, AssetType } from '../core/library/library';
 import type { Branches, CommitDetail, HistoryLine } from '../core/project/history';
 import type { GameKind, Project } from '../core/project/registry';
 
-export type { AgentEvent, Asset, AssetType, Branches, Capture, CommitDetail, GameKind, HistoryLine, PlanState, Project, Question, RoleId };
+export type { AgentEvent, Asset, AssetType, Branches, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, RoleId };
 
 export type ChatItem = AgentEvent | { type: 'user'; text: string } | { type: 'note'; text: string };
 
@@ -127,6 +128,14 @@ export interface StudioApi {
   /** Interrompt un onglet, ou tous. */
   stop(chat?: string): Promise<void>;
   undo(): Promise<string | null>;
+  ideas(): Promise<Idea[]>;
+  saveIdea(draft: IdeaDraft): Promise<Idea>;
+  /** Fait critiquer l'idée par le chef de projet et rend l'onglet de la discussion. */
+  challengeIdea(id: string): Promise<string>;
+  /** Retient, écarte, archive une idée ou la remet dans les retenues. */
+  setIdeaStatus(id: string, status: 'retained' | 'rejected' | 'archived', plan?: string): Promise<void>;
+  /** Inscrit une idée retenue dans les tâches ; avec `launch`, l'équipe la réalise et son onglet est rendu. */
+  taskIdea(id: string, launch: boolean): Promise<string | null>;
   play(): Promise<void>;
   stopGame(): Promise<void>;
   check(): Promise<void>;
@@ -154,6 +163,7 @@ export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   newChat: true, renameChat: true, closeChat: true, send: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
   openGodot: true, openBlender: true, importAssets: true,
   buildInfo: true, build: true, stopBuild: true, installTemplates: true, openBuildFolder: true,
+  ideas: true, saveIdea: true, challengeIdea: true, setIdeaStatus: true, taskIdea: true,
   librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,
 };
 

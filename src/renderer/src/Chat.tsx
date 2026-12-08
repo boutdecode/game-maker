@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ROLES } from '../../core/agent/roles';
-import type { Activity, ChatItem, ChatTab, RoleId } from '../../shared/api';
+import type { Activity, ChatItem, ChatTab, Idea, RoleId } from '../../shared/api';
 import { Thumbnail } from './Captures';
 import { Markdown } from './Markdown';
 import { Mentions } from './Mentions';
@@ -14,6 +14,8 @@ interface Props {
   onNew: () => void;
   onRename: (chat: string, title: string) => void;
   onClose: (chat: string) => void;
+  /** Idée discutée dans l'onglet affiché. */
+  idea?: Idea;
   role: RoleId;
   onRole: (role: RoleId) => void;
   /** Fichiers et dossiers proposés après « @ ». */
@@ -41,7 +43,7 @@ function Item({ item, onOpenFile }: { item: ChatItem; onOpenFile: (file: string)
   }
 }
 
-export function Chat({ chats, active, onSelect, onNew, onRename, onClose, role, onRole, paths, activity, costUsd, subscription, onOpenFile, onError }: Props) {
+export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, role, onRole, paths, activity, costUsd, subscription, onOpenFile, onError }: Props) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   /** Onglet dont on saisit le nouveau nom. */
   const [renaming, setRenaming] = useState<{ chat: string; title: string } | null>(null);
@@ -116,10 +118,15 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, role, 
           <Questions key={active + JSON.stringify(waiting.questions)} questions={waiting.questions}
             onAnswer={(answers) => run(window.gm.send(active, 'director', answers))} />
         )}
-        {waiting?.plan && (
+        {waiting?.plan && (idea && idea.status !== 'tasked' ? (
+          <Proposal key={active + waiting.plan} plan={waiting.plan}
+            labels={{ approve: 'Retenir l’idée', approveEdited: 'Retenir avec ma version', discard: 'Ne pas retenir' }}
+            onApprove={(plan) => run(window.gm.setIdeaStatus(idea.id, 'retained', plan))}
+            onDiscard={() => run(window.gm.setIdeaStatus(idea.id, 'rejected'))} />
+        ) : (
           <Proposal key={active + waiting.plan} plan={waiting.plan}
             onApprove={(plan) => run(window.gm.approvePlan(active, plan))} onDiscard={() => run(window.gm.discardPlan(active))} />
-        )}
+        ))}
         <div ref={end} />
       </div>
       {working && (

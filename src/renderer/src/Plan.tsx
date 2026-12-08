@@ -41,9 +41,13 @@ interface ProposalProps {
   plan: string;
   onApprove: (plan: string) => void;
   onDiscard: () => void;
+  /** Libellés quand valider ne lance pas le travail. */
+  labels?: { approve: string; approveEdited: string; discard: string };
 }
 
-export function Proposal({ plan, onApprove, onDiscard }: ProposalProps) {
+const LAUNCH = { approve: 'Valider et lancer', approveEdited: 'Valider ma version et lancer', discard: 'Abandonner' };
+
+export function Proposal({ plan, onApprove, onDiscard, labels = LAUNCH }: ProposalProps) {
   const [text, setText] = useState(plan);
   const [editing, setEditing] = useState(false);
   return (
@@ -57,9 +61,9 @@ export function Proposal({ plan, onApprove, onDiscard }: ProposalProps) {
         : <Markdown text={text} />}
       <span className="muted">Modifiez le texte, ou écrivez vos remarques plus bas pour une nouvelle version.</span>
       <div className="row end">
-        <button onClick={onDiscard}>Abandonner</button>
+        <button onClick={onDiscard}>{labels.discard}</button>
         <button className="primary" disabled={!text.trim()} onClick={() => onApprove(text)}>
-          {text === plan ? 'Valider et lancer' : 'Valider ma version et lancer'}
+          {text === plan ? labels.approve : labels.approveEdited}
         </button>
       </div>
     </div>

@@ -12,7 +12,7 @@ import { claudeEnv } from './claude';
 import type { Ticket } from './coordinator';
 import { checkToolUse, relative, STUDIO_PREFIX } from './guard';
 import { studioServer, type Planning, type Question } from './mcp';
-import { PLANNING_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, TEAM, systemPrompt, type Role, type RoleId } from './roles';
+import { IDEA_PROMPT, PLANNING_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, TEAM, systemPrompt, type Role, type RoleId } from './roles';
 
 export const DEFAULT_MODEL = 'claude-opus-5-5';
 const BUILTINS = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
@@ -48,6 +48,8 @@ export interface Request {
   prompt: string;
   /** Plan validé par l'utilisateur : le chef de projet l'exécute. Sans lui, il reste en mode plan. */
   approved?: string;
+  /** L'onglet est celui d'une idée : en mode plan, le chef de projet la critique. */
+  challenge?: boolean;
   /** Chemin du CLI `claude` installé (voir locateClaude). */
   claude: string;
   tools: ToolPaths;
@@ -210,7 +212,7 @@ export function buildOptions(request: Request): Options {
     pathToClaudeCodeExecutable: request.claude,
     cwd: project.dir,
     model: request.models?.[mainRole] ?? DEFAULT_MODEL,
-    systemPrompt: systemPrompt(planning ? { ...role, prompt: PLANNING_PROMPT, writes: ['rien (mode plan)'] } : role, project.kind),
+    systemPrompt: systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT, writes: ['rien (mode plan)'] } : role, project.kind),
     tools: builtins,
     allowedTools: [...builtins, `${STUDIO_PREFIX}*`],
     // En direct, on retire les outils que le rôle n'a pas. En équipe, ce retrait

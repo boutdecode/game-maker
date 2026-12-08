@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Activity, FileNode, RoleId, Status, Workspace as Opened } from '../../shared/api';
+import type { Activity, FileNode, Idea, RoleId, Status, Workspace as Opened } from '../../shared/api';
 import { Build } from './Build';
 import { Captures } from './Captures';
 import { Chat } from './Chat';
 import { Editor } from './Editor';
 import { Tree } from './Files';
 import { Commit, History } from './History';
+import { Ideas } from './Ideas';
 import { Library } from './Library';
 import { Markdown } from './Markdown';
 import { flatten } from './Mentions';
@@ -44,6 +45,8 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
   const [roles, setRoles] = useState<Record<string, RoleId>>({});
   const [creating, setCreating] = useState(false);
   const [building, setBuilding] = useState(false);
+  const [ideas, setIdeas] = useState<Idea[]>([]);
+  const [brainstorming, setBrainstorming] = useState(false);
   const panels = usePanels();
   const dirty = useRef(false);
   const logEnd = useRef<HTMLDivElement>(null);
@@ -83,6 +86,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
   useEffect(() => {
     let stale = false;
     window.gm.tree().then((nodes) => !stale && setTree(nodes)).catch(onError);
+    window.gm.ideas().then((list) => !stale && setIdeas(list)).catch(onError);
     window.gm.refresh()
       .then((fresh) => !stale && setData((current) => ({
         ...current,
@@ -161,6 +165,16 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
     })();
   };
 
+  /** Affiche l'onglet d'une idée, que le service a pu ouvrir de son côté. */
+  const showChat = async (id: string) => {
+    const [fresh, list] = await Promise.all([window.gm.refresh(), window.gm.ideas()]);
+    setData((current) => ({ ...current, chats: fresh.chats }));
+    setIdeas(list);
+    setActive(id);
+    setRoles((current) => ({ ...current, [id]: 'director' }));
+    setBrainstorming(false);
+  };
+
   const drop = (event: React.DragEvent) => {
     event.preventDefault();
     const files = [...event.dataTransfer.files].map((file) => window.gm.pathForFile(file)).filter(Boolean);
@@ -208,6 +222,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
         <strong>{project.name}</strong>
         <span className="badge">{project.kind.toUpperCase()}</span>
         <span className="spacer" />
+        <button onClick={() => setBrainstorming(true)}>Boîte à idées</button>
         {activity.playing
           ? <button onClick={run(() => window.gm.stopGame())}>■ Arrêter le jeu</button>
           : <button className="primary" title="Le jeu s’exécute avec vos droits" onClick={run(() => window.gm.play())}>▶ Jouer</button>}
@@ -275,7 +290,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
       </footer>
 
       <Chat chats={data.chats} active={active} onSelect={setActive} onNew={newChat} onRename={renameChat} onClose={closeChat}
-        role={roles[active] ?? 'director'} onRole={setRole} paths={flatten(tree)} activity={activity} costUsd={data.costUsd}
+        idea={ideas.find((idea) => idea.chat === active)} role={roles[active] ?? 'director'} onRole={setRole} paths={flatten(tree)} activity={activity} costUsd={data.costUsd}
         subscription={status?.claude.subscription ?? false} onOpenFile={openFile} onError={onError} />
 
       {creating && (
@@ -286,6 +301,11 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
       {building && (
         <Build activity={activity} version={version} tabBusy={tabBusy} onCreate={(request) => create('developer', request)}
           onClose={() => setBuilding(false)} onError={onError} />
+      )}
+
+      {brainstorming && (
+        <Ideas ideas={ideas} activity={activity}
+          onChanged={() => setVersion((v) => v + 1)} onChat={showChat} onClose={() => setBrainstorming(false)} onError={onError} />
       )}
 
       {(['left', 'right', 'bottom'] as const).map((side) => (

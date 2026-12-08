@@ -8,6 +8,7 @@ import { Coordinator, type Ticket } from '../core/agent/coordinator';
 import { ROLES } from '../core/agent/roles';
 import { DEFAULT_MODEL, discardPlan, forgetThread, MAIN_CHAT, readState, runRequest, threadOf } from '../core/agent/session';
 import { CAPTURES_DIR, listCaptures } from '../core/captures';
+import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '../core/ideas';
 import { importExternal } from '../core/library/external';
 import { AssetLibrary } from '../core/library/library';
 import { appRoot, resolveInside } from '../core/paths';
@@ -18,7 +19,7 @@ import { godotVersion, hasTemplate, installTemplates, outputFile, parsePresets, 
 import { findXvfb, Godot, parseErrors } from '../core/tools/godot';
 import { locateTools } from '../core/tools/locate';
 import type {
-  Activity, AssetType, BuildInfo, BuildResult, ChatItem, ChatTab, FileNode, GameKind, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
+  Activity, AssetType, BuildInfo, BuildResult, ChatItem, ChatTab, FileNode, GameKind, Idea, IdeaDraft, IdeaStatus, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
 } from '../shared/api';
 
 const MAX_TEXT = 2_000_000;
@@ -340,6 +341,10 @@ export class Studio implements StudioApi {
     const project = this.openChat(chat);
     rmSync(this.chatDir(project, chat), { recursive: true, force: true });
     forgetThread(project.dir, chat);
+    const idea = ideaOfChat(project.dir, chat);
+    if (!idea) return;
+    updateIdea(project.dir, idea.id, { chat: undefined, status: idea.status === 'challenging' ? 'new' : idea.status });
+    this.emit({ type: 'files', projectId: project.id });
   }
 
   /** Démarre une demande et rend la main aussitôt ; la suite arrive en évènements. */
@@ -354,6 +359,8 @@ export class Studio implements StudioApi {
     const project = this.openChat(chat);
     if (!threadOf(readState(project.dir), chat).plan?.plan) throw new Error('Aucun plan à valider.');
     if (!plan.trim()) throw new Error('Le plan est vide.');
+    const idea = ideaOfChat(project.dir, chat);
+    if (idea && idea.status !== 'tasked') throw new Error('Retenez d’abord l’idée, puis lancez-la depuis la boîte à idées.');
     await this.start(chat, 'director', '', plan);
   }
 
@@ -364,7 +371,8 @@ export class Studio implements StudioApi {
     this.record(project, chat, 'director', { type: 'note', text: 'Plan abandonné.' });
   }
 
-  private async start(chat: string, role: RoleId, prompt: string, approved?: string): Promise<void> {
+  /** `prepare` s'exécute une fois la demande acceptée, avant que l'agent ne commence. */
+  private async start(chat: string, role: RoleId, prompt: string, approved?: string, prepare?: () => void): Promise<void> {
     const settings = await this.getSettings();
     // Plus d'attente jusqu'à l'inscription de la demande : deux envois ne peuvent pas se croiser.
     const project = this.openChat(chat);
@@ -375,6 +383,13 @@ export class Studio implements StudioApi {
       plan: approved !== undefined,
       exclusive: approved !== undefined && settings.branches,
     });
+    try {
+      prepare?.();
+    } catch (error) {
+      ticket.release();
+      throw error;
+    }
+    const idea = ideaOfChat(project.dir, chat);
     const abort = new AbortController();
     const run = { projectId: project.id, role, abort, done: Promise.resolve() };
     this.runs.set(chat, run);
@@ -388,6 +403,7 @@ export class Studio implements StudioApi {
           role,
           prompt,
           approved,
+          challenge: idea !== undefined && idea.status !== 'tasked',
           claude: locateClaude(settings.claude || undefined),
           tools: locateTools({ godot: settings.godot, blender: settings.blender }),
           library: settings.libraryDir ? new AssetLibrary(settings.libraryDir, this.dataDir) : undefined,
@@ -397,6 +413,7 @@ export class Studio implements StudioApi {
           branches: settings.branches,
           onWarning: (text) => this.log(project, text),
           onEvent: (event) => {
+            if (event.type === 'plan' && idea) updateIdea(project.dir, idea.id, { plan: event.plan });
             this.record(project, chat, role, event);
             if (event.type === 'tool' || event.type === 'capture') this.emit({ type: 'files', projectId: project.id });
           },
@@ -434,6 +451,106 @@ export class Studio implements StudioApi {
       this.commit(project, `revert: ${label}`);
     }
     return label;
+  }
+
+  // --- Boîte à idées ----------------------------------------------------
+
+  async ideas(): Promise<Idea[]> {
+    return listIdeas(this.project().dir);
+  }
+
+  async saveIdea(draft: IdeaDraft): Promise<Idea> {
+    const project = this.project();
+    const idea = saveIdea(project.dir, draft);
+    this.emit({ type: 'files', projectId: project.id });
+    return idea;
+  }
+
+  /** L'onglet de l'idée, ouvert au besoin. */
+  private async ideaChat(project: Project, idea: Idea): Promise<string> {
+    if (idea.chat && existsSync(this.chatDir(project, idea.chat))) return idea.chat;
+    const chat = await this.newChat();
+    await this.renameChat(chat, `💡 ${idea.title}`);
+    updateIdea(project.dir, idea.id, { chat });
+    return chat;
+  }
+
+  private idleIdea(project: Project, id: string): Idea {
+    const idea = ideaById(project.dir, id);
+    if (idea.chat && this.runs.has(idea.chat)) throw new Error('Un agent travaille sur cette idée.');
+    return idea;
+  }
+
+  async challengeIdea(id: string): Promise<string> {
+    const project = this.project();
+    const idea = this.idleIdea(project, id);
+    const chat = await this.ideaChat(project, idea);
+    const prompt = [
+      `Challenge cette idée : ${idea.title}`,
+      idea.description,
+      idea.plan && `Plan proposé la dernière fois, à remettre en question :\n\n${idea.plan}`,
+    ].filter(Boolean).join('\n\n');
+    // Une carte restée en attente prendrait ce message pour la réponse à ses questions.
+    await this.start(chat, 'director', prompt, undefined, () => {
+      discardPlan(project.dir, chat);
+      updateIdea(project.dir, id, { status: 'challenging', chat });
+    });
+    this.emit({ type: 'files', projectId: project.id });
+    return chat;
+  }
+
+  async setIdeaStatus(id: string, status: Extract<IdeaStatus, 'retained' | 'rejected' | 'archived'>, plan?: string): Promise<void> {
+    if (!['retained', 'rejected', 'archived'].includes(status)) throw new Error(`État inconnu : ${status}`);
+    const project = this.project();
+    const idea = this.idleIdea(project, id);
+    updateIdea(project.dir, id, { status, ...(plan?.trim() ? { plan: plan.trim() } : {}) });
+    const chat = idea.chat;
+    if (chat && existsSync(this.chatDir(project, chat))) {
+      discardPlan(project.dir, chat);
+      const text = { retained: 'Idée retenue.', rejected: 'Idée non retenue.', archived: 'Idée archivée.' }[status];
+      this.record(project, chat, 'director', { type: 'note', text });
+    }
+    this.emit({ type: 'files', projectId: project.id });
+  }
+
+  /** Le plan complet dans docs/idees/, ses tâches à la suite de docs/TASKS.md. */
+  private writeTasks(project: Project, idea: Idea): void {
+    const file = `docs/idees/${slugify(idea.title) || 'idee'}-${idea.id}.md`;
+    const target = resolveInside(project.dir, file);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, `# ${idea.title}\n\n${[idea.description, idea.plan].filter(Boolean).join('\n\n')}\n`);
+
+    const tasks = resolveInside(project.dir, 'docs/TASKS.md');
+    const before = existsSync(tasks) ? readFileSync(tasks, 'utf8').trimEnd() : '# Tâches';
+    // Une idée remise dans les retenues puis réinscrite n'ajoute que ses nouvelles tâches.
+    const known = before.includes(`Détail : ${file}`);
+    const added = tasksOf(idea.plan ?? '', idea.title).filter((task) => !known || !before.includes(task.slice('- [ ] '.length)));
+    if (added.length) {
+      const section = [`## ${idea.title}`, '', `Détail : ${file}`, '', ...added].join('\n');
+      writeFileSync(tasks, `${before}\n\n${section}\n`);
+    }
+    updateIdea(project.dir, idea.id, { status: 'tasked' });
+    // Pendant une demande, c'est le commit de fin de demande qui les prendra.
+    if (!this.runs.size) this.commit(project, `docs: tâches de l’idée « ${idea.title} »`);
+  }
+
+  async taskIdea(id: string, launch: boolean): Promise<string | null> {
+    const project = this.project();
+    const idea = this.idleIdea(project, id);
+    if (idea.status !== 'retained' && idea.status !== 'tasked') throw new Error('Retenez d’abord l’idée.');
+    const write = () => {
+      if (idea.status === 'retained') this.writeTasks(project, ideaById(project.dir, id));
+    };
+    if (!launch) {
+      write();
+      this.emit({ type: 'files', projectId: project.id });
+      return null;
+    }
+    const chat = await this.ideaChat(project, idea);
+    const plan = idea.plan || [`# ${idea.title}`, idea.description].filter(Boolean).join('\n\n');
+    await this.start(chat, 'director', 'Coche les tâches de cette idée dans docs/TASKS.md au fur et à mesure.', plan, write);
+    this.emit({ type: 'files', projectId: project.id });
+    return chat;
   }
 
   // --- Godot et Blender -------------------------------------------------

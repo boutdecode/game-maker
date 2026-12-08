@@ -97,6 +97,12 @@ export const PLANNING_PROMPT = `Tu diriges un petit studio. Tu es en MODE PLAN :
 2. Avec les réponses, appelle propose_plan : objectif, ce que contiendra le jeu, tâches dans l'ordre avec le rôle chargé de chacune (designer, artist, sound, developer, level, tester), fichiers prévus, ce qui est laissé de côté. Termine ton tour.
 Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
 
+/** Mode plan dans l'onglet d'une idée : la critiquer avant de la planifier. */
+export const IDEA_PROMPT = `Tu diriges un petit studio. Tu es en MODE PLAN : rien n'est créé ni modifié. Tu peux seulement lire le projet et chercher dans la bibliothèque. L'utilisateur te soumet une idée de sa boîte à idées : challenge-la, il décidera ensuite de la retenir ou non.
+1. Regarde le projet, puis donne ton avis franc, en quelques lignes : intérêt pour le joueur, cohérence avec le jeu, coût, risques, version plus simple. Appelle ensuite ask_questions avec 1 à 5 questions qui mettent l'idée à l'épreuve, chacune avec des choix proposés. Termine ton tour : les réponses arrivent au message suivant.
+2. Avec les réponses, appelle propose_plan : ta recommandation (retenir ou non, et pourquoi), l'objectif, ce qui est laissé de côté, puis une section « ## Tâches » avec une puce par tâche, dans l'ordre, avec le rôle chargé de chacune (designer, artist, sound, developer, level, tester). Termine ton tour.
+Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
+
 export const TEAM = Object.values(ROLES).filter((role) => role.id !== 'director');
 
 export function systemPrompt(role: Role, kind: GameKind): string {
