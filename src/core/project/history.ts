@@ -95,12 +95,10 @@ export class History {
   /** Crée au besoin le dépôt et son premier commit. */
   async ensure(message = 'chore: création du projet'): Promise<void> {
     const created = !this.hasRepository();
-    if (created) {
-      this.git(['init', '--quiet']);
-      this.git(['symbolic-ref', 'HEAD', 'refs/heads/main']);
-    }
+    if (created) this.git(['init', '--quiet', '--initial-branch=main']);
     this.exclude();
-    if (created) await this.record(message, ['.']);
+    // Sans aucun commit, une création précédente a pu s'interrompre après `init`.
+    if (created || !this.succeeds(['rev-parse', '--quiet', '--verify', 'HEAD'])) await this.record(message, ['.']);
   }
 
   /** Sans toucher au .gitignore de l'utilisateur. */

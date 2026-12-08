@@ -15,7 +15,7 @@ import { importExternal } from '../core/library/external';
 import { AssetLibrary } from '../core/library/library';
 import { appRoot, resolveInside } from '../core/paths';
 import { Checkpoints } from '../core/project/checkpoints';
-import { locked } from '../core/project/git';
+import { locked, trust, untrusted } from '../core/project/git';
 import { History, saveHistory, slugify } from '../core/project/history';
 import { ProjectRegistry } from '../core/project/registry';
 import { godotVersion, hasTemplate, installTemplates, outputFile, parsePresets, PLATFORMS, type Preset } from '../core/tools/export';
@@ -153,6 +153,17 @@ export class Studio implements StudioApi {
       this.current = null;
     }
     this.registry.remove(id);
+  }
+
+  async untrustedRepository(id: string): Promise<string | null> {
+    const dir = this.registry.list().find((p) => p.id === id)?.dir;
+    return dir && existsSync(dir) ? untrusted(dir) : null;
+  }
+
+  async trustRepository(id: string): Promise<void> {
+    const dir = this.registry.list().find((p) => p.id === id)?.dir;
+    if (!dir) throw new Error('Projet introuvable.');
+    trust(dir);
   }
 
   /** Un seul projet ouvert : en changer interrompt l'agent et le jeu du précédent. */

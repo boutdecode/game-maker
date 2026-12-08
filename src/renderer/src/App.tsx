@@ -30,6 +30,10 @@ export function App() {
   const open = async (id: string, brief?: Brief) => {
     if (activity.busy && activity.busy !== id && !window.confirm('Un agent travaille sur un autre projet. L’interrompre ?')) return;
     try {
+      const refused = await window.gm.untrustedRepository(id);
+      if (refused && window.confirm(`Git refuse de travailler dans ce dossier, qui appartient à un autre utilisateur (disque externe ou partagé, par exemple) :\n${refused}\n\nLe déclarer sûr dans votre configuration git (~/.gitconfig) ? Sans cela, le projet n’aura pas d’historique. N’acceptez que si vous faites confiance à son contenu.`)) {
+        await window.gm.trustRepository(id);
+      }
       let workspace = await window.gm.openProject(id);
       setError(null);
       let chat: string | undefined;

@@ -34,6 +34,25 @@ export function gitAsync(dir: string, args: string[], env: NodeJS.ProcessEnv = {
   });
 }
 
+/**
+ * Le dossier que git refuse parce qu'il appartient à un autre utilisateur (disque NTFS, partage…),
+ * tel qu'il faut le déclarer ; nul s'il n'y a pas de refus.
+ */
+export function untrusted(dir: string): string | null {
+  try {
+    git(dir, ['rev-parse', '--git-dir'], { LC_ALL: 'C' });
+    return null;
+  } catch (error) {
+    return /detected dubious ownership in repository at '(.+)'$/m.exec((error as Error).message)?.[1] ?? null;
+  }
+}
+
+/** Écrit dans la configuration de l'utilisateur : seulement avec son accord. */
+export function trust(dir: string): void {
+  const found = untrusted(dir);
+  if (found) git(dir, ['config', '--global', '--add', 'safe.directory', found]);
+}
+
 const queues = new Map<string, Promise<unknown>>();
 
 /**

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { History } from '../src/core/project/history';
 import { Studio } from '../src/main/studio';
 import type { StudioEvent } from '../src/shared/api';
@@ -20,6 +20,24 @@ describe('service de l’application', () => {
   it('nomme le dossier à partir du nom du jeu', async () => {
     const { project } = await setup();
     expect(path.basename(project.dir)).toBe('eloise-les-cristaux');
+  });
+
+  it('fait déclarer sûr un dossier d’un autre utilisateur, puis crée son historique', async () => {
+    vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1');
+    vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(temp(), 'gitconfig'));
+    try {
+      const studio = new Studio(temp(), () => {});
+      const project = await studio.createProject('Jeu', '2d', temp());
+      expect(await studio.untrustedRepository(project.id)).toBe(project.dir);
+      await studio.trustRepository(project.id);
+      expect(await studio.untrustedRepository(project.id)).toBeNull();
+      await studio.openProject(project.id);
+      expect((await studio.branches()).current).toBe('main');
+      expect((await studio.history()).filter((line) => line.commit)).toHaveLength(1);
+      await studio.dispose();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('liste les fichiers visibles et protège les dossiers internes', async () => {
