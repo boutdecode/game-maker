@@ -1,0 +1,145 @@
+/**
+ * Fait tourner le vrai Agent SDK contre un faux serveur Messages local : le « modèle »
+ * est scénarisé, mais la délégation, le garde-fou et les outils MCP sont réels.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { claudeEnv, locateClaude } from '../src/core/agent/claude';
+import type { AgentEvent } from '../src/core/agent/session';
+import { listCaptures } from '../src/core/captures';
+import { findXvfb } from '../src/core/tools/godot';
+import { locateTools } from '../src/core/tools/locate';
+import { Checkpoints } from '../src/core/project/checkpoints';
+import { FakeModel, type Block } from './fake-model';
+import { newProject } from './helpers';
+
+const fake = new FakeModel();
+
+beforeAll(async () => {
+  Object.assign(process.env, await fake.start());
+});
+
+afterAll(() => {
+  fake.stop();
+  delete process.env.ANTHROPIC_BASE_URL;
+});
+
+describe('CLI claude', () => {
+  it('ne transmet pas la session Claude Code en cours', () => {
+    const env = claudeEnv({ CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'x', CLAUDE_CONFIG_DIR: '/c', PATH: '/bin' });
+    expect(env).toEqual({ CLAUDE_CONFIG_DIR: '/c', PATH: '/bin' });
+  });
+});
+
+describe('captures', () => {
+  it.skipIf(!findXvfb())('garde chaque capture du jeu demandée par un agent, avec son auteur', async () => {
+    const { runRequest } = await import('../src/core/agent/session');
+    const project = newProject('3d');
+    const turns: Block[] = [
+      { type: 'tool_use', name: 'mcp__studio__godot_screenshot', input: { frames: 10 } },
+      { type: 'tool_use', name: 'mcp__studio__godot_screenshot', input: { frames: 20 } },
+    ];
+    fake.script = () => [turns.shift() ?? { type: 'text', text: 'vu' }];
+    const events: AgentEvent[] = [];
+    await runRequest({
+      project, role: 'developer', prompt: 'Regarde le jeu', claude: locateClaude(), tools: locateTools(),
+      onEvent: (event) => events.push(event),
+    });
+    const captures = listCaptures(project.dir);
+    expect(captures.map((c) => c.label), JSON.stringify(events)).toEqual(['Jeu après 20 images', 'Jeu après 10 images']);
+    expect(captures.every((c) => c.role === 'developer' && existsSync(path.join(project.dir, c.file)))).toBe(true);
+    expect(events.filter((e) => e.type === 'capture')).toHaveLength(2);
+  });
+});
+
+describe('équipe d’agents', () => {
+  it('pose des questions, propose un plan, et ne fait rien avant la validation', async () => {
+    const { runRequest, readState } = await import('../src/core/agent/session');
+    const project = newProject('2d');
+    const write = (file: string): Block => (
+      { type: 'tool_use', name: 'Write', input: { file_path: path.join(project.dir, file), content: 'extends Node\n' } }
+    );
+    const call = (name: string, input: unknown): Block => ({ type: 'tool_use', name, input });
+    const say = (text: string): Block => ({ type: 'text', text });
+    const delegate = call('Agent', { description: 'code', prompt: 'Écris hello.gd', subagent_type: 'developer' });
+    const events: AgentEvent[] = [];
+    const run = async (turns: Record<string, Block[]>, prompt: string, approved?: string) => {
+      fake.script = (actor) => [turns[actor]?.shift() ?? say('fin')];
+      events.length = 0;
+      await runRequest({
+        project, role: 'director', prompt, approved, claude: locateClaude(), tools: locateTools(),
+        onEvent: (event) => events.push(event),
+      });
+      expect(events.at(-1), JSON.stringify(events, null, 2)).toMatchObject({ type: 'done', ok: true });
+    };
+    const hello = path.join(project.dir, 'scripts/hello.gd');
+
+    // 1. Le modèle tente d'agir et de sauter les questions : tout est refusé.
+    await run({
+      director: [
+        write('docs/TASKS.md'),
+        delegate,
+        call('mcp__studio__propose_plan', { plan: 'Plan sans questions' }),
+        call('mcp__studio__ask_questions', { questions: [{ question: 'Quel style ?', options: ['Pixel', 'Plat'] }] }),
+        call('mcp__studio__propose_plan', { plan: 'Plan avant les réponses' }),
+      ],
+    }, 'Fais un jeu');
+    expect(fake.offered.get('director')).toEqual(expect.arrayContaining(['Read', 'mcp__studio__ask_questions']));
+    for (const name of ['Write', 'Edit', 'Agent', 'mcp__studio__godot_run']) {
+      expect(fake.offered.get('director')).not.toContain(name);
+    }
+    expect(readState(project.dir).plan).toEqual({ answered: false, questions: [{ question: 'Quel style ?', options: ['Pixel', 'Plat'] }] });
+    expect(events.filter((e) => e.type === 'plan')).toEqual([]);
+
+    // 2. Les réponses débloquent la proposition.
+    await run({ director: [call('mcp__studio__propose_plan', { plan: '1. developer : hello.gd' })] }, 'Pixel');
+    expect(readState(project.dir).plan).toEqual({ answered: true, plan: '1. developer : hello.gd' });
+    expect(events).toContainEqual({ type: 'plan', role: 'director', plan: '1. developer : hello.gd' });
+    expect(existsSync(hello)).toBe(false);
+    expect(readFileSync(path.join(project.dir, 'docs/TASKS.md'), 'utf8')).toBe('# Tâches\n');
+    expect(new Checkpoints(project.dir).list()).toEqual([]);
+
+    // 3. Plan validé (retouché par l'utilisateur) : l'équipe travaille, avec ses droits.
+    await run({
+      director: [delegate],
+      developer: [write('assets/models/interdit.txt'), write('scripts/hello.gd'), call('mcp__studio__godot_check', {})],
+    }, '', '1. developer : hello.gd, sans musique');
+    expect(existsSync(hello)).toBe(true);
+    expect(existsSync(path.join(project.dir, 'assets/models/interdit.txt'))).toBe(false);
+    expect(readFileSync(path.join(project.dir, 'docs/PLAN.md'), 'utf8')).toContain('sans musique');
+    expect(events).toContainEqual(expect.objectContaining({ type: 'denied', role: 'developer', name: 'Write' }));
+    expect(events).toContainEqual(expect.objectContaining({ type: 'tool', role: 'developer', name: 'godot_check' }));
+    expect(fake.toolResults.join('\n')).toContain('CHECK DONE 0');
+
+    expect(fake.offered.get('director')).toContain('Agent');
+    expect(fake.offered.get('director')).not.toContain('Bash');
+    expect(fake.offered.get('developer')).toEqual(expect.arrayContaining(['Write', 'mcp__studio__godot_check']));
+    for (const name of ['Agent', 'Bash', 'mcp__studio__blender_build', 'mcp__studio__propose_plan']) {
+      expect(fake.offered.get('developer')).not.toContain(name);
+    }
+    expect(new Checkpoints(project.dir).list()[0]?.label).toBe('exécution du plan validé');
+    expect(readState(project.dir).plan).toBeUndefined();
+    expect(readState(project.dir).sessions.director).toBeTruthy();
+  });
+
+  it('parle à un rôle seul et reprend sa conversation', async () => {
+    const { runRequest, readState } = await import('../src/core/agent/session');
+    const project = newProject('2d');
+    const seen: number[] = [];
+    fake.script = (_actor, step) => {
+      seen.push(step);
+      return [{ type: 'text', text: 'Bien reçu.' }];
+    };
+    const ask = () => runRequest({
+      project, role: 'developer', prompt: 'Bonjour', claude: locateClaude(), tools: locateTools(), onEvent: () => {},
+    });
+    await ask();
+    const first = readState(project.dir).sessions.developer;
+    await ask();
+    expect(first).toBeTruthy();
+    expect(seen).toEqual([0, 1]);
+    expect(fake.offered.get('developer')).not.toContain('Agent');
+    expect(fake.offered.get('developer')).not.toContain('mcp__studio__blender_build');
+  });
+});

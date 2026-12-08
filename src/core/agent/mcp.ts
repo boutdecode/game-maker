@@ -1,0 +1,134 @@
+import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { z } from 'zod';
+import type { CaptureKind } from '../captures';
+import { resolveInside } from '../paths';
+import { Blender } from '../tools/blender';
+import { Godot, type RunReport } from '../tools/godot';
+import type { ToolPaths } from '../tools/locate';
+import type { AssetLibrary } from '../library/library';
+
+export interface Question {
+  question: string;
+  options: string[];
+}
+
+/** Reçoit les questions et le plan du chef de projet ; renvoie un refus éventuel. */
+export interface Planning {
+  ask(questions: Question[]): string | null;
+  propose(plan: string): string | null;
+}
+
+type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
+
+export interface StudioOptions {
+  library?: AssetLibrary;
+  planning?: Planning;
+  /** Appelé pour chaque image produite, avant qu'elle ne soit écrasée par la suivante. */
+  capture?: (source: string, kind: CaptureKind, label: string) => void;
+}
+
+export function studioServer(projectDir: string, paths: ToolPaths, { library, planning, capture }: StudioOptions = {}) {
+  const godot = new Godot(paths.godot, projectDir);
+  const blender = new Blender(paths.blender, projectDir);
+
+  const say = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], isError });
+
+  const exists = (file: string) => existsSync(resolveInside(projectDir, file));
+  // Une image restée d'un essai précédent ne doit pas passer pour le résultat du suivant.
+  const forget = (file: string) => rmSync(resolveInside(projectDir, file), { force: true });
+
+  const report = (result: RunReport, image?: string, kind?: CaptureKind, label = '') => {
+    const content: Content[] = [{
+      type: 'text',
+      text: result.ok ? `OK\n${result.log.slice(-2000)}` : `${result.errors.join('\n')}\n--- journal ---\n${result.log.slice(-3000)}`,
+    }];
+    // Même avec des erreurs de script, l'image obtenue reste utile à regarder.
+    if (image && kind && exists(image)) {
+      content.push({ type: 'image', data: readFileSync(resolveInside(projectDir, image)).toString('base64'), mimeType: 'image/png' });
+      capture?.(image, kind, result.ok ? label : `${label} (avec erreurs)`);
+    }
+    return { content, isError: !result.ok };
+  };
+
+  // Une sortie ne doit pas déborder du dossier prévu pour son type.
+  const under = (prefix: string, extensions: string) =>
+    z.string().regex(new RegExp(`^${prefix}(?!.*\\.\\.)[\\w\\-./ ]+\\.(${extensions})$`), `attendu : ${prefix}….(${extensions})`);
+
+  const handOver = (refusal: string | null) =>
+    say(refusal ?? 'Transmis à l’utilisateur. Termine ton tour maintenant, sans rien ajouter.', refusal !== null);
+
+  const planningTools = planning ? [
+    tool('ask_questions', 'Pose des questions à l’utilisateur avant de proposer un plan.',
+      {
+        questions: z.array(z.object({
+          question: z.string().min(1),
+          options: z.array(z.string()).max(4).default([]),
+        })).min(1).max(5),
+      },
+      async ({ questions }) => handOver(planning.ask(questions))),
+    tool('propose_plan', 'Soumet le plan complet à la validation de l’utilisateur.',
+      { plan: z.string().min(1).describe('Plan complet en Markdown') },
+      async ({ plan }) => handOver(planning.propose(plan))),
+  ] : [];
+
+  return createSdkMcpServer({
+    name: 'studio',
+    version: '0.1.0',
+    tools: [
+      ...planningTools,
+      tool('godot_check', 'Importe les ressources et vérifie tous les scripts, scènes et shaders.', {},
+        async () => report(await godot.check())),
+      tool('godot_run', 'Exécute le jeu sans affichage pendant N images et renvoie les erreurs et le journal.',
+        { frames: z.number().int().min(1).max(3600).default(300) },
+        async ({ frames }) => report(await godot.runFrames(frames))),
+      tool('godot_screenshot', 'Capture une image du jeu après N images (30 par seconde).',
+        { frames: z.number().int().min(1).max(600).default(60) },
+        async ({ frames }) => {
+          const output = '.godot/gamemaker/screenshot.png';
+          forget(output);
+          return report(await godot.screenshot(output, frames), output, 'game', `Jeu après ${frames} images`);
+        }),
+      tool('blender_build', 'Exécute un script bpy et exporte en .gltf (modèle) ou .png (sprite, renvoyé en image).',
+        {
+          script: under('assets/source/', 'py'),
+          output: under('assets/(models|sprites)/', 'gltf|png'),
+          size: z.number().int().min(16).max(2048).default(256),
+        },
+        async ({ script, output, size }) => {
+          const image = output.endsWith('.png') ? output : undefined;
+          if (image) forget(image);
+          return report(await blender.build(script, output, size), image, 'sprite', output);
+        }),
+      tool('blender_preview', 'Rend une image d’un modèle (.gltf, .glb, .fbx, .blend) du projet.',
+        { model: z.string() },
+        async ({ model }) => {
+          const output = '.godot/gamemaker/preview.png';
+          forget(output);
+          return report(await blender.preview(model, output), output, 'model', model);
+        }),
+      tool('audio_build', 'Exécute un script de synthèse qui écrit un WAV.',
+        { script: under('assets/source/audio/', 'py'), output: under('assets/audio/', 'wav') },
+        async ({ script, output }) => report(await blender.audio(script, output))),
+      tool('library_search', 'Cherche dans la bibliothèque d’assets partagée.',
+        { query: z.string().default(''), type: z.enum(['model', 'image', 'sound', 'fx']).optional() },
+        async ({ query, type }) => {
+          if (!library) return say('Aucune bibliothèque configurée.');
+          const found = library.search(query, type);
+          const lines = found.slice(0, 50).map((a) => `${a.id} [${a.type}] ${a.tags.join(', ')}${a.license ? ` (${a.license})` : ''}`);
+          return say(lines.length ? `${found.length} résultat(s) :\n${lines.join('\n')}` : 'Aucun résultat.');
+        }),
+      tool('library_import', 'Copie un asset de la bibliothèque (avec ses dépendances) dans le projet.',
+        { id: z.string() },
+        async ({ id }) => {
+          if (!library) return say('Aucune bibliothèque configurée.', true);
+          try {
+            const { path, missing } = library.addToProject(id, projectDir);
+            return say(`Copié : ${path}${missing.length ? `\nDépendances manquantes : ${missing.join(', ')}` : ''}`);
+          } catch (error) {
+            return say((error as Error).message, true);
+          }
+        }),
+    ],
+  });
+}

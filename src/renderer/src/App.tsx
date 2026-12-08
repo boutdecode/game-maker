@@ -1,0 +1,55 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { Activity, Status, Workspace as Opened } from '../../shared/api';
+import { Home } from './Home';
+import { Settings } from './Settings';
+import { message } from './util';
+import { Workspace } from './Workspace';
+
+const IDLE: Activity = { busy: null, role: null, playing: false, checking: false };
+
+export function App() {
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [activity, setActivity] = useState<Activity>(IDLE);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [settings, setSettings] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const report = useCallback((cause: unknown) => setError(message(cause)), []);
+  const checkStatus = useCallback(() => void window.gm.status().then(setStatus).catch(report), [report]);
+
+  useEffect(() => {
+    checkStatus();
+    void window.gm.activity().then(setActivity);
+    return window.gm.onEvent((event) => {
+      if (event.type === 'activity') setActivity(event.activity);
+    });
+  }, [checkStatus]);
+
+  const open = async (id: string) => {
+    if (activity.busy && activity.busy !== id && !window.confirm('Un agent travaille sur un autre projet. L’interrompre ?')) return;
+    try {
+      setOpened(await window.gm.openProject(id));
+      setError(null);
+    } catch (cause) {
+      report(cause);
+    }
+  };
+
+  return (
+    <>
+      {error && (
+        <div className="error" role="alert">
+          <span>{error}</span>
+          <button onClick={() => setError(null)}>Fermer</button>
+        </div>
+      )}
+      {opened ? (
+        <Workspace key={opened.project.id} opened={opened} activity={activity} status={status}
+          onClose={() => setOpened(null)} onSettings={() => setSettings(true)} onError={report} />
+      ) : (
+        <Home status={status} onOpen={open} onSettings={() => setSettings(true)} onError={report} />
+      )}
+      {settings && <Settings status={status} onClose={() => { setSettings(false); checkStatus(); }} onError={report} />}
+    </>
+  );
+}

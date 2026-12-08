@@ -1,0 +1,86 @@
+# Game Maker
+
+IDE de jeu vidéo : une équipe d'agents construit un jeu Godot (2D ou 3D), avec Blender pour les assets.
+
+**État** : application et ligne de commande utilisables. La génération d'un jeu complet par l'équipe reste à éprouver.
+
+## Installation (Linux x86_64)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/boutdecode/game-maker/main/install.sh | bash
+```
+
+Demande Node 22.12+, npm, git, curl, tar, unzip et xz. Installe l'application, Godot et Blender dans votre dossier personnel (sans `sudo`), la commande `game-maker` et une entrée dans le menu des applications. Relancer la commande met à jour.
+
+Il reste à installer, si besoin : `sudo apt install bubblewrap xvfb`, puis Claude Code et `claude auth login`.
+
+Désinstaller (vos projets et réglages sont conservés) :
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/boutdecode/game-maker/main/install.sh | bash -s -- --uninstall
+```
+
+### Depuis les sources
+
+```sh
+sudo apt install bubblewrap xvfb   # xvfb : captures d'écran du jeu
+npm install
+npm run fetch-tools                # Godot 4.7.2 et Blender 5.2 LTS
+claude auth login                  # si Claude Code n'est pas déjà connecté
+```
+
+Game Maker lance le CLI `claude` installé sur la machine (ou `GAME_MAKER_CLAUDE`), qui s'authentifie comme dans votre terminal. Aucune clé API n'est demandée. Si `ANTHROPIC_API_KEY` est définie, `claude` l'utilise et l'usage est facturé sur ce compte.
+
+Vos réglages, hooks, skills et serveurs MCP personnels ne sont pas chargés pendant les demandes.
+
+Avec un abonnement claude.ai, les demandes consomment vos limites d'usage ; le montant affiché et `--budget` sont une estimation en équivalent API. Ce mode est réservé à votre usage personnel : une application distribuée à des tiers ne peut pas proposer la connexion claude.ai.
+
+## Application
+
+```sh
+npm start          # compile puis lance l'application
+npm run dev        # mode développement, avec rechargement
+```
+
+Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et éditeur, bibliothèque partagée, tâches, aperçu 3D / image / son, console, et le chat avec le chef de projet ou un rôle. Les assets se glissent dans la fenêtre. Réglages : dossier bibliothèque, modèle par rôle, budget, chemins des outils.
+
+## Ligne de commande
+
+```sh
+npm run agent -- new cristaux 3d ~/jeux/cristaux
+npm run agent -- ask cristaux "Une arène où l'on ramasse des cristaux en évitant des slimes"
+npm run agent -- ask cristaux "Rends le slime plus rond" --role artist
+npm run agent -- asset cristaux ~/Téléchargements/caisse.fbx
+npm run agent -- play cristaux
+npm run agent -- undo cristaux
+```
+
+### Le chef de projet planifie d'abord
+
+Pour toute demande au chef de projet : il pose des questions, puis propose un plan. Vous le validez, le corrigez ou l'abandonnez. Tant qu'il n'est pas validé, aucun fichier n'est modifié et aucun rôle ne travaille. Le plan validé est écrit dans `docs/PLAN.md`. Un rôle parlé en direct agit sans cette étape.
+
+En ligne de commande, les questions et la validation se font au clavier (`approve` et `discard` pour plus tard).
+
+### Captures
+
+Chaque image regardée par un agent (jeu, modèle, sprite) apparaît dans le chat et dans l'onglet **Captures**, avec son auteur. Elles sont conservées dans `.gamemaker/captures/` du projet (les 200 dernières). Les captures du jeu demandent `xvfb`.
+
+Rôles : `director` (par défaut, délègue), `designer`, `developer`, `artist`, `level`, `sound`, `tester`.
+
+Options de `ask` : `--library <dossier>` (ou `GAME_MAKER_LIBRARY`), `--budget <usd>` (5 par défaut), `--model <id>`.
+
+## Ce que le bac à sable protège, et ce qu'il ne protège pas
+
+- Les agents n'ont pas de shell. Leurs écritures de fichiers sont limitées aux dossiers de leur rôle.
+- Godot et Blender, lancés par un agent, tournent sans réseau et sans accès à votre dossier personnel.
+- **Le code généré qui s'exécute dans ce bac à sable peut écrire partout dans le projet**, au-delà des dossiers du rôle. `undo` permet de revenir en arrière.
+- **`play` (et l'ouverture dans l'éditeur Godot) exécute le jeu avec tous vos droits.** Relisez le code avant, comme pour tout projet reçu d'un tiers.
+
+## Développement
+
+```sh
+npm test          # utilise les vrais Godot et Blender ; le modèle est simulé
+npm run e2e       # pilote l'application, sans fenêtre visible
+npm run typecheck
+npm run lint
+```

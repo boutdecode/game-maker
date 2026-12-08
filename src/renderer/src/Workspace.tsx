@@ -1,0 +1,178 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Activity, FileNode, Status, Workspace as Opened } from '../../shared/api';
+import { Captures } from './Captures';
+import { Chat } from './Chat';
+import { Editor } from './Editor';
+import { Tree } from './Files';
+import { Library } from './Library';
+import { Markdown } from './Markdown';
+import { Preview } from './Preview';
+import { Resizer, useColumns } from './Resizer';
+import { kindOf } from './util';
+
+interface Props {
+  opened: Opened;
+  activity: Activity;
+  status: Status | null;
+  onClose: () => void;
+  onSettings: () => void;
+  onError: (error: unknown) => void;
+}
+
+type Tab = 'files' | 'library' | 'tasks' | 'captures';
+type Selection = { host: 'project' | 'library'; path: string };
+
+export function Workspace({ opened, activity, status, onClose, onSettings, onError }: Props) {
+  const { project } = opened;
+  const [data, setData] = useState(opened);
+  const [tree, setTree] = useState<FileNode[]>([]);
+  const [version, setVersion] = useState(0);
+  const [tab, setTab] = useState<Tab>('files');
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [logs, setLogs] = useState<string[]>([]);
+  const [notes, setNotes] = useState('');
+  const columns = useColumns();
+  const dirty = useRef(false);
+  const logEnd = useRef<HTMLDivElement>(null);
+  const working = activity.busy === project.id;
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = window.gm.onEvent((event) => {
+      if (event.type === 'activity' || event.projectId !== project.id) return;
+      if (event.type === 'chat') {
+        if (event.item.type === 'note') setVersion((v) => v + 1);
+        setData((current) => ({
+          ...current,
+          chats: { ...current.chats, [event.role]: [...(current.chats[event.role] ?? []), event.item] },
+        }));
+      } else if (event.type === 'log') {
+        setLogs((current) => [...current.slice(-400), event.text]);
+      } else {
+        clearTimeout(timer);
+        timer = setTimeout(() => setVersion((v) => v + 1), 300);
+      }
+    });
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [project.id]);
+
+  useEffect(() => {
+    let stale = false;
+    window.gm.tree().then((nodes) => !stale && setTree(nodes)).catch(onError);
+    window.gm.refresh()
+      .then((fresh) => !stale && setData((current) => ({ ...current, costUsd: fresh.costUsd, undo: fresh.undo, pending: fresh.pending })))
+      .catch(onError);
+    Promise.all(['docs/TASKS.md', 'docs/BUGS.md'].map((file) => window.gm.readFile(file).catch(() => '')))
+      .then((parts) => !stale && setNotes(parts.filter(Boolean).join('\n')));
+    return () => { stale = true; };
+  }, [version, activity.busy, onError]);
+
+  useEffect(() => { logEnd.current?.scrollIntoView({ block: 'end' }); }, [logs.length]);
+
+  const discard = () => !dirty.current || window.confirm('Abandonner les modifications non enregistrées ?');
+
+  const select = useCallback((next: Selection) => {
+    if (next.path === selection?.path && next.host === selection.host) return;
+    if (!discard()) return;
+    dirty.current = false;
+    setSelection(next);
+  }, [selection]);
+
+  const run = (action: () => Promise<unknown>) => () => void action().catch(onError);
+
+  const undo = () => {
+    if (!window.confirm(`Revenir à l’état d’avant « ${data.undo} » ?\nLes modifications faites depuis, les vôtres comprises, sont annulées.`)) return;
+    dirty.current = false;
+    setSelection(null);
+    run(() => window.gm.undo())();
+  };
+
+  const drop = (event: React.DragEvent) => {
+    event.preventDefault();
+    const files = [...event.dataTransfer.files].map((file) => window.gm.pathForFile(file)).filter(Boolean);
+    if (files.length) run(() => addAssets(files))();
+  };
+
+  /** Importe puis affiche le premier asset ajouté. */
+  const addAssets = async (files: string[]) => {
+    const [first] = await window.gm.importAssets(files);
+    if (first) select({ host: 'project', path: first });
+  };
+
+  const importAssets = run(async () => {
+    const files = await window.gm.pickAssets();
+    if (files.length) await addAssets(files);
+  });
+
+  const openFile = (path: string) => select({ host: 'project', path });
+
+  const editable = selection?.host === 'project' && kindOf(selection.path) === 'text';
+
+  return (
+    <div className="workspace" style={{ gridTemplateColumns: `${columns.left}px minmax(0, 1fr) ${columns.right}px` }} onDragOver={(e) => e.preventDefault()} onDrop={drop}>
+      <header>
+        <button onClick={() => discard() && onClose()}>← Projets</button>
+        <strong>{project.name}</strong>
+        <span className="badge">{project.kind.toUpperCase()}</span>
+        <span className="spacer" />
+        {activity.playing
+          ? <button onClick={run(() => window.gm.stopGame())}>■ Arrêter le jeu</button>
+          : <button className="primary" title="Le jeu s’exécute avec vos droits" onClick={run(() => window.gm.play())}>▶ Jouer</button>}
+        <button disabled={activity.checking} onClick={run(() => window.gm.check())}>{activity.checking ? 'Vérification…' : 'Vérifier'}</button>
+        <button disabled={!data.undo || activity.busy !== null} title={data.undo ? `Avant « ${data.undo} »` : ''} onClick={undo}>Annuler la dernière demande</button>
+        <button title="L’éditeur exécute les scripts du projet avec vos droits" onClick={run(() => window.gm.openGodot())}>Ouvrir dans Godot</button>
+        <button onClick={onSettings}>Réglages</button>
+      </header>
+
+      <aside>
+        <nav className="tabs">
+          {([['files', 'Fichiers'], ['library', 'Bibliothèque'], ['tasks', 'Tâches'], ['captures', 'Captures']] as const).map(([id, label]) => (
+            <button key={id} className={tab === id ? 'selected' : ''} onClick={() => setTab(id)}>{label}</button>
+          ))}
+        </nav>
+        {tab === 'files' && (
+          <>
+            <button className="import" onClick={importAssets}>Importer des assets…</button>
+            <Tree nodes={tree} selected={selection?.host === 'project' ? selection.path : null} onSelect={(path) => select({ host: 'project', path })} />
+          </>
+        )}
+        {tab === 'library' && (
+          <Library version={version} selected={selection?.host === 'library' ? selection.path : null}
+            onSelect={(path) => select({ host: 'library', path })} onError={onError} />
+        )}
+        {tab === 'tasks' && <div className="notes"><Markdown text={notes || 'Aucune tâche pour l’instant.'} /></div>}
+        {tab === 'captures' && (
+          <Captures version={version} canCaptureGame={status?.xvfb ?? true} onOpen={openFile} onError={onError} />
+        )}
+      </aside>
+
+      <main>
+        {!selection && <p className="muted pad">Choisissez un fichier, ou glissez ici des assets (FBX, glTF, images, sons).</p>}
+        {selection && editable && (
+          <Editor key={selection.path} file={selection.path} version={version} onDirty={(value) => { dirty.current = value; }} onError={onError} />
+        )}
+        {selection && !editable && <Preview host={selection.host} file={selection.path} version={version} onError={onError} />}
+      </main>
+
+      <footer>
+        <div className="bar">
+          <span>Console{working ? ' · agent au travail' : ''}</span>
+          <button className="link" onClick={() => setLogs([])}>Effacer</button>
+        </div>
+        <div className="logs">
+          {logs.map((line, index) => <pre key={index}>{line}</pre>)}
+          <div ref={logEnd} />
+        </div>
+      </footer>
+
+      <Chat projectId={project.id} chats={data.chats} activity={activity} costUsd={data.costUsd} pending={data.pending}
+        subscription={status?.claude.subscription ?? false} onOpenFile={openFile} onError={onError} />
+
+      <Resizer side="left" width={columns.left} onResize={columns.set} onReset={columns.reset} />
+      <Resizer side="right" width={columns.right} onResize={columns.set} onReset={columns.reset} />
+    </div>
+  );
+}

@@ -1,0 +1,158 @@
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { checkToolUse } from '../src/core/agent/guard';
+import { AssetLibrary } from '../src/core/library/library';
+import { Checkpoints } from '../src/core/project/checkpoints';
+import { ProjectRegistry } from '../src/core/project/registry';
+import { newProject, temp } from './helpers';
+
+const put = (root: string, file: string, content: string) => {
+  mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+  writeFileSync(path.join(root, file), content);
+};
+const read = (root: string, file: string) => readFileSync(path.join(root, file), 'utf8');
+
+describe('registre de projets', () => {
+  it('crée, liste et retire sans supprimer les fichiers', () => {
+    const registry = new ProjectRegistry(temp());
+    const a = registry.create('Un', '2d', path.join(temp(), 'un'));
+    registry.create('Deux', '3d', path.join(temp(), 'deux'));
+    expect(registry.list()).toHaveLength(2);
+    expect(read(a.dir, 'project.godot')).toContain('config/name="Un"');
+    registry.remove(a.id);
+    expect(registry.list().map((p) => p.name)).toEqual(['Deux']);
+    expect(existsSync(a.dir)).toBe(true);
+  });
+
+  it('refuse un dossier non vide et importe un projet existant', () => {
+    const registry = new ProjectRegistry(temp());
+    const dir = temp();
+    put(dir, 'project.godot', 'config/name="Ancien"\n');
+    expect(() => registry.create('X', '2d', dir)).toThrow(/pas vide/);
+    expect(registry.import(dir, '2d').name).toBe('Ancien');
+  });
+});
+
+describe('points de sauvegarde', () => {
+  it('annule les ajouts, modifications et suppressions', () => {
+    const { dir } = newProject();
+    put(dir, 'data/a.json', '1');
+    const checkpoints = new Checkpoints(dir);
+    checkpoints.save('étape 1');
+    put(dir, 'data/a.json', '2');
+    put(dir, 'data/nouveau.json', 'x');
+    execFileSync('rm', [path.join(dir, 'docs/GDD.md')]);
+    expect(checkpoints.undo()).toBe('étape 1');
+    expect(read(dir, 'data/a.json')).toBe('1');
+    expect(existsSync(path.join(dir, 'data/nouveau.json'))).toBe(false);
+    expect(existsSync(path.join(dir, 'docs/GDD.md'))).toBe(true);
+    expect(checkpoints.undo()).toBeNull();
+  });
+
+  it('ne touche pas à un dépôt git existant', () => {
+    const { dir } = newProject();
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, encoding: 'utf8' }).trim();
+    git('init', '-q');
+    git('add', '-A');
+    git('commit', '-qm', 'à moi');
+    const head = git('rev-parse', 'HEAD');
+    const checkpoints = new Checkpoints(dir);
+    checkpoints.save('étape');
+    put(dir, 'scripts/main.gd', 'changé');
+    checkpoints.undo();
+    expect(git('rev-parse', 'HEAD')).toBe(head);
+    expect(git('status', '--porcelain')).toBe('');
+  });
+});
+
+describe('garde-fou', () => {
+  const { dir } = newProject();
+  const write = (role: string, file: string) => checkToolUse(role, 'Write', { file_path: file }, dir);
+
+  it('limite chaque rôle à ses dossiers', () => {
+    expect(write('developer', 'scripts/player.gd')).toBeNull();
+    expect(write('developer', path.join(dir, 'project.godot'))).toBeNull();
+    expect(write('developer', 'assets/models/a.gltf')).toMatch(/Développeur/);
+    expect(write('artist', 'scripts/player.gd')).toMatch(/Graphiste/);
+    expect(write('director', 'docs/TASKS.md')).toBeNull();
+  });
+
+  it('refuse les évasions de chemin', () => {
+    const outside = temp();
+    symlinkSync(outside, path.join(dir, 'scripts/evasion'));
+    symlinkSync(path.join(outside, 'absent'), path.join(dir, 'scripts/casse'));
+    for (const file of ['scripts/../../x', '/etc/passwd', 'scripts/evasion/x.gd', 'scripts/casse', '.git/hooks/pre-commit']) {
+      expect(write('developer', file), file).not.toBeNull();
+    }
+    expect(checkToolUse('developer', 'Read', { file_path: '/etc/passwd' }, dir)).not.toBeNull();
+    expect(checkToolUse('developer', 'Glob', { pattern: '../**' }, dir)).not.toBeNull();
+  });
+
+  it('en mode plan, ne permet que la lecture, les questions et le plan', () => {
+    const plan = (role: string, tool: string, input = {}) => checkToolUse(role, tool, input, dir, true);
+    expect(plan('director', 'Read', { file_path: 'docs/GDD.md' })).toBeNull();
+    expect(plan('director', 'mcp__studio__ask_questions')).toBeNull();
+    expect(plan('director', 'mcp__studio__library_search')).toBeNull();
+    expect(plan('director', 'Write', { file_path: 'docs/TASKS.md' })).not.toBeNull();
+    expect(plan('director', 'Agent', { subagent_type: 'developer' })).not.toBeNull();
+    expect(plan('developer', 'Read', { file_path: 'docs/GDD.md' })).not.toBeNull();
+    expect(checkToolUse('director', 'mcp__studio__propose_plan', {}, dir)).not.toBeNull();
+  });
+
+  it('refuse par défaut', () => {
+    expect(checkToolUse('developer', 'Bash', { command: 'ls' }, dir)).not.toBeNull();
+    expect(checkToolUse('developer', 'mcp__studio__blender_build', {}, dir)).not.toBeNull();
+    expect(checkToolUse('developer', 'Agent', { subagent_type: 'artist' }, dir)).not.toBeNull();
+    expect(checkToolUse('director', 'Agent', { subagent_type: 'fork' }, dir)).not.toBeNull();
+    expect(checkToolUse('director', 'Agent', { subagent_type: 'artist' }, dir)).toBeNull();
+    expect(checkToolUse('general-purpose', 'Read', { file_path: 'x' }, dir)).not.toBeNull();
+  });
+});
+
+describe('bibliothèque', () => {
+  function library() {
+    const root = temp('gm-lib-');
+    put(root, 'ennemis/slime/slime.gltf', JSON.stringify({ buffers: [{ uri: 'slime.bin' }], images: [{ uri: 'tex/peau.png' }] }));
+    put(root, 'ennemis/slime/slime.bin', 'bin');
+    put(root, 'ennemis/slime/tex/peau.png', 'png');
+    put(root, 'fx/feu.tscn', '[ext_resource type="Shader" path="res://fx/feu.gdshader" id="1"]\n');
+    put(root, 'fx/feu.gdshader', 'shader_type spatial;');
+    return new AssetLibrary(root, temp());
+  }
+
+  it('cherche par dossier et par étiquette ajoutée', () => {
+    const lib = library();
+    lib.annotate('fx/feu.tscn', { tags: ['explosion'], license: 'CC0' });
+    expect(lib.search('ennemis', 'model').map((a) => a.id)).toEqual(['ennemis/slime/slime.gltf']);
+    expect(lib.search('explosion')[0]?.license).toBe('CC0');
+  });
+
+  it('copie avec les dépendances, sans lien entre projets', () => {
+    const lib = library();
+    const [a, b] = [newProject(), newProject()];
+    for (const project of [a, b]) lib.addToProject('ennemis/slime/slime.gltf', project.dir);
+    expect(existsSync(path.join(a.dir, 'assets/library/ennemis/slime/tex/peau.png'))).toBe(true);
+    put(a.dir, 'assets/library/ennemis/slime/slime.bin', 'adapté');
+    lib.addToProject('ennemis/slime/slime.gltf', a.dir);
+    expect(read(a.dir, 'assets/library/ennemis/slime/slime.bin')).toBe('adapté');
+    expect(read(b.dir, 'assets/library/ennemis/slime/slime.bin')).toBe('bin');
+    expect(read(lib.root, 'ennemis/slime/slime.bin')).toBe('bin');
+    put(lib.root, 'ennemis/slime/slime.bin', 'nouvelle version');
+    expect(lib.outdated(b.dir)).toEqual(['ennemis/slime/slime.bin']);
+  });
+
+  it('réécrit les chemins res:// des scènes d’effets', () => {
+    const lib = library();
+    const { dir } = newProject();
+    lib.addToProject('fx/feu.tscn', dir);
+    expect(read(dir, 'assets/library/fx/feu.tscn')).toContain('res://assets/library/fx/feu.gdshader');
+    expect(existsSync(path.join(dir, 'assets/library/fx/feu.gdshader'))).toBe(true);
+  });
+
+  it('refuse de sortir de la bibliothèque', () => {
+    expect(() => library().addToProject('../secret', newProject().dir)).toThrow(/hors/);
+  });
+});

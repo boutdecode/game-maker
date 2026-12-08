@@ -1,0 +1,59 @@
+import { existsSync, writeFileSync, chmodSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { Studio } from '../src/main/studio';
+import type { StudioEvent } from '../src/shared/api';
+import { temp } from './helpers';
+
+async function setup() {
+  const events: StudioEvent[] = [];
+  const studio = new Studio(temp(), (event) => events.push(event));
+  const project = await studio.createProject('Éloïse & les cristaux', '2d', temp());
+  await studio.openProject(project.id);
+  return { studio, project, events };
+}
+
+const logs = (events: StudioEvent[]) => events.flatMap((e) => (e.type === 'log' ? [e.text] : [])).join('\n');
+
+describe('service de l’application', () => {
+  it('nomme le dossier à partir du nom du jeu', async () => {
+    const { project } = await setup();
+    expect(path.basename(project.dir)).toBe('eloise-les-cristaux');
+  });
+
+  it('liste les fichiers visibles et protège les dossiers internes', async () => {
+    const { studio } = await setup();
+    const names = (await studio.tree()).map((node) => node.name);
+    expect(names).toContain('project.godot');
+    expect(names.some((name) => name.startsWith('.'))).toBe(false);
+    await expect(studio.writeFile('.gamemaker/state.json', '{}')).rejects.toThrow(/protégé/);
+    await expect(studio.writeFile('../ailleurs', 'x')).rejects.toThrow(/hors/);
+    await expect(studio.readFile('/etc/passwd')).rejects.toThrow(/hors/);
+  });
+
+  it('lance le jeu, relaie sa sortie et signale l’arrêt', async () => {
+    const { studio, events } = await setup();
+    const godot = path.join(temp(), 'godot');
+    writeFileSync(godot, '#!/bin/sh\necho "lancé avec $@"\n');
+    chmodSync(godot, 0o755);
+    await studio.saveSettings({ ...(await studio.getSettings()), godot });
+    await studio.play();
+    await expect.poll(() => logs(events)).toContain('Jeu arrêté.');
+    expect(logs(events)).toContain('lancé avec --path');
+    expect((await studio.activity()).playing).toBe(false);
+  });
+
+  it('refuse les réglages invalides', async () => {
+    const { studio } = await setup();
+    const settings = await studio.getSettings();
+    await expect(studio.saveSettings({ ...settings, budgetUsd: 0 })).rejects.toThrow(/budget/);
+    await expect(studio.saveSettings({ ...settings, libraryDir: '/nulle/part' })).rejects.toThrow(/introuvable/);
+  });
+
+  it('retire un projet sans supprimer ses fichiers', async () => {
+    const { studio, project } = await setup();
+    await studio.removeProject(project.id);
+    expect(await studio.listProjects()).toEqual([]);
+    expect(existsSync(path.join(project.dir, 'project.godot'))).toBe(true);
+  });
+});

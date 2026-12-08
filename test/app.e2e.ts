@@ -1,0 +1,262 @@
+/** Pilote l'application compilée, sans fenêtre visible et avec un modèle simulé. */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { FakeModel, type Block } from './fake-model';
+import { texturedFbx } from './fixtures';
+import { temp } from './helpers';
+
+const fake = new FakeModel();
+const parent = temp('gm-games-');
+const sources = temp('gm-sources-');
+const library = temp('gm-lib-');
+const shots = process.env.GAME_MAKER_SHOTS ?? temp('gm-shots-');
+const problems: string[] = [];
+let app: ElectronApplication;
+let page: Page;
+
+/** Un triangle glTF autonome. */
+function triangle(): string {
+  const bytes = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+  writeFileSync(path.join(sources, 'triangle.bin'), bytes);
+  return JSON.stringify({
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+    materials: [{ doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1], metallicFactor: 0 } }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
+    bufferViews: [{ buffer: 0, byteLength: bytes.length }],
+    buffers: [{ byteLength: bytes.length, uri: 'triangle.bin' }],
+  });
+}
+
+/** Nombre de pixels franchement rouges à l'écran dans la zone d'aperçu 3D. */
+async function redPixels(): Promise<number> {
+  const png = (await page.locator('.model').screenshot()).toString('base64');
+  return app.evaluate(({ nativeImage }, data) => {
+    const bitmap = nativeImage.createFromDataURL(`data:image/png;base64,${data}`).toBitmap(); // BGRA
+    let count = 0;
+    for (let i = 0; i < bitmap.length; i += 4) if (bitmap[i + 2]! > 90 && bitmap[i + 2]! > 2 * bitmap[i + 1]! && bitmap[i + 2]! > 2 * bitmap[i]!) count++;
+    return count;
+  }, png);
+}
+
+const answer = (paths: string[]) =>
+  app.evaluate(({ dialog }, filePaths) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths });
+  }, paths);
+
+const click = (name: string | RegExp) => page.getByRole('button', { name }).first().click();
+const see = (text: string | RegExp) => page.getByText(text).first().waitFor({ timeout: 90_000 });
+const shot = (name: string) => page.screenshot({ path: path.join(shots, `${name}.png`) });
+
+async function create(name: string, kind: '2d' | '3d') {
+  await answer([parent]);
+  await page.getByLabel('Nom du jeu').fill(name);
+  await page.getByLabel('Type de jeu').selectOption(kind);
+  await click('Créer dans…');
+  await see('← Projets');
+}
+
+beforeAll(async () => {
+  writeFileSync(path.join(sources, 'triangle.gltf'), triangle());
+  mkdirSync(path.join(library, 'icones'));
+  writeFileSync(path.join(library, 'icones/etoile.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="gold"/></svg>');
+  const env = { ...(process.env as Record<string, string>), ...(await fake.start()), GAME_MAKER_DATA: temp('gm-app-') };
+  app = await _electron.launch({
+    // Profil jetable : le test ne doit pas toucher à celui de l'utilisateur.
+    args: ['.', `--user-data-dir=${temp('gm-profile-')}`, '--ozone-platform=headless', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    env,
+  });
+  page = await app.firstWindow();
+  await page.setViewportSize({ width: 1500, height: 900 });
+  // La confirmation native ne peut pas s'ouvrir sans écran : le test répond « oui ».
+  await page.waitForLoadState('domcontentloaded');
+  await page.evaluate(() => { window.confirm = () => true; });
+  page.on('pageerror', (error) => problems.push(error.message));
+  page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
+});
+
+afterEach(async (context) => {
+  if (context.task.result?.state !== 'fail') return;
+  // Le texte d'abord : la capture elle-même peut échouer.
+  console.log((await page.locator('body').innerText()).slice(-3000), problems);
+  await shot('echec');
+});
+
+afterAll(async () => {
+  await app?.close();
+  fake.stop();
+});
+
+const PLAN = '## Plan\n\n| Rôle | Tâche |\n|---|---|\n| developer | écrire hello.gd |';
+
+describe('application', () => {
+  it('crée un projet et enregistre un fichier modifié', async () => {
+    await create('Cristaux', '3d');
+    await click('main.gd');
+    await page.locator('.view-lines').getByText('_ready').waitFor();
+    await page.locator('.view-lines').click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('# écrit à la main');
+    await click('Enregistrer');
+    await expect.poll(() => readFileSync(path.join(parent, 'cristaux/scripts/main.gd'), 'utf8')).toContain('# écrit à la main');
+    await shot('1-editeur');
+  });
+
+  it('questionne, propose un plan à modifier, puis l’exécute et permet d’annuler', async () => {
+    const hello = path.join(parent, 'cristaux/scripts/hello.gd');
+    const turns: Record<string, Block[]> = {
+      director: [
+        { type: 'tool_use', name: 'mcp__studio__ask_questions', input: { questions: [{ question: 'Quelle langue ?', options: ['Français', 'Anglais'] }] } },
+        { type: 'text', text: 'J’attends vos réponses.' },
+        { type: 'tool_use', name: 'mcp__studio__propose_plan', input: { plan: PLAN } },
+        { type: 'text', text: 'Voici le plan.' },
+        { type: 'tool_use', name: 'Agent', input: { description: 'code', prompt: 'Écris hello.gd', subagent_type: 'developer' } },
+        { type: 'text', text: 'Le script hello est prêt.' },
+      ],
+      developer: [
+        { type: 'tool_use', name: 'Write', input: { file_path: hello, content: 'extends Node\n' } },
+        { type: 'text', text: 'hello.gd écrit.' },
+      ],
+    };
+    fake.script = (actor) => [turns[actor]?.shift() ?? { type: 'text', text: 'fin' }];
+
+    await page.getByLabel('Votre demande').fill('Ajoute un script hello');
+    await click('Envoyer');
+    await page.getByRole('radio', { name: 'Français' }).check();
+    await shot('2a-questions');
+    await click('Envoyer les réponses');
+
+    // Le plan s'affiche mis en forme : le tableau Markdown est un vrai tableau.
+    const card = page.locator('.card-plan');
+    await card.getByRole('table').waitFor({ timeout: 60_000 });
+    expect(await card.getByRole('columnheader').allInnerTexts()).toEqual(['Rôle', 'Tâche']);
+    expect(await card.getByRole('cell').allInnerTexts()).toEqual(['developer', 'écrire hello.gd']);
+    await shot('2b-plan');
+    expect(existsSync(hello)).toBe(false);
+    await click('Modifier le texte');
+    expect(await page.getByLabel('Plan proposé').inputValue()).toBe(PLAN);
+    await page.getByLabel('Plan proposé').fill(`${PLAN}\n\nEn français.`);
+    // La fenêtre elle-même ne doit jamais défiler : seuls ses panneaux le font.
+    expect(await page.evaluate(() => {
+      const root = document.documentElement;
+      return [root.scrollWidth - root.clientWidth, root.scrollHeight - root.clientHeight];
+    })).toEqual([0, 0]);
+    await click('Valider ma version et lancer');
+
+    await see('Le script hello est prêt.');
+    await page.getByText(/travaille…/).waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'hello.gd' }).waitFor();
+    expect(readFileSync(path.join(parent, 'cristaux/docs/PLAN.md'), 'utf8')).toContain('En français.');
+    await page.locator('.card-plan').waitFor({ state: 'detached' });
+    await shot('2-equipe');
+    await click('Annuler la dernière demande');
+    await expect.poll(() => existsSync(hello)).toBe(false);
+  });
+
+  it('redimensionne les colonnes latérales et s’en souvient', async () => {
+    const width = (selector: string) => page.locator(selector).evaluate((el) => el.getBoundingClientRect().width);
+    const drag = async (name: string, dx: number) => {
+      const box = (await page.getByRole('separator', { name }).boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + 100);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + dx, box.y + 100, { steps: 5 });
+      await page.mouse.up();
+    };
+    await drag('Largeur de la colonne de gauche', 100);
+    await drag('Largeur de la colonne de droite', -200);
+    expect(await width('.workspace > aside')).toBe(360);
+    expect(await width('.workspace > .chat')).toBe(580);
+    await shot('2c-colonnes');
+
+    // Bornes, clavier, et retour à la taille d'origine.
+    await drag('Largeur de la colonne de gauche', -900);
+    expect(await width('.workspace > aside')).toBe(180);
+    await page.getByRole('separator', { name: 'Largeur de la colonne de gauche' }).press('ArrowRight');
+    expect(await width('.workspace > aside')).toBe(200);
+    await page.getByRole('separator', { name: 'Largeur de la colonne de gauche' }).dblclick();
+    expect(await width('.workspace > aside')).toBe(260);
+
+    await click('← Projets');
+    await click(/Cristaux/);
+    await see('← Projets');
+    expect(await width('.workspace > .chat')).toBe(580);
+  });
+
+  it('vérifie le projet avec Godot', async () => {
+    await click('Vérifier');
+    await see('Vérification : aucune erreur.');
+  });
+
+  it('importe un modèle et l’affiche en 3D', async () => {
+    await answer([path.join(sources, 'triangle.gltf')]);
+    await click('Importer des assets…');
+    await page.locator('.model canvas').waitFor();
+    await page.locator('.model p').waitFor({ state: 'detached', timeout: 30_000 });
+    await expect.poll(redPixels, { timeout: 15_000 }).toBeGreaterThan(1000);
+    await shot('3-modele');
+  });
+
+  it('affiche un FBX externe avec sa texture', async () => {
+    await answer([await texturedFbx()]);
+    await click('Importer des assets…');
+    await see(/caisse\.fbx/);
+    await page.locator('.model p').waitFor({ state: 'detached', timeout: 30_000 });
+    await expect.poll(redPixels, { timeout: 15_000 }).toBeGreaterThan(1000);
+    await shot('3b-fbx');
+  });
+
+  it('montre les captures faites par les agents', async () => {
+    const turns: Block[] = [
+      { type: 'tool_use', name: 'mcp__studio__blender_preview', input: { model: 'assets/external/caisse/caisse.fbx' } },
+      { type: 'text', text: 'Le modèle est correct.' },
+    ];
+    fake.script = () => [turns.shift() ?? { type: 'text', text: 'fin' }];
+    await page.getByLabel('Parler à').selectOption('artist');
+    await page.getByLabel('Votre demande').fill('Vérifie la caisse');
+    await click('Envoyer');
+    // La miniature apparaît dans le chat pendant le travail, puis dans l'onglet.
+    const thumbnail = page.locator('.chat .thumbnail img');
+    await thumbnail.waitFor({ timeout: 60_000 });
+    await expect.poll(() => thumbnail.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(512);
+    await see('Le modèle est correct.');
+    await click('Captures');
+    await page.locator('.captures .thumbnail').click();
+    await expect.poll(() => page.locator('.media.capture img').evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(512);
+    const probe = () => page.evaluate(() => Promise.race([
+      new Promise<string>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done('images produites')))),
+      new Promise<string>((done) => setTimeout(() => done('aucune image'), 3000)),
+    ]));
+    console.log('DIAG', await probe());
+    const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0]!.webContents.capturePage()).toPNG().toString('base64'));
+    (await import('node:fs')).writeFileSync('/tmp/claude-1000/s/139104601442/scratchpad/shots/3c-captures.png', Buffer.from(png, 'base64'));
+    console.log('DIAG capturePage', png.length);
+    await click('Fichiers');
+    await page.getByLabel('Parler à').selectOption('director');
+  });
+
+  it('puise dans la bibliothèque partagée', async () => {
+    await click('Réglages');
+    await page.getByLabel('Bibliothèque d’assets partagée').fill(library);
+    await click('Enregistrer');
+    await click('Bibliothèque');
+    await click('icones/etoile.svg');
+    await expect.poll(() => page.locator('.media img').evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(64);
+    await click('Ajouter');
+    await expect.poll(() => existsSync(path.join(parent, 'cristaux/assets/library/icones/etoile.svg'))).toBe(true);
+    await shot('4-bibliotheque');
+  });
+
+  it('passe d’un projet à l’autre en gardant les conversations', async () => {
+    await click('← Projets');
+    await create('Plateforme', '2d');
+    await see(/Décrivez ce que vous voulez/);
+    await click('← Projets');
+    await page.getByRole('button', { name: /Plateforme/ }).waitFor();
+    await shot('5-accueil');
+    await click(/Cristaux/);
+    await see('Le script hello est prêt.');
+    expect(problems).toEqual([]);
+  });
+});
