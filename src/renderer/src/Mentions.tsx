@@ -1,11 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { FileNode } from '../../shared/api';
 
 const MAX = 8;
-
-/** Chemins de l'arborescence ; les dossiers finissent par « / ». */
-export const flatten = (nodes: FileNode[]): string[] =>
-  nodes.flatMap((node) => (node.children ? [`${node.path}/`, ...flatten(node.children)] : [node.path]));
 
 /** Chemins contenant la recherche, ceux dont le nom correspond en premier. */
 function search(paths: string[], query: string): string[] {

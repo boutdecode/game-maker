@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync, chmodSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { History } from '../src/core/project/history';
@@ -24,15 +24,29 @@ describe('service de l’application', () => {
 
   it('liste les fichiers visibles et protège les dossiers internes', async () => {
     const { studio } = await setup();
-    const names = (await studio.tree()).map((node) => node.name);
+    const names = (await studio.folder('')).nodes.map((node) => node.name);
     expect(names).toContain('project.godot');
     expect(names.some((name) => name.startsWith('.'))).toBe(false);
-    const all = (await studio.tree(true)).map((node) => node.name);
+    const all = (await studio.folder('', true)).nodes.map((node) => node.name);
     expect(all).toContain('.gamemaker');
     expect(all).not.toContain('.git');
     await expect(studio.writeFile('.gamemaker/state.json', '{}')).rejects.toThrow(/protégé/);
     await expect(studio.writeFile('../ailleurs', 'x')).rejects.toThrow(/hors/);
     await expect(studio.readFile('/etc/passwd')).rejects.toThrow(/hors/);
+  });
+
+  it('lit l’arbre niveau par niveau, avec une limite par dossier', async () => {
+    const { studio, project } = await setup();
+    mkdirSync(path.join(project.dir, 'gros/sous'), { recursive: true });
+    for (let i = 0; i < 250; i++) writeFileSync(path.join(project.dir, `gros/f${i}.txt`), '');
+    writeFileSync(path.join(project.dir, 'gros/sous/fond.txt'), '');
+    const first = await studio.folder('gros');
+    expect(first.nodes).toHaveLength(200);
+    expect(first.nodes[0]).toEqual({ path: 'gros/sous', name: 'sous', dir: true });
+    expect(first.rest).toBe(51);
+    expect((await studio.folder('gros', false, 400)).rest).toBe(0);
+    expect(await studio.paths()).toEqual(expect.arrayContaining(['gros/', 'gros/sous/', 'gros/sous/fond.txt']));
+    await expect(studio.folder('..')).rejects.toThrow(/hors/);
   });
 
   it('lance le jeu, relaie sa sortie et signale l’arrêt', async () => {

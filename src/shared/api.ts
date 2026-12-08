@@ -87,7 +87,14 @@ export interface FileNode {
   /** Chemin relatif au projet, avec des « / ». */
   path: string;
   name: string;
-  children?: FileNode[];
+  dir: boolean;
+}
+
+/** Un niveau de l'arbre des fichiers. */
+export interface Folder {
+  nodes: FileNode[];
+  /** Entrées laissées de côté par la limite. */
+  rest: number;
 }
 
 export type StudioEvent =
@@ -108,7 +115,9 @@ export interface StudioApi {
   removeProject(id: string): Promise<void>;
   openProject(id: string): Promise<Workspace>;
   refresh(): Promise<Workspace>;
-  tree(hidden?: boolean): Promise<FileNode[]>;
+  folder(dir: string, hidden?: boolean, limit?: number): Promise<Folder>;
+  /** Fichiers et dossiers du projet, sans les masqués ; les dossiers finissent par « / ». */
+  paths(): Promise<string[]>;
   captures(): Promise<Capture[]>;
   history(): Promise<HistoryLine[]>;
   commitDetail(hash: string): Promise<CommitDetail>;
@@ -159,7 +168,7 @@ export interface StudioApi {
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   status: true, getSettings: true, saveSettings: true, activity: true,
   listProjects: true, createProject: true, importProject: true, removeProject: true,
-  openProject: true, refresh: true, tree: true, captures: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
+  openProject: true, refresh: true, folder: true, paths: true, captures: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
   newChat: true, renameChat: true, closeChat: true, send: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
   openGodot: true, openBlender: true, importAssets: true,
   buildInfo: true, build: true, stopBuild: true, installTemplates: true, openBuildFolder: true,

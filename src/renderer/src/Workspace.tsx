@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Activity, FileNode, Idea, RoleId, Status, Workspace as Opened } from '../../shared/api';
+import type { Activity, Idea, RoleId, Status, Workspace as Opened } from '../../shared/api';
 import { Build } from './Build';
 import { Captures } from './Captures';
 import { Chat } from './Chat';
@@ -9,7 +9,6 @@ import { Commit, History } from './History';
 import { Ideas } from './Ideas';
 import { Library } from './Library';
 import { Markdown } from './Markdown';
-import { flatten } from './Mentions';
 import { NewAsset } from './NewAsset';
 import { Preview } from './Preview';
 import { Resizer, usePanels } from './Resizer';
@@ -31,11 +30,10 @@ type Selection = { host: 'project' | 'library' | 'git'; path: string };
 export function Workspace({ opened, activity, status, onClose, onSettings, onError }: Props) {
   const { project } = opened;
   const [data, setData] = useState(opened);
-  const [tree, setTree] = useState<FileNode[]>([]);
+  /** Pour les références « @ » : tout le projet, pas seulement les dossiers ouverts. */
+  const [paths, setPaths] = useState<string[]>([]);
   const [version, setVersion] = useState(0);
   const [showHidden, setShowHidden] = useState(() => localStorage.getItem('gm.hidden') === '1');
-  /** Arbre avec les fichiers masqués ; les références « @ » gardent l'arbre sans eux. */
-  const [fullTree, setFullTree] = useState<FileNode[] | null>(null);
   const [tab, setTab] = useState<Tab>('files');
   const [selection, setSelection] = useState<Selection | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
@@ -85,7 +83,7 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
 
   useEffect(() => {
     let stale = false;
-    window.gm.tree().then((nodes) => !stale && setTree(nodes)).catch(onError);
+    window.gm.paths().then((list) => !stale && setPaths(list)).catch(onError);
     window.gm.ideas().then((list) => !stale && setIdeas(list)).catch(onError);
     window.gm.refresh()
       .then((fresh) => !stale && setData((current) => ({
@@ -99,12 +97,6 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
       .then((parts) => !stale && setNotes(parts.filter(Boolean).join('\n')));
     return () => { stale = true; };
   }, [version, activity.runs.length, onError]);
-
-  useEffect(() => {
-    let stale = false;
-    if (showHidden) window.gm.tree(true).then((nodes) => !stale && setFullTree(nodes)).catch(onError);
-    return () => { stale = true; };
-  }, [showHidden, version, activity.runs.length, onError]);
 
   const toggleHidden = (value: boolean) => {
     localStorage.setItem('gm.hidden', value ? '1' : '0');
@@ -245,7 +237,8 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
               <button disabled={tabBusy} onClick={() => setCreating(true)}>Nouvel asset…</button>
               <button onClick={importAssets}>Importer des assets…</button>
             </div>
-            <Tree project={project.id} nodes={(showHidden && fullTree) || tree} selected={selection?.host === 'project' ? selection.path : null} onSelect={(path) => select({ host: 'project', path })} />
+            <Tree project={project.id} hidden={showHidden} revision={`${version}.${activity.runs.length}`} onError={onError}
+              selected={selection?.host === 'project' ? selection.path : null} onSelect={(path) => select({ host: 'project', path })} />
             <label className="show-hidden">
               <input type="checkbox" checked={showHidden} onChange={(e) => toggleHidden(e.target.checked)} />
               Afficher les fichiers masqués
@@ -290,11 +283,11 @@ export function Workspace({ opened, activity, status, onClose, onSettings, onErr
       </footer>
 
       <Chat chats={data.chats} active={active} onSelect={setActive} onNew={newChat} onRename={renameChat} onClose={closeChat}
-        idea={ideas.find((idea) => idea.chat === active)} role={roles[active] ?? 'director'} onRole={setRole} paths={flatten(tree)} activity={activity} costUsd={data.costUsd}
+        idea={ideas.find((idea) => idea.chat === active)} role={roles[active] ?? 'director'} onRole={setRole} paths={paths} activity={activity} costUsd={data.costUsd}
         subscription={status?.claude.subscription ?? false} onOpenFile={openFile} onError={onError} />
 
       {creating && (
-        <NewAsset paths={flatten(tree)} selected={selection?.host === 'project' ? selection.path : null}
+        <NewAsset paths={paths} selected={selection?.host === 'project' ? selection.path : null}
           busy={tabBusy} onCreate={create} onClose={() => setCreating(false)} onError={onError} />
       )}
 

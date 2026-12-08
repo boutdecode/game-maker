@@ -19,12 +19,13 @@ import { godotVersion, hasTemplate, installTemplates, outputFile, parsePresets, 
 import { findXvfb, Godot, parseErrors } from '../core/tools/godot';
 import { locateTools } from '../core/tools/locate';
 import type {
-  Activity, AssetType, BuildInfo, BuildResult, ChatItem, ChatTab, FileNode, GameKind, Idea, IdeaDraft, IdeaStatus, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
+  Activity, AssetType, BuildInfo, BuildResult, ChatItem, ChatTab, Folder, GameKind, Idea, IdeaDraft, IdeaStatus, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
 } from '../shared/api';
 
 const MAX_TEXT = 2_000_000;
 const AUTOSAVE_MS = 5 * 60_000;
 const HIDDEN = /^\.|\.(import|uid)$/;
+const MAX_PATHS = 50_000;
 const CHAT_ID = /^c\d+$/;
 const NEW_CHAT = 'Nouveau chat';
 
@@ -230,18 +231,33 @@ export class Studio implements StudioApi {
   // --- Fichiers ---------------------------------------------------------
 
   /** `hidden` ajoute les fichiers masqués ; le dépôt git reste toujours à part. */
-  async tree(hidden = false): Promise<FileNode[]> {
-    const root = this.project().dir;
-    let count = 0;
-    const walk = (dir: string): FileNode[] =>
-      readdirSync(path.join(root, dir), { withFileTypes: true })
-        .filter((entry) => (hidden ? entry.name !== '.git' : !HIDDEN.test(entry.name)) && !entry.isSymbolicLink() && count++ < 5000)
-        .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
-        .map((entry) => {
-          const rel = dir ? `${dir}/${entry.name}` : entry.name;
-          return { path: rel, name: entry.name, children: entry.isDirectory() ? walk(rel) : undefined };
-        });
-    return walk('');
+  async folder(dir: string, hidden = false, limit = 200): Promise<Folder> {
+    const entries = this.entries(dir, hidden);
+    const nodes = entries.slice(0, limit)
+      .map((entry) => ({ path: dir ? `${dir}/${entry.name}` : entry.name, name: entry.name, dir: entry.isDirectory() }));
+    return { nodes, rest: entries.length - nodes.length };
+  }
+
+  /** Parcours en largeur : la limite ne coupe que les niveaux les plus profonds. */
+  async paths(): Promise<string[]> {
+    const found: string[] = [];
+    const queue = [''];
+    for (let next = 0; next < queue.length && found.length < MAX_PATHS; next++) {
+      const dir = queue[next]!;
+      for (const entry of this.entries(dir, false).slice(0, MAX_PATHS - found.length)) {
+        const rel = dir ? `${dir}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) queue.push(rel);
+        found.push(entry.isDirectory() ? `${rel}/` : rel);
+      }
+    }
+    return found;
+  }
+
+  /** Contenu d'un dossier du projet, dossiers d'abord, sans les liens symboliques. */
+  private entries(dir: string, hidden: boolean) {
+    return readdirSync(resolveInside(this.project().dir, dir || '.'), { withFileTypes: true })
+      .filter((entry) => (hidden ? entry.name !== '.git' : !HIDDEN.test(entry.name)) && !entry.isSymbolicLink())
+      .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
   }
 
   async captures() {

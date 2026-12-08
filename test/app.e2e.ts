@@ -114,6 +114,8 @@ const PLAN = '## Plan\n\n| Rôle | Tâche |\n|---|---|\n| developer | écrire he
 describe('application', () => {
   it('crée un projet et enregistre un fichier modifié', async () => {
     await create('Cristaux', '3d');
+    await click('▸ scenes');
+    await click('▸ scripts');
     await click('main.gd');
     await page.locator('.view-lines').getByText('_ready').waitFor();
     await page.locator('.view-lines').click();
@@ -177,7 +179,7 @@ describe('application', () => {
     await click('Fichiers');
   });
 
-  it('redimensionne la console, garde les dossiers repliés et ouvre le dossier du projet', async () => {
+  it('redimensionne la console, mémorise les dossiers et ouvre le dossier du projet', async () => {
     const height = () => page.locator('.workspace > footer').evaluate((el) => el.getBoundingClientRect().height);
     const handle = page.getByRole('separator', { name: 'Hauteur de la console' });
     const box = (await handle.boundingBox())!;
@@ -190,14 +192,14 @@ describe('application', () => {
     expect(await height()).toBe(290);
 
     await click('▾ scripts');
-    await click('▾ assets');
+    await click('▸ assets');
     await click('← Projets');
     await click(/Cristaux/);
     await see('← Projets');
     expect(await height()).toBe(290);
     // L'inverse remet l'arbre et la console comme les tests suivants les attendent.
     await click('▸ scripts');
-    await click('▸ assets');
+    await click('▾ assets');
     await handle.dblclick();
     expect(await height()).toBe(170);
 
@@ -335,7 +337,9 @@ describe('application', () => {
 
   it('demande à un agent de modifier l’asset affiché', async () => {
     fake.script = () => [{ type: 'text', text: 'Poignée ajoutée.' }];
+    await click('▸ assets');
     await click('▸ external');
+    await click('▸ caisse');
     await click('caisse.fbx');
     const agent = page.getByLabel('Agent', { exact: true });
     expect(await agent.inputValue()).toBe('artist');
