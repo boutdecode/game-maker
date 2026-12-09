@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { resolveInside } from '../paths';
 import { PROTECTED_DIRS } from '../protected';
-import { EVERYWHERE, PLANNING_TOOLS, ROLES, type Role, type RoleId } from './roles';
+import { ownersOf, PLANNING_TOOLS, ROLES, WRITES_EVERYWHERE, type Role, type RoleId } from './roles';
 
 export const STUDIO_PREFIX = 'mcp__studio__';
 /** Offert à l'agent principal de toute demande qui modifie le projet, quel que soit son rôle. */
@@ -16,7 +16,18 @@ export function relative(projectDir: string, target: string): string {
 export function canWrite(role: Role, projectDir: string, target: string): boolean {
   const rel = relative(projectDir, target);
   if (PROTECTED_DIRS.some((dir) => rel === dir || rel.startsWith(`${dir}/`))) return false;
-  return role.writes.some((entry) => entry === EVERYWHERE || (entry.endsWith('/') ? rel.startsWith(entry) : rel === entry));
+  if (role.id === WRITES_EVERYWHERE) return true;
+  const owners = ownersOf(rel);
+  return owners.length === 0 || owners.some((owner) => owner.id === role.id);
+}
+
+/** Pourquoi le rôle ne peut pas écrire ce chemin (dossier protégé ou zone d'un autre rôle). */
+function denial(role: Role, projectDir: string, target: string): string {
+  const rel = relative(projectDir, target);
+  if (PROTECTED_DIRS.some((dir) => rel === dir || rel.startsWith(`${dir}/`))) {
+    return `Dossiers protégés, en lecture seule : ${PROTECTED_DIRS.join(', ')}.`;
+  }
+  return `${rel} est réservé à : ${ownersOf(rel).map((owner) => owner.title).join(', ')}. ${role.title} ne peut pas y écrire ; demande-le à ce rôle.`;
 }
 
 /**
@@ -58,9 +69,7 @@ export function checkToolUse(
     if (tool === 'Write' || tool === 'Edit') {
       const file = text('file_path');
       if (file && canWrite(role, projectDir, file)) return null;
-      return role.writes.includes(EVERYWHERE)
-        ? `Dossiers protégés, en lecture seule : ${PROTECTED_DIRS.join(', ')}.`
-        : `${role.title} ne peut écrire que dans : ${role.writes.join(', ')}.`;
+      return file ? denial(role, projectDir, file) : 'Chemin du fichier manquant.';
     }
     if (tool === 'Agent' || tool === 'Task') {
       if (role.id !== 'director') return 'Seul le chef de projet peut déléguer.';

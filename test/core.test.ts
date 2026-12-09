@@ -180,8 +180,30 @@ describe('garde-fou', () => {
     for (const file of ['.git/config', '.gamemaker/state.json', 'assets/external/a.fbx', 'assets/library/a.png']) {
       expect(write('developer', file), file).toMatch(/protégés/);
     }
-    expect(write('artist', 'scripts/player.gd')).toMatch(/Graphiste/);
     expect(write('director', 'docs/TASKS.md')).toBeNull();
+  });
+
+  it('laisse écrire partout hors des zones réservées aux autres rôles', () => {
+    for (const file of ['scripts/audio_bus.gd', 'scenes/main.tscn', 'default_bus_layout.tres']) {
+      expect(write('sound', file), file).toBeNull();
+      expect(write('artist', file), file).toBeNull();
+    }
+    expect(write('director', 'docs/NOTES.md')).toBeNull();
+    expect(write('sound', 'docs/ASSETS.md')).toBeNull();
+    expect(write('artist', 'docs/ASSETS.md')).toBeNull();
+    expect(write('level', 'data/levels/1.json')).toBeNull();
+    expect(write('designer', 'data/balance.json')).toBeNull();
+    expect(write('sound', 'assets/source/audio/a.py')).toBeNull();
+  });
+
+  it('réserve certaines zones à leur rôle et le dit', () => {
+    expect(write('sound', 'docs/GDD.md')).toMatch(/réservé à : Game designer/);
+    expect(write('sound', 'assets/models/a.gltf')).toMatch(/Graphiste/);
+    expect(write('artist', 'assets/source/audio/a.py')).toMatch(/Sound designer/);
+    expect(write('designer', 'data/levels/1.json')).toMatch(/Level designer/);
+    expect(write('director', 'docs/BUGS.md')).toMatch(/Testeur/);
+    expect(write('tester', 'docs/TASKS.md')).toMatch(/Chef de projet/);
+    expect(write('sound', 'project.godot')).toMatch(/Développeur/);
   });
 
   it('refuse les évasions de chemin', () => {

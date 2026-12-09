@@ -259,7 +259,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
 
   const builtins = planning ? READ_ONLY : team ? [...BUILTINS, 'Agent'] : BUILTINS;
   const allowed: readonly string[] = planning ? [...PLANNING_TOOLS, 'library_search'] : role.tools;
-  const prompt = systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT, writes: ['rien (mode plan)'] } : role, project.kind, memory);
+  const prompt = systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT } : role, project.kind, memory, planning);
   return {
     pathToClaudeCodeExecutable: request.claude,
     cwd: project.dir,

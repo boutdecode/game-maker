@@ -5,7 +5,7 @@ import { kindOf } from './util';
 
 export type OnAsk = (role: RoleId, request: string) => Promise<void>;
 
-/** Agent proposé : le Développeur pour un script, le spécialiste d'un asset, sinon celui qui peut écrire le fichier. */
+/** Agent proposé : le Développeur pour un script, le spécialiste d'un asset, sinon celui à qui la zone du fichier est réservée. */
 export function suggested(file: string): RoleId {
   if (/\.(py|gd|gdshader)$/i.test(file)) return 'developer';
   const kind = kindOf(file);
@@ -13,7 +13,7 @@ export function suggested(file: string): RoleId {
   if (kind === 'sound') return 'sound';
   // Le dossier le plus précis l'emporte : scenes/levels/ avant scenes/.
   const [best] = TEAM
-    .flatMap((role) => role.writes.map((entry) => ({ id: role.id, entry })))
+    .flatMap((role) => role.owns.map((entry) => ({ id: role.id, entry })))
     .filter(({ entry }) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry))
     .sort((a, b) => b.entry.length - a.entry.length);
   return best?.id ?? 'developer';
