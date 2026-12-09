@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkToolUse } from '../src/core/agent/guard';
+import { deleteFiles } from '../src/core/tools/files';
 import { importTargets } from '../src/core/tools/godot';
 import { findTexture } from '../src/core/library/dependencies';
 import { AssetLibrary } from '../src/core/library/library';
@@ -241,6 +242,21 @@ describe('garde-fou', () => {
     expect(checkToolUse('designer', 'mcp__studio__godot_reimport', {}, dir)).not.toBeNull();
   });
 
+  it('laisse supprimer ce que le rôle peut écrire, et rien d’autre', () => {
+    const remove = (role: string, paths: unknown) => checkToolUse(role, 'mcp__studio__file_delete', { paths }, dir);
+    expect(remove('artist', ['assets/sprites/debug/a.png', 'docs/_rangee.tmp', 'arms_inspect.py'])).toBeNull();
+    expect(remove('tester', ['scripts/sonde.gd'])).toBeNull();
+    expect(remove('developer', ['docs/GDD.md'])).toBeNull();
+    for (const file of ['.gamemaker/state.json', 'assets/library/a.png', '.git/config']) {
+      expect(remove('developer', [file]), file).toMatch(/protégés/);
+    }
+    expect(remove('developer', ['project.godot'])).toMatch(/project.godot/);
+    expect(remove('sound', ['assets/a.png', 'docs/GDD.md'])).toMatch(/Game designer/);
+    expect(remove('developer', ['../x'])).not.toBeNull();
+    expect(remove('developer', [])).not.toBeNull();
+    expect(remove('developer', undefined)).not.toBeNull();
+  });
+
   it('réserve les outils d’image au graphiste', () => {
     for (const tool of ['mcp__studio__image_build', 'mcp__studio__svg_preview']) {
       expect(checkToolUse('artist', tool, {}, dir)).toBeNull();
@@ -357,5 +373,33 @@ describe('messages de commit', () => {
     expect(conventional('Corrige la caméra')).toBe('fix: corrige la caméra');
     expect(conventional('HUD de vie')).toBe('feat: HUD de vie');
     expect(conventional('refactor(player): sépare le saut')).toBe('refactor(player): sépare le saut');
+  });
+});
+
+describe('suppression de fichiers', () => {
+  it('supprime les fichiers, leurs compagnons et les dossiers laissés vides', async () => {
+    const { dir } = await newProject();
+    put(dir, 'assets/sprites/debug/a.png', 'x');
+    put(dir, 'assets/sprites/debug/a.png.import', 'x');
+    put(dir, 'assets/sprites/debug/b.png', 'x');
+    put(dir, 'assets/sprites/garde.png', 'x');
+    put(dir, 'docs/_rangee.tmp', 'x');
+    put(dir, 'assets/models/m.gltf', '{}');
+    put(dir, 'assets/models/m.bin', 'x');
+    mkdirSync(path.join(dir, 'vide'));
+
+    const result = deleteFiles(dir, [
+      'assets/sprites/debug/a.png', 'assets/sprites/debug/b.png', 'docs/_rangee.tmp', 'assets/models/m.gltf',
+      'absent.txt', 'vide', '../dehors', '.',
+    ]);
+    expect(result.deleted).toEqual([
+      'assets/sprites/debug/a.png', 'assets/sprites/debug/a.png.import', 'assets/sprites/debug/b.png',
+      'docs/_rangee.tmp', 'assets/models/m.gltf', 'assets/models/m.bin',
+    ]);
+    expect(result.errors).toHaveLength(4);
+    expect(existsSync(path.join(dir, 'assets/sprites/debug'))).toBe(false);
+    expect(existsSync(path.join(dir, 'assets/sprites/garde.png'))).toBe(true);
+    expect(existsSync(path.join(dir, 'docs'))).toBe(true);
+    expect(existsSync(path.join(dir, 'vide'))).toBe(true);
   });
 });

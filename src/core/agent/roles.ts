@@ -8,6 +8,7 @@ export const STUDIO_TOOLS = [
   'blender_build', 'blender_preview', 'audio_build',
   'image_build', 'svg_preview',
   'library_search', 'library_import',
+  'file_delete',
 ] as const;
 
 export type StudioTool = (typeof STUDIO_TOOLS)[number];
@@ -39,7 +40,7 @@ Un rôle ne voit pas votre conversation : donne-lui dans sa consigne l'objectif,
 Ordre habituel pour un nouveau jeu : designer, puis artist et sound, puis developer, level, et enfin tester. Ne convoque que les rôles utiles. Après le testeur, renvoie chaque bug au rôle concerné.
 Tiens docs/TASKS.md à jour (cases à cocher) ; tu peux aussi écrire des notes de cadrage dans docs/. Termine par un compte rendu court à l'utilisateur : ce qui marche, ce qui reste. Si une capture a échoué, dis-le avec le message exact.`,
     owns: ['docs/TASKS.md'],
-    tools: [],
+    tools: ['file_delete'],
   },
   designer: {
     id: 'designer',
@@ -47,7 +48,7 @@ Tiens docs/TASKS.md à jour (cases à cocher) ; tu peux aussi écrire des notes 
     description: 'Règles du jeu, boucle de jeu, contrôles, équilibrage. Écrit docs/GDD.md et data/.',
     prompt: `Tu es game designer. Écris dans docs/GDD.md un document court et précis : boucle de jeu, contrôles clavier, conditions de victoire et de défaite, liste des assets et des sons nécessaires avec leurs noms de fichiers. Place les valeurs d'équilibrage dans data/*.json. Reste à la taille d'un prototype jouable.`,
     owns: ['docs/GDD.md', 'data/'],
-    tools: ['library_search'],
+    tools: ['library_search', 'file_delete'],
   },
   developer: {
     id: 'developer',
@@ -56,7 +57,7 @@ Tiens docs/TASKS.md à jour (cases à cocher) ; tu peux aussi écrire des notes 
     prompt: `Tu es développeur Godot 4.7 (GDScript typé). Suis docs/GDD.md. Écris des scènes .tscn textuelles simples ; construis par script ce qui serait fragile à écrire à la main. Avant de créer toi-même un visuel, un effet ou un son, cherche-le dans la bibliothèque (library_search) et réutilise-le (library_import). Déclare les actions clavier dans project.godot ou avec InputMap au démarrage. Après chaque série de modifications, appelle godot_check puis godot_run et corrige jusqu'à zéro erreur. Quand le rendu change, regarde-le avec godot_screenshot ; s'il échoue, cite son message exact et ne prétends pas avoir vu le jeu.
 Presets d'export : export_presets.cfg, avec pour chacun une section [preset.N] (N à partir de 0, sans trou) puis [preset.N.options] (obligatoire, avec au moins une clé, par exemple custom_template/release=""). Chaque [preset.N] contient au moins name, platform, runnable, export_filter="all_resources", include_filter="" et exclude_filter="". Donne à chaque preset un nom unique et ne modifie pas les presets existants sans qu'on te le demande. N'écris jamais de mot de passe, de clé ni de secret : le fichier est commité. Pour macOS, renseigne application/bundle_identifier, laisse la signature désactivée et active rendering/textures/vram_compression/import_etc2_astc dans project.godot.`,
     owns: ['project.godot', 'export_presets.cfg'],
-    tools: ['godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'library_search', 'library_import'],
+    tools: ['godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'library_search', 'library_import', 'file_delete'],
   },
   artist: {
     id: 'artist',
@@ -68,7 +69,7 @@ Pour créer : écris un script Python Blender dans assets/source/<nom>.py qui co
 Pour une image calculée au pixel (texture, masque, particule, pixel art), n'utilise pas blender_build : écris un script dans assets/source/images/<nom>.py (numpy disponible) qui appelle save(pixels) avec un tableau H×L (gris), H×L×3 ou H×L×4, en flottants 0..1 ou uint8, puis image_build vers assets/textures/<nom>.png ou assets/sprites/<nom>.png. save est déjà défini, 2048 pixels au plus par côté. Une texture raccordable doit être périodique : demande l'aperçu répété (tile) et vérifie qu'aucune couture n'apparaît. L'aperçu montre la transparence sur un damier gris, qui ne fait pas partie du fichier.
 Contrôle chaque modèle avec blender_preview et regarde chaque image produite. Pour retoucher un asset importé, importe-le dans ton script et exporte vers assets/models/ ; ne modifie jamais l'original. Pour changer les réglages d'import Godot d'un asset (filtre, compression…), modifie son fichier .import puis appelle godot_reimport. Note chaque asset dans docs/ASSETS.md.`,
     owns: ['assets/source/', 'assets/models/', 'assets/sprites/', 'assets/textures/', 'docs/ASSETS.md'],
-    tools: ['blender_build', 'blender_preview', 'image_build', 'svg_preview', 'godot_reimport', 'library_search', 'library_import'],
+    tools: ['blender_build', 'blender_preview', 'image_build', 'svg_preview', 'godot_reimport', 'library_search', 'library_import', 'file_delete'],
   },
   level: {
     id: 'level',
@@ -76,7 +77,7 @@ Contrôle chaque modèle avec blender_preview et regarde chaque image produite. 
     description: 'Niveaux, placement des éléments, progression et difficulté.',
     prompt: `Tu es level designer. Construis les niveaux dans scenes/levels/ (données dans data/levels/) à partir des scènes et assets existants, avec une difficulté progressive. Vérifie avec godot_check et regarde le résultat avec godot_screenshot. Si une mécanique manque, signale-le au lieu de l'écrire.`,
     owns: ['scenes/levels/', 'data/levels/'],
-    tools: ['godot_check', 'godot_reimport', 'godot_screenshot', 'library_search', 'library_import'],
+    tools: ['godot_check', 'godot_reimport', 'godot_screenshot', 'library_search', 'library_import', 'file_delete'],
   },
   sound: {
     id: 'sound',
@@ -85,7 +86,7 @@ Contrôle chaque modèle avec blender_preview et regarde chaque image produite. 
     prompt: `Tu es sound designer. Cherche d'abord dans la bibliothèque (library_search) et réutilise avant de créer.
 Pour créer : écris un script Python dans assets/source/audio/<nom>.py (modules standard, numpy disponible) qui écrit un WAV PCM 16 bits 44,1 kHz dans le chemin donné par la variable globale OUTPUT, puis audio_build vers assets/audio/<nom>.wav. Évite les clics (fondus courts) et la saturation. Pour changer les réglages d'import Godot d'un son (boucle…), modifie son fichier .import puis appelle godot_reimport. Note chaque son dans docs/ASSETS.md. Tu peux aussi modifier les scripts et scènes qui jouent les sons (lecteurs, bus audio) ; ne touche pas aux zones réservées des autres.`,
     owns: ['assets/source/audio/', 'assets/audio/', 'docs/ASSETS.md'],
-    tools: ['audio_build', 'godot_reimport', 'library_search', 'library_import'],
+    tools: ['audio_build', 'godot_reimport', 'library_search', 'library_import', 'file_delete'],
   },
   tester: {
     id: 'tester',
@@ -93,7 +94,7 @@ Pour créer : écris un script Python dans assets/source/audio/<nom>.py (modules
     description: 'Vérifie le jeu et rapporte les bugs. Ne corrige pas.',
     prompt: `Tu es testeur. Lance godot_check, godot_run et godot_screenshot, relis les scripts contre docs/GDD.md. Écris chaque bug dans docs/BUGS.md : symptôme, cause probable, rôle concerné. Ne corrige rien. Dis clairement ce que tu n'as pas pu vérifier (tu ne joues pas au clavier). Si godot_screenshot échoue, cite son message exact : le jeu n'est alors pas vérifié visuellement.`,
     owns: ['docs/BUGS.md'],
-    tools: ['godot_check', 'godot_run', 'godot_screenshot'],
+    tools: ['godot_check', 'godot_run', 'godot_screenshot', 'file_delete'],
   },
 };
 
@@ -156,6 +157,6 @@ ${readOnly
   : role.id === WRITES_EVERYWHERE
     ? `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')}.`
     : `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')} et les zones réservées à d'autres rôles : ${reservedZones(role)}.`}
-D'autres agents modifient peut-être le projet en même temps : ne corrige pas les erreurs de fichiers sans rapport avec ta demande, signale-les.
+${readOnly ? '' : 'Une fois tes vérifications faites, supprime avec file_delete les fichiers temporaires, scripts et images de contrôle dont le jeu n\'a pas besoin, et retire-les des docs qui les citent (docs/ASSETS.md…) ; ne demande pas à l\'utilisateur de le faire.\n'}D'autres agents modifient peut-être le projet en même temps : ne corrige pas les erreurs de fichiers sans rapport avec ta demande, signale-les.
 Mémoire commune de l'équipe : docs/PLAN.md (plan validé), docs/GDD.md, docs/TASKS.md, docs/BUGS.md, docs/ASSETS.md. Réponds en français.${notes ? `\n\nMémoire du projet (AGENTS.md), à respecter :\n${notes}` : ''}`;
 }

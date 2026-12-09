@@ -155,6 +155,21 @@ describe('équipe d’agents', () => {
     );
     await run('Ajoute la course');
     expect(last()).toBe('feat: ajoute la course\n\nLe joueur court.');
+
+    // Ménage : la suppression passe par l'outil, le garde et le commit de la demande.
+    turns.push(
+      { type: 'tool_use', name: 'mcp__studio__file_delete', input: { paths: ['scripts/course.gd', '.gamemaker/state.json'] } },
+      { type: 'tool_use', name: 'mcp__studio__file_delete', input: { paths: ['scripts/course.gd'] } },
+      { type: 'tool_use', name: 'mcp__studio__commit_summary', input: { title: 'chore: retire la course', body: '' } },
+      { type: 'text', text: 'Supprimé.' },
+    );
+    await run('Retire la course');
+    expect(existsSync(path.join(project.dir, 'scripts/course.gd'))).toBe(false);
+    expect(existsSync(path.join(project.dir, '.gamemaker/state.json'))).toBe(true);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'denied', name: 'mcp__studio__file_delete' }));
+    expect(events).toContainEqual(expect.objectContaining({ type: 'tool', name: 'file_delete', detail: 'scripts/course.gd' }));
+    const history = new History(project.dir);
+    expect(history.show(history.log()[0]!.commit!.hash).files).toContainEqual({ status: 'D', path: 'scripts/course.gd' });
   });
 
   it('parle à un rôle seul et reprend sa conversation', async () => {

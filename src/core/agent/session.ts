@@ -6,6 +6,7 @@ import { Checkpoints } from '../project/checkpoints';
 import { locked } from '../project/git';
 import { conventional, History, saveHistory } from '../project/history';
 import type { Project } from '../project/registry';
+import { companions } from '../tools/files';
 import type { ToolPaths } from '../tools/locate';
 import type { AssetLibrary } from '../library/library';
 import { resolveInside } from '../paths';
@@ -148,21 +149,24 @@ function planningFor(request: Request): Planning {
 /** Réserve le fichier qu'un outil va écrire ; rend la raison d'un refus. */
 function reserve({ ticket, project }: Request, tool: string, input: unknown): string | null {
   const args = (input ?? {}) as Record<string, unknown>;
-  const target = tool === 'Write' || tool === 'Edit' ? args.file_path
-    : ['blender_build', 'image_build', 'audio_build'].some((name) => tool === STUDIO_PREFIX + name) ? args.output
-      : undefined;
-  if (!ticket || typeof target !== 'string') return null;
+  const targets = tool === 'Write' || tool === 'Edit' ? [args.file_path]
+    : ['blender_build', 'image_build', 'audio_build'].some((name) => tool === STUDIO_PREFIX + name) ? [args.output]
+      : tool === `${STUDIO_PREFIX}file_delete` && Array.isArray(args.paths) ? args.paths
+        : [];
+  if (!ticket) return null;
   try {
-    return ticket.claim(relative(project.dir, target));
+    for (const target of targets) {
+      if (typeof target !== 'string') continue;
+      const refusal = ticket.claim(relative(project.dir, target));
+      if (refusal) return refusal;
+    }
+    return null;
   } catch (error) {
     return (error as Error).message;
   }
 }
 
 /** Fichiers à commiter pour ce qu'une demande a écrit, avec ceux que Godot et Blender y ajoutent. */
-const companions = (files: string[]) => files.flatMap((file) => [
-  file, `${file}.import`, `${file}.uid`, ...(file.endsWith('.gltf') ? [file.replace(/gltf$/, 'bin')] : []),
-]);
 
 const MAX_BODY = 4000;
 
@@ -319,7 +323,7 @@ export function translator(mainRole: RoleId, onEvent: (event: AgentEvent) => voi
       if (block.type !== 'tool_use' || block.name === STUDIO_PREFIX + SUMMARY_TOOL) continue;
       const input = block.input as Record<string, unknown>;
       if (block.name === 'Agent' || block.name === 'Task') delegations.set(block.id, input.subagent_type as RoleId);
-      const detail = input.file_path ?? input.subagent_type ?? input.output ?? input.id ?? input.pattern ?? input.query ?? '';
+      const detail = input.file_path ?? (Array.isArray(input.paths) ? input.paths.join(', ') : undefined) ?? input.subagent_type ?? input.output ?? input.id ?? input.pattern ?? input.query ?? '';
       onEvent({ type: 'tool', role, name: block.name.replace(STUDIO_PREFIX, ''), detail: String(detail) });
     }
   };

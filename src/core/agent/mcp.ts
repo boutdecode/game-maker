@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { CaptureKind } from '../captures';
 import { resolveInside } from '../paths';
 import { Blender } from '../tools/blender';
+import { deleteFiles } from '../tools/files';
 import { Godot, type RunReport } from '../tools/godot';
 import type { ToolPaths } from '../tools/locate';
 import type { AssetLibrary } from '../library/library';
@@ -111,6 +112,13 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
       tool('godot_reimport', 'Force le réimport Godot des assets donnés (cache .godot/imported périmé ou corrompu, réglages .import modifiés). Sans fichier, importe seulement ce qui a changé.',
         { files: z.array(z.string()).max(50).default([]) },
         ({ files }) => inTurn(async () => report(await godot.reimport(files)))),
+      tool('file_delete', 'Supprime des fichiers du projet devenus inutiles (fichiers temporaires, scripts ou images de contrôle), avec leurs .import et .uid, puis les dossiers laissés vides. Fichiers seulement, pas de dossier.',
+        { paths: z.array(z.string().min(1)).min(1).max(50).describe('Chemins relatifs des fichiers à supprimer') },
+        async ({ paths }) => {
+          const { deleted, errors } = deleteFiles(projectDir, paths);
+          const lines = [deleted.length ? `Supprimé :\n${deleted.join('\n')}` : 'Rien supprimé.', ...errors];
+          return say(lines.join('\n'), errors.length > 0);
+        }),
       tool('godot_run', 'Exécute le jeu sans affichage pendant N images et renvoie les erreurs et le journal.',
         { frames: z.number().int().min(1).max(3600).default(300) },
         ({ frames }) => inTurn(async () => report(await godot.runFrames(frames)))),

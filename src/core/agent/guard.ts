@@ -78,6 +78,15 @@ export function checkToolUse(
       if (args.run_in_background === true) return 'Les rôles travaillent un par un, au premier plan.';
       return null;
     }
+    if (studio === 'file_delete' && (role.tools as string[]).includes(studio)) {
+      const files = Array.isArray(args.paths) ? args.paths : [];
+      if (files.length === 0 || files.some((file) => typeof file !== 'string')) return 'Chemins des fichiers manquants.';
+      for (const file of files as string[]) {
+        if (relative(projectDir, file) === 'project.godot') return 'On ne supprime pas project.godot.';
+        if (!canWrite(role, projectDir, file)) return denial(role, projectDir, file);
+      }
+      return null;
+    }
     if (tool.startsWith(STUDIO_PREFIX)) {
       const name = tool.slice(STUDIO_PREFIX.length);
       return (role.tools as string[]).includes(name) ? null : `${role.title} n'a pas l'outil ${name}.`;
