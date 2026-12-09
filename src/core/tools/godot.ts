@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, copyFileSync, rmSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, copyFileSync, rmSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { appRoot, resolveInside } from '../paths';
@@ -41,6 +41,25 @@ export function displayCause(output: string): string {
   return line ?? 'cause inconnue, voir le journal';
 }
 
+const IMPORTED = 'res://.godot/imported/';
+
+/**
+ * Fichiers du cache d'import nommés par un `.import` (`dest_files`, ou `path` à défaut).
+ * Toute cible hors de `.godot/imported/` est refusée.
+ */
+export function importTargets(text: string): string[] {
+  const dest = /^dest_files=\[(.*)\]$/m.exec(text)?.[1];
+  const found = dest !== undefined
+    ? [...dest.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)
+    : [...text.matchAll(/^path(?:\.\w+)?="([^"]*)"$/gm)].map((m) => m[1]!);
+  return [...new Set(found)].map((target) => {
+    if (!target.startsWith(IMPORTED) || target.includes('..') || target.slice(IMPORTED.length).includes('/')) {
+      throw new Error(`Cible d'import hors de .godot/imported/ : ${target}`);
+    }
+    return target.slice('res://'.length);
+  });
+}
+
 export class Godot {
   constructor(private readonly binary: string, private readonly projectDir: string) {}
 
@@ -59,6 +78,33 @@ export class Godot {
 
   import(): Promise<RunReport> {
     return this.run(['--headless', '--path', '.', '--import'], 300_000);
+  }
+
+  /** Force le réimport des fichiers donnés en effaçant leur cache, puis importe ce qui a changé. */
+  async reimport(files: string[]): Promise<RunReport> {
+    const errors: string[] = [];
+    const forced: string[] = [];
+    for (const file of files) {
+      try {
+        const source = resolveInside(this.projectDir, file);
+        if (!existsSync(source)) throw new Error(`Fichier introuvable : ${file}`);
+        if (!existsSync(`${source}.import`)) continue;
+        for (const target of importTargets(readFileSync(`${source}.import`, 'utf8'))) {
+          const cached = resolveInside(this.projectDir, target);
+          rmSync(cached, { force: true });
+          // Le .md5 suit le nom de base `<fichier>-<hash>`, sans les suffixes de variante (.s3tc.ctex…).
+          const base = /^(.*-[0-9a-f]{32})\./.exec(cached)?.[1] ?? cached.replace(/\.[^./]+$/, '');
+          rmSync(`${base}.md5`, { force: true });
+        }
+        forced.push(file);
+      } catch (error) {
+        errors.push(`ERROR: ${(error as Error).message}`);
+      }
+    }
+    const imported = await this.import();
+    const all = [...errors, ...imported.errors];
+    const summary = forced.length ? `Réimport forcé : ${forced.join(', ')}\n` : '';
+    return { ok: all.length === 0, errors: all, log: summary + imported.log };
   }
 
   /** Importe les ressources puis charge chaque script, scène et ressource. */

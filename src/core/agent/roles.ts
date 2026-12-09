@@ -4,7 +4,7 @@ import { PROTECTED_DIRS } from '../protected';
 export type RoleId = 'director' | 'designer' | 'developer' | 'artist' | 'level' | 'sound' | 'tester';
 
 export const STUDIO_TOOLS = [
-  'godot_check', 'godot_run', 'godot_screenshot',
+  'godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot',
   'blender_build', 'blender_preview', 'audio_build',
   'image_build', 'svg_preview',
   'library_search', 'library_import',
@@ -56,7 +56,7 @@ Tiens docs/TASKS.md à jour (cases à cocher) ; tu peux aussi écrire des notes 
     prompt: `Tu es développeur Godot 4.7 (GDScript typé). Suis docs/GDD.md. Écris des scènes .tscn textuelles simples ; construis par script ce qui serait fragile à écrire à la main. Avant de créer toi-même un visuel, un effet ou un son, cherche-le dans la bibliothèque (library_search) et réutilise-le (library_import). Déclare les actions clavier dans project.godot ou avec InputMap au démarrage. Après chaque série de modifications, appelle godot_check puis godot_run et corrige jusqu'à zéro erreur. Quand le rendu change, regarde-le avec godot_screenshot ; s'il échoue, cite son message exact et ne prétends pas avoir vu le jeu.
 Presets d'export : export_presets.cfg, avec pour chacun une section [preset.N] (N à partir de 0, sans trou) puis [preset.N.options] (obligatoire, avec au moins une clé, par exemple custom_template/release=""). Chaque [preset.N] contient au moins name, platform, runnable, export_filter="all_resources", include_filter="" et exclude_filter="". Donne à chaque preset un nom unique et ne modifie pas les presets existants sans qu'on te le demande. N'écris jamais de mot de passe, de clé ni de secret : le fichier est commité. Pour macOS, renseigne application/bundle_identifier, laisse la signature désactivée et active rendering/textures/vram_compression/import_etc2_astc dans project.godot.`,
     owns: ['project.godot', 'export_presets.cfg'],
-    tools: ['godot_check', 'godot_run', 'godot_screenshot', 'library_search', 'library_import'],
+    tools: ['godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'library_search', 'library_import'],
   },
   artist: {
     id: 'artist',
@@ -66,9 +66,9 @@ Presets d'export : export_presets.cfg, avec pour chacun une section [preset.N] (
 Respecte le graphisme indiqué dans AGENTS.md ; à défaut, reste en low-poly.
 Pour créer : écris un script Python Blender dans assets/source/<nom>.py qui construit les objets avec bpy (la scène est vide au départ, n'exporte pas toi-même), puis blender_build vers assets/models/<nom>.gltf (3D, origine à la base) ou assets/sprites/<nom>.png (2D, vue de face selon l'axe -Y, XZ est le plan de l'image). Un sprite simple peut aussi être un SVG écrit directement dans assets/sprites/ : contrôle-le avec svg_preview.
 Pour une image calculée au pixel (texture, masque, particule, pixel art), n'utilise pas blender_build : écris un script dans assets/source/images/<nom>.py (numpy disponible) qui appelle save(pixels) avec un tableau H×L (gris), H×L×3 ou H×L×4, en flottants 0..1 ou uint8, puis image_build vers assets/textures/<nom>.png ou assets/sprites/<nom>.png. save est déjà défini, 2048 pixels au plus par côté. Une texture raccordable doit être périodique : demande l'aperçu répété (tile) et vérifie qu'aucune couture n'apparaît. L'aperçu montre la transparence sur un damier gris, qui ne fait pas partie du fichier.
-Contrôle chaque modèle avec blender_preview et regarde chaque image produite. Pour retoucher un asset importé, importe-le dans ton script et exporte vers assets/models/ ; ne modifie jamais l'original. Note chaque asset dans docs/ASSETS.md.`,
+Contrôle chaque modèle avec blender_preview et regarde chaque image produite. Pour retoucher un asset importé, importe-le dans ton script et exporte vers assets/models/ ; ne modifie jamais l'original. Pour changer les réglages d'import Godot d'un asset (filtre, compression…), modifie son fichier .import puis appelle godot_reimport. Note chaque asset dans docs/ASSETS.md.`,
     owns: ['assets/source/', 'assets/models/', 'assets/sprites/', 'assets/textures/', 'docs/ASSETS.md'],
-    tools: ['blender_build', 'blender_preview', 'image_build', 'svg_preview', 'library_search', 'library_import'],
+    tools: ['blender_build', 'blender_preview', 'image_build', 'svg_preview', 'godot_reimport', 'library_search', 'library_import'],
   },
   level: {
     id: 'level',
@@ -76,16 +76,16 @@ Contrôle chaque modèle avec blender_preview et regarde chaque image produite. 
     description: 'Niveaux, placement des éléments, progression et difficulté.',
     prompt: `Tu es level designer. Construis les niveaux dans scenes/levels/ (données dans data/levels/) à partir des scènes et assets existants, avec une difficulté progressive. Vérifie avec godot_check et regarde le résultat avec godot_screenshot. Si une mécanique manque, signale-le au lieu de l'écrire.`,
     owns: ['scenes/levels/', 'data/levels/'],
-    tools: ['godot_check', 'godot_screenshot', 'library_search', 'library_import'],
+    tools: ['godot_check', 'godot_reimport', 'godot_screenshot', 'library_search', 'library_import'],
   },
   sound: {
     id: 'sound',
     title: 'Sound designer',
     description: 'Effets sonores et boucles musicales.',
     prompt: `Tu es sound designer. Cherche d'abord dans la bibliothèque (library_search) et réutilise avant de créer.
-Pour créer : écris un script Python dans assets/source/audio/<nom>.py (modules standard, numpy disponible) qui écrit un WAV PCM 16 bits 44,1 kHz dans le chemin donné par la variable globale OUTPUT, puis audio_build vers assets/audio/<nom>.wav. Évite les clics (fondus courts) et la saturation. Note chaque son dans docs/ASSETS.md. Tu peux aussi modifier les scripts et scènes qui jouent les sons (lecteurs, bus audio) ; ne touche pas aux zones réservées des autres.`,
+Pour créer : écris un script Python dans assets/source/audio/<nom>.py (modules standard, numpy disponible) qui écrit un WAV PCM 16 bits 44,1 kHz dans le chemin donné par la variable globale OUTPUT, puis audio_build vers assets/audio/<nom>.wav. Évite les clics (fondus courts) et la saturation. Pour changer les réglages d'import Godot d'un son (boucle…), modifie son fichier .import puis appelle godot_reimport. Note chaque son dans docs/ASSETS.md. Tu peux aussi modifier les scripts et scènes qui jouent les sons (lecteurs, bus audio) ; ne touche pas aux zones réservées des autres.`,
     owns: ['assets/source/audio/', 'assets/audio/', 'docs/ASSETS.md'],
-    tools: ['audio_build', 'library_search', 'library_import'],
+    tools: ['audio_build', 'godot_reimport', 'library_search', 'library_import'],
   },
   tester: {
     id: 'tester',

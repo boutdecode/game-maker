@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { importExternal } from '../src/core/library/external';
 import { sandboxed } from '../src/core/sandbox';
 import { Blender } from '../src/core/tools/blender';
-import { Godot } from '../src/core/tools/godot';
+import { Godot, importTargets } from '../src/core/tools/godot';
 import { locateTools } from '../src/core/tools/locate';
 import { TEXTURED_CUBE, texturedFbx } from './fixtures';
 import { newProject } from './helpers';
@@ -54,6 +54,26 @@ describe('Godot', () => {
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([256, 128]);
     put(dir, 'assets/sprites/casse.svg', 'pas du SVG');
     expect((await godot.svg('assets/sprites/casse.svg', '.godot/gamemaker/casse.png')).ok).toBe(false);
+  });
+
+  it('force le réimport d’un asset au cache corrompu, que l’import seul ne répare pas', async () => {
+    const { dir } = await newProject('2d');
+    const godot = new Godot(tools.godot, dir);
+    put(dir, 'assets/sprites/carre.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="teal"/></svg>');
+    expect((await godot.import()).errors).toEqual([]);
+    const [cache] = importTargets(readFileSync(path.join(dir, 'assets/sprites/carre.svg.import'), 'utf8'));
+    const header = () => readFileSync(path.join(dir, cache!)).subarray(0, 4).toString();
+
+    writeFileSync(path.join(dir, cache!), 'cassé');
+    await godot.import();
+    expect(header()).not.toBe('GST2');
+
+    const report = await godot.reimport(['assets/sprites/carre.svg']);
+    expect(report.errors, report.log).toEqual([]);
+    expect(report.log).toContain('Réimport forcé : assets/sprites/carre.svg');
+    expect(header()).toBe('GST2');
+
+    expect((await godot.reimport(['assets/sprites/absent.svg'])).ok).toBe(false);
   });
 
   it('remonte un script invalide avec son emplacement', async () => {

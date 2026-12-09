@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkToolUse } from '../src/core/agent/guard';
+import { importTargets } from '../src/core/tools/godot';
 import { findTexture } from '../src/core/library/dependencies';
 import { AssetLibrary } from '../src/core/library/library';
 import { Checkpoints } from '../src/core/project/checkpoints';
@@ -232,6 +233,14 @@ describe('garde-fou', () => {
     expect(checkToolUse('developer', 'mcp__studio__library_import', {}, dir)).toBeNull();
   });
 
+  it('laisse les rôles qui produisent ou placent des assets forcer un réimport Godot', () => {
+    for (const role of ['developer', 'artist', 'level', 'sound']) {
+      expect(checkToolUse(role, 'mcp__studio__godot_reimport', {}, dir)).toBeNull();
+    }
+    expect(checkToolUse('tester', 'mcp__studio__godot_reimport', {}, dir)).not.toBeNull();
+    expect(checkToolUse('designer', 'mcp__studio__godot_reimport', {}, dir)).not.toBeNull();
+  });
+
   it('réserve les outils d’image au graphiste', () => {
     for (const tool of ['mcp__studio__image_build', 'mcp__studio__svg_preview']) {
       expect(checkToolUse('artist', tool, {}, dir)).toBeNull();
@@ -247,6 +256,26 @@ describe('garde-fou', () => {
     expect(checkToolUse('director', 'Agent', { subagent_type: 'fork' }, dir)).not.toBeNull();
     expect(checkToolUse('director', 'Agent', { subagent_type: 'artist' }, dir)).toBeNull();
     expect(checkToolUse('general-purpose', 'Read', { file_path: 'x' }, dir)).not.toBeNull();
+  });
+});
+
+describe('réimport Godot', () => {
+  it('lit les fichiers du cache nommés par un .import', () => {
+    const texture = [
+      '[remap]', 'importer="texture"', 'type="CompressedTexture2D"',
+      'path="res://.godot/imported/caisse.png-0123abcd.ctex"', '',
+      '[deps]', 'source_file="res://assets/caisse.png"',
+      'dest_files=["res://.godot/imported/caisse.png-0123abcd.ctex"]',
+    ].join('\n');
+    expect(importTargets(texture)).toEqual(['.godot/imported/caisse.png-0123abcd.ctex']);
+
+    const etc = 'path.s3tc="res://.godot/imported/a.png-1.s3tc.ctex"\npath.etc2="res://.godot/imported/a.png-1.etc2.ctex"\n';
+    expect(importTargets(etc)).toEqual(['.godot/imported/a.png-1.s3tc.ctex', '.godot/imported/a.png-1.etc2.ctex']);
+  });
+
+  it('refuse une cible hors du cache d’import', () => {
+    expect(() => importTargets('dest_files=["res://project.godot"]')).toThrow();
+    expect(() => importTargets('dest_files=["res://.godot/imported/../../x"]')).toThrow();
   });
 });
 
