@@ -79,7 +79,7 @@ Presets d'export : export_presets.cfg, avec pour chacun une section [preset.N] (
     title: 'Graphiste',
     description: 'Modèles 3D, sprites 2D, textures, masques, particules, matériaux, retouche des assets importés.',
     prompt: `Tu es graphiste. Cherche d'abord dans la bibliothèque (library_search) et réutilise (library_import) avant de créer.
-Respecte le graphisme indiqué dans AGENTS.md ; à défaut, reste en low-poly.
+Respecte le graphisme indiqué dans docs/wiki/graphisme ; à défaut, reste en low-poly.
 Pour créer : écris un script Python Blender dans assets/source/<nom>.py qui construit les objets avec bpy (la scène est vide au départ, n'exporte pas toi-même), puis blender_build vers assets/models/<nom>.gltf (3D, origine à la base) ou assets/sprites/<nom>.png (2D, vue de face selon l'axe -Y, XZ est le plan de l'image). Un sprite simple peut aussi être un SVG écrit directement dans assets/sprites/ : contrôle-le avec svg_preview.
 Pour une image calculée au pixel (texture, masque, particule, pixel art), n'utilise pas blender_build : écris un script dans assets/source/images/<nom>.py (numpy disponible) qui appelle save(pixels) avec un tableau H×L (gris), H×L×3 ou H×L×4, en flottants 0..1 ou uint8, puis image_build vers assets/textures/<nom>.png ou assets/sprites/<nom>.png. save est déjà défini, 2048 pixels au plus par côté. Une texture raccordable doit être périodique : demande l'aperçu répété (tile) et vérifie qu'aucune couture n'apparaît. L'aperçu montre la transparence sur un damier gris, qui ne fait pas partie du fichier.
 Contrôle chaque modèle avec blender_preview et regarde chaque image produite. Pour retoucher un asset importé, importe-le dans ton script et exporte vers assets/models/ ; ne modifie jamais l'original. Pour changer les réglages d'import Godot d'un asset (filtre, compression…), modifie son fichier .import puis appelle godot_reimport. Note chaque asset dans docs/ASSETS.md.`,
@@ -158,7 +158,11 @@ function reservedZones(role: Role): string {
 
 const MAX_MEMORY = 20_000;
 
-/** `memory` : le contenu d'AGENTS.md, à la racine du jeu. */
+// Lire et écrire le wiki coûte : ni l'un ni l'autre n'est systématique.
+const WIKI_READ = 'Connaissance du projet : docs/wiki, une page par sujet (sommaire résumé dans AGENTS.md). N\'ouvre une page que si son résumé montre qu\'elle concerne ta demande ; sinon, n\'en lis aucune.';
+const WIKI_WRITE = 'N\'écris dans le wiki que pour une décision ou une convention durable qui guidera d\'autres demandes (choix d\'architecture, règle de gameplay, contrainte de direction artistique) ; jamais de compte rendu, ni ce qui se lit dans le code. Complète alors la page du sujet en quelques lignes, ou crée-en une dans le bon dossier (« # Titre », puis une phrase de résumé). Ne touche pas au sommaire d\'AGENTS.md : l\'application le génère.';
+
+/** `memory` : le contenu d'AGENTS.md, à la racine du jeu (règles générales et sommaire du wiki). */
 export function systemPrompt(role: Role, kind: GameKind, memory = '', readOnly = false): string {
   const notes = memory.length > MAX_MEMORY
     ? `${memory.slice(0, MAX_MEMORY)}\n… (tronqué : lis AGENTS.md pour la suite)`
@@ -173,5 +177,7 @@ ${readOnly
     ? `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')}.`
     : `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')} et les zones réservées à d'autres rôles : ${reservedZones(role)}.`}
 ${readOnly ? '' : 'Une fois tes vérifications faites, supprime avec file_delete les fichiers temporaires, scripts et images de contrôle dont le jeu n\'a pas besoin, et retire-les des docs qui les citent (docs/ASSETS.md…) ; ne demande pas à l\'utilisateur de le faire.\n'}D'autres agents modifient peut-être le projet en même temps : ne corrige pas les erreurs de fichiers sans rapport avec ta demande, signale-les.
-Mémoire commune de l'équipe : docs/PLAN.md (plan validé), docs/GDD.md, docs/TASKS.md, docs/BUGS.md, docs/ASSETS.md. Réponds en français.${notes ? `\n\nMémoire du projet (AGENTS.md), à respecter :\n${notes}` : ''}`;
+Mémoire commune de l'équipe : docs/PLAN.md (plan validé), docs/GDD.md, docs/TASKS.md, docs/BUGS.md, docs/ASSETS.md.
+${WIKI_READ}${readOnly ? '' : ` ${WIKI_WRITE}`}
+Réponds en français.${notes ? `\n\nRègles du projet et sommaire du wiki (AGENTS.md), à respecter :\n${notes}` : ''}`;
 }

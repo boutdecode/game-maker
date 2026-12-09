@@ -141,7 +141,7 @@ export class Studio implements StudioApi {
     return this.registry.create(name.trim(), kind, path.join(parent, slug));
   }
 
-  /** Fait écrire par le développeur le AGENTS.md du projet ouvert, dans un onglet dédié qui est rendu. */
+  /** Fait écrire par le développeur le AGENTS.md et le wiki du projet ouvert, dans un onglet dédié qui est rendu. */
   async describeGame(brief: Brief): Promise<string> {
     // Avant d'ouvrir l'onglet : une fiche incomplète n'en laisse pas un vide.
     const prompt = briefPrompt(brief);

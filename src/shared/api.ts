@@ -133,7 +133,7 @@ export interface StudioApi {
   activity(): Promise<Activity>;
   listProjects(): Promise<ProjectCard[]>;
   createProject(name: string, kind: GameKind, parent: string): Promise<Project>;
-  /** Fait rédiger le AGENTS.md du projet ouvert et rend l'onglet de la demande. */
+  /** Fait rédiger le AGENTS.md et le wiki du projet ouvert et rend l'onglet de la demande. */
   describeGame(brief: Brief): Promise<string>;
   importProject(dir: string, kind: GameKind): Promise<Project>;
   removeProject(id: string): Promise<void>;

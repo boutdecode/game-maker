@@ -10,6 +10,7 @@ import { companions } from '../tools/files';
 import type { ToolPaths } from '../tools/locate';
 import type { AssetLibrary } from '../library/library';
 import { resolveInside } from '../paths';
+import { syncAgents } from '../wiki';
 import { claudeEnv } from './claude';
 import type { Ticket } from './coordinator';
 import { checkToolUse, relative, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
@@ -200,6 +201,8 @@ const planTitle = (plan: string) => plan.split('\n')
 
 function commitRequest({ project, ticket, onWarning }: Request, message: string): Promise<void> {
   return locked(project.dir, async () => {
+    // Le sommaire du wiki suit les pages que la demande a créées ou retirées.
+    syncAgents(project.dir);
     const written = ticket?.written();
     if (!written?.overlapped) await saveHistory(project.dir, message, onWarning);
     else {
@@ -235,7 +238,7 @@ function prepare(request: Request, label: string): Promise<string | undefined> {
   });
 }
 
-/** AGENTS.md du jeu, s'il existe ; un lien qui sort du projet est ignoré. */
+/** AGENTS.md du jeu (règles générales et sommaire du wiki), s'il existe ; un lien qui sort du projet est ignoré. */
 function projectMemory(dir: string): string {
   try {
     return readFileSync(resolveInside(dir, 'AGENTS.md'), 'utf8');
@@ -271,6 +274,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     };
   };
 
+  syncAgents(project.dir);
   const memory = projectMemory(project.dir);
   const agents: Record<string, AgentDefinition> = Object.fromEntries(TEAM.map((member) => [member.id, {
     description: member.description,

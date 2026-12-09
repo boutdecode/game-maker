@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { appRoot, dataDir } from '../paths';
+import { prepareWiki, syncAgents } from '../wiki';
 import { History } from './history';
 
 export type GameKind = '2d' | '3d';
@@ -102,4 +103,6 @@ function prepareProject(dir: string): void {
     const file = path.join(dir, 'docs', name);
     if (!existsSync(file)) writeFileSync(file, content);
   }
+  prepareWiki(dir);
+  syncAgents(dir);
 }

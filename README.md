@@ -63,11 +63,18 @@ Le Graphiste, le Sound designer et le Développeur ont pour consigne de chercher
 
 ### Nouveau jeu
 
-À la création, indiquez le type de jeu, le graphisme et une courte description. Le Développeur en tire le `AGENTS.md` du projet, dans l'onglet **📝 AGENTS.md** ; cette demande consomme du budget. Un projet importé n'est pas concerné.
+À la création, indiquez le type de jeu, le graphisme et une courte description. Le Développeur en tire le `AGENTS.md` du projet et les premières pages du wiki (gameplay, graphisme, code), dans l'onglet **📝 AGENTS.md** ; cette demande consomme du budget. Un projet importé n'est pas concerné.
 
 ### Mémoire du projet
 
-S'il existe, le fichier `AGENTS.md` à la racine du jeu est joint à la consigne de tous les agents : conventions, choix d'architecture, choses à ne pas faire. Seuls ses 20 000 premiers caractères le sont. Parmi les rôles, seul le Développeur peut le modifier. Relisez-le dans un projet reçu d'un tiers, car il oriente les agents.
+La connaissance du jeu se répartit en deux niveaux :
+
+- **`AGENTS.md`**, à la racine : les règles valables pour tous les agents, suivies du sommaire du wiki. S'il existe, il est joint à la consigne de chaque agent (ses 20 000 premiers caractères).
+- **`docs/wiki/`** : une page markdown par sujet, rangée par contexte. Le socle `gameplay/`, `graphisme/`, `son/`, `niveaux/` et `code/` est créé avec le projet. Chaque page commence par `# Titre`, puis une phrase de résumé.
+
+Le sommaire est généré par l'application avant et après chaque demande, entre les balises `<!-- wiki:sommaire -->` et `<!-- /wiki:sommaire -->` : chaque page y figure avec son titre et son résumé, et une page sans résumé n'y figure pas. Ne modifiez pas cette section à la main ; le reste du fichier vous appartient.
+
+Les pages ne sont pas jointes à la consigne. Pour limiter la consommation, les agents n'ouvrent que celles dont le résumé concerne leur demande, et n'écrivent dans le wiki que les décisions et conventions durables. Tous les rôles peuvent modifier `AGENTS.md` et le wiki. Relisez-les dans un projet reçu d'un tiers, car ils orientent les agents.
 
 ### Jouer en débug
 
