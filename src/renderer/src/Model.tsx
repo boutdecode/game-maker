@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { loadModel } from './loadModel';
+import { loadModel, visibleBounds } from './loadModel';
 import { message } from './util';
 import { createViewport, frame, NO_WEBGL } from './viewport';
 
@@ -19,6 +19,12 @@ export function Model({ url, version }: { url: string; version: number }) {
   shown.current = bones;
   const showBones = useRef<((visible: boolean) => void) | null>(null);
   useEffect(() => showBones.current?.(bones), [bones]);
+  const [collisions, setCollisions] = useState(false);
+  const [collision, setCollision] = useState(false);
+  const collisionShown = useRef(collision);
+  collisionShown.current = collision;
+  const showCollision = useRef<((visible: boolean) => void) | null>(null);
+  useEffect(() => showCollision.current?.(collision), [collision]);
 
   useEffect(() => {
     let stopped = false;
@@ -38,6 +44,7 @@ export function Model({ url, version }: { url: string; version: number }) {
     setMissing([]);
     setClips([]);
     setRig(false);
+    setCollisions(false);
     if (chosen.current.url !== url) chosen.current = { url, index: 0 };
     const report = (name: string) => {
       if (!stopped) setMissing((names) => (names.includes(name) ? names : [...names, name]));
@@ -45,7 +52,14 @@ export function Model({ url, version }: { url: string; version: number }) {
     loadModel(url, report).then(({ object, animations }) => {
       if (stopped) return;
       view.scene.add(object);
-      frame(camera, view.controls, new THREE.Box3().setFromObject(object));
+      frame(camera, view.controls, visibleBounds(object));
+      const shapes: THREE.Object3D[] = [];
+      object.traverse((child) => { if (child.userData.collision) shapes.push(child); });
+      if (shapes.length > 0) {
+        showCollision.current = (visible) => shapes.forEach((shape) => { shape.visible = visible; });
+        showCollision.current(collisionShown.current);
+        setCollisions(true);
+      }
       let boned = false;
       object.traverse((child) => { boned ||= (child as THREE.Bone).isBone === true; });
       if (boned) {
@@ -80,6 +94,7 @@ export function Model({ url, version }: { url: string; version: number }) {
     return () => {
       stopped = true;
       showBones.current = null;
+      showCollision.current = null;
       view.dispose();
     };
   }, [url, version]);
@@ -88,8 +103,11 @@ export function Model({ url, version }: { url: string; version: number }) {
   return (
     <div className="model">
       <div ref={host} className="viewport" />
-      {rig ? (
-        <label className="bones"><input type="checkbox" checked={bones} onChange={(e) => setBones(e.target.checked)} /> Squelette</label>
+      {rig || collisions ? (
+        <div className="toggles">
+          {rig ? <label><input type="checkbox" checked={bones} onChange={(e) => setBones(e.target.checked)} /> Squelette</label> : null}
+          {collisions ? <label><input type="checkbox" checked={collision} onChange={(e) => setCollision(e.target.checked)} /> Collisions</label> : null}
+        </div>
       ) : null}
       {clips.length > 0 ? (
         <select aria-label="Animation" value={clip} onChange={(e) => play.current(Number(e.target.value))}>

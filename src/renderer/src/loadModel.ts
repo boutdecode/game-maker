@@ -18,9 +18,45 @@ export async function loadModel(url: string, onMissing?: (name: string) => void)
   };
   if (/\.fbx$/i.test(url)) {
     const object = await new FBXLoader(manager).loadAsync(url);
-    return { object, animations: object.animations };
+    return { object: applyImportHints(object), animations: object.animations };
   }
-  if (/\.obj$/i.test(url)) return { object: await new OBJLoader(manager).loadAsync(url), animations: [] };
+  if (/\.obj$/i.test(url)) return { object: applyImportHints(await new OBJLoader(manager).loadAsync(url)), animations: [] };
   const gltf = await new GLTFLoader(manager).loadAsync(url);
-  return { object: gltf.scene, animations: gltf.animations };
+  return { object: applyImportHints(gltf.scene), animations: gltf.animations };
+}
+
+/** Suffixes d'import Godot (sans casse, après `-`, `_` ou `$`) : formes de collision seules, puis nœuds jamais rendus. */
+const COLLISION = /[-_$](conv)?colonly$/i;
+const UNRENDERED = /[-_$](occonly|navmesh|noimp)$/i;
+
+const collisionMaterial = new THREE.MeshBasicMaterial({ color: 0x2ec4b6, wireframe: true, transparent: true, opacity: 0.8, depthTest: false, depthWrite: false });
+
+/** Rend le modèle comme Godot : les collisions seules sont masquées (marquées `userData.collision`, en fil de fer), les autres nœuds non rendus sont retirés. */
+function applyImportHints(object: THREE.Object3D): THREE.Object3D {
+  const removed: THREE.Object3D[] = [];
+  object.traverse((child) => {
+    if (UNRENDERED.test(child.name)) removed.push(child);
+    else if (COLLISION.test(child.name)) {
+      child.userData.collision = true;
+      child.visible = false;
+      child.renderOrder = 998;
+      child.traverse((part) => {
+        if ((part as THREE.Mesh).isMesh) (part as THREE.Mesh).material = collisionMaterial;
+      });
+    }
+  });
+  for (const child of removed) child.removeFromParent();
+  return object;
+}
+
+/** Boîte englobante des parties affichées en jeu, sans les formes de collision. */
+export function visibleBounds(object: THREE.Object3D): THREE.Box3 {
+  const collisions: THREE.Object3D[] = [];
+  object.traverse((child) => { if (child.userData.collision) collisions.push(child); });
+  // Retirées le temps du calcul : setFromObject compte aussi les nœuds masqués.
+  const parents = collisions.map((child) => child.parent);
+  collisions.forEach((child) => child.removeFromParent());
+  const box = new THREE.Box3().setFromObject(object);
+  collisions.forEach((child, index) => parents[index]?.add(child));
+  return box.isEmpty() ? new THREE.Box3().setFromObject(object) : box;
 }

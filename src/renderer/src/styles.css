@@ -110,7 +110,8 @@ label.inline, .dialog label.inline { display: flex; gap: 8px; align-items: cente
 .scene-tree p { margin: 8px 0 0; overflow-wrap: anywhere; }
 .model p { position: absolute; z-index: 1; padding: 0 16px; }
 .model select { position: absolute; z-index: 1; top: 8px; right: 8px; max-width: 50%; }
-.model .bones { position: absolute; z-index: 1; top: 8px; left: 8px; display: flex; gap: 6px; align-items: center; font-size: 12.5px; }
+.model .toggles { position: absolute; z-index: 1; top: 8px; left: 8px; display: flex; gap: 14px; }
+.model .toggles label { display: flex; gap: 6px; align-items: center; font-size: 12.5px; }
 .media { flex: 1; display: grid; place-items: center; overflow: auto; padding: 16px; background: repeating-conic-gradient(#20232a 0 25%, #1a1d23 0 50%) 0 0 / 24px 24px; }
 .media img { max-width: 100%; max-height: 100%; min-width: 128px; image-rendering: pixelated; }
 .zoom { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 4px 10px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
