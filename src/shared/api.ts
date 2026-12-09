@@ -1,6 +1,7 @@
 import type { Question } from '../core/agent/mcp';
 import type { AgentEvent, PlanState } from '../core/agent/session';
 import type { RoleId } from '../core/agent/roles';
+import type { Quota } from '../core/agent/quota';
 import type { Capture } from '../core/captures';
 import type { Idea, IdeaDraft, IdeaStatus } from '../core/ideas';
 import type { Brief } from '../core/brief';
@@ -8,7 +9,7 @@ import type { Asset, AssetType } from '../core/library/library';
 import type { Branches, CommitDetail, HistoryLine } from '../core/project/history';
 import type { GameKind, Project } from '../core/project/registry';
 
-export type { AgentEvent, Asset, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, RoleId };
+export type { AgentEvent, Asset, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
 
 export type ChatItem = AgentEvent | { type: 'user'; text: string } | { type: 'note'; text: string };
 
@@ -122,6 +123,8 @@ export type StudioEvent =
 /** Méthodes du service, appelables depuis l'interface. */
 export interface StudioApi {
   status(): Promise<Status>;
+  /** Quota de l'abonnement claude.ai. */
+  quota(): Promise<Quota>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
   activity(): Promise<Activity>;
@@ -191,7 +194,7 @@ export interface StudioApi {
 }
 
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
-  status: true, getSettings: true, saveSettings: true, activity: true,
+  status: true, quota: true, getSettings: true, saveSettings: true, activity: true,
   listProjects: true, createProject: true, describeGame: true, importProject: true, removeProject: true,
   untrustedRepository: true, trustRepository: true, openProject: true, refresh: true, folder: true, paths: true, captures: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
   newChat: true, renameChat: true, closeChat: true, send: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,

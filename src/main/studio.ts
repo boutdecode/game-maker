@@ -4,6 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSyn
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { claudeAuth, locateClaude } from '../core/agent/claude';
+import { readQuota } from '../core/agent/quota';
 import { Coordinator, type Ticket } from '../core/agent/coordinator';
 import { ROLES } from '../core/agent/roles';
 import { briefPrompt, type Brief } from '../core/brief';
@@ -95,6 +96,11 @@ export class Studio implements StudioApi {
       bwrap: existsSync('/usr/bin/bwrap'),
       xvfb: findXvfb() !== null,
     };
+  }
+
+  async quota() {
+    const settings = await this.getSettings();
+    return readQuota(locateClaude(settings.claude || undefined));
   }
 
   async activity(): Promise<Activity> {

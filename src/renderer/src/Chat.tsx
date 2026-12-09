@@ -23,6 +23,7 @@ interface Props {
   activity: Activity;
   costUsd: number;
   subscription: boolean;
+  onQuota: () => void;
   onOpenFile: (file: string) => void;
   onError: (error: unknown) => void;
 }
@@ -43,7 +44,7 @@ function Item({ item, onOpenFile }: { item: ChatItem; onOpenFile: (file: string)
   }
 }
 
-export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, role, onRole, paths, activity, costUsd, subscription, onOpenFile, onError }: Props) {
+export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, role, onRole, paths, activity, costUsd, subscription, onQuota, onOpenFile, onError }: Props) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   /** Onglet dont on saisit le nouveau nom. */
   const [renaming, setRenaming] = useState<{ chat: string; title: string } | null>(null);
@@ -109,7 +110,8 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
             {Object.values(ROLES).map((r) => <option key={r.id} value={r.id}>{r.id === 'director' ? 'Chef de projet (équipe)' : r.title}</option>)}
           </select>
         </label>
-        <span className="muted" title={subscription ? 'Équivalent API : décompté de votre abonnement' : 'Coût estimé'}>{costUsd.toFixed(2)} $</span>
+        <button type="button" className="cost" onClick={onQuota}
+          title={`${subscription ? 'Équivalent API : décompté de votre abonnement' : 'Coût estimé'} · voir le quota Claude`}>{costUsd.toFixed(2)} $</button>
       </div>
       <div className="history">
         {items.length === 0 && <p className="muted">{ROLES[role].description} Décrivez ce que vous voulez.</p>}

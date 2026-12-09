@@ -3,6 +3,7 @@ import type { Activity, Idea, RoleId, Status, Workspace as Opened } from '../../
 import { Build } from './Build';
 import { Captures } from './Captures';
 import { Chat } from './Chat';
+import { Quota } from './Quota';
 import { Editor } from './Editor';
 import { Tree } from './Files';
 import { Commit, History } from './History';
@@ -45,6 +46,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   const [roles, setRoles] = useState<Record<string, RoleId>>(() => (briefing ? { [briefing]: 'developer' } : {}));
   const [creating, setCreating] = useState(false);
   const [building, setBuilding] = useState(false);
+  const [quota, setQuota] = useState(false);
   const [ideas, setIdeas] = useState<Idea[]>([]);
   const [brainstorming, setBrainstorming] = useState(false);
   const panels = usePanels();
@@ -291,7 +293,9 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
 
       <Chat chats={data.chats} active={active} onSelect={setActive} onNew={newChat} onRename={renameChat} onClose={closeChat}
         idea={ideas.find((idea) => idea.chat === active)} role={roles[active] ?? 'director'} onRole={setRole} paths={paths} activity={activity} costUsd={data.costUsd}
-        subscription={status?.claude.subscription ?? false} onOpenFile={openFile} onError={onError} />
+        subscription={status?.claude.subscription ?? false} onQuota={() => setQuota(true)} onOpenFile={openFile} onError={onError} />
+
+      {quota && <Quota onClose={() => setQuota(false)} onError={onError} />}
 
       {creating && (
         <NewAsset paths={paths} selected={selection?.host === 'project' ? selection.path : null}

@@ -205,3 +205,9 @@ details .md { color: var(--text); padding-top: 4px; }
 .idea p { margin: 0; white-space: pre-wrap; color: var(--muted); }
 .idea form { display: flex; flex-direction: column; gap: 6px; }
 .idea .actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.cost { border: 0; background: none; padding: 0; color: var(--muted); text-decoration: underline dotted; cursor: pointer; }
+.cost:hover { color: var(--accent); }
+.quota { display: grid; gap: 4px; }
+.quota .meter { height: 8px; border-radius: 4px; background: var(--panel); overflow: hidden; }
+.quota .meter > span { display: block; height: 100%; background: var(--accent); }
+.quota .meter > span.high { background: #d9534f; }
