@@ -13,6 +13,12 @@ export function Model({ url, version }: { url: string; version: number }) {
   const play = useRef<(index: number) => void>(() => {});
   /** Le choix survit au rechargement du même fichier. */
   const chosen = useRef({ url, index: 0 });
+  const [rig, setRig] = useState(false);
+  const [bones, setBones] = useState(true);
+  const shown = useRef(bones);
+  shown.current = bones;
+  const showBones = useRef<((visible: boolean) => void) | null>(null);
+  useEffect(() => showBones.current?.(bones), [bones]);
 
   useEffect(() => {
     let stopped = false;
@@ -31,6 +37,7 @@ export function Model({ url, version }: { url: string; version: number }) {
     setState('Chargement…');
     setMissing([]);
     setClips([]);
+    setRig(false);
     if (chosen.current.url !== url) chosen.current = { url, index: 0 };
     const report = (name: string) => {
       if (!stopped) setMissing((names) => (names.includes(name) ? names : [...names, name]));
@@ -39,6 +46,21 @@ export function Model({ url, version }: { url: string; version: number }) {
       if (stopped) return;
       view.scene.add(object);
       frame(camera, view.controls, new THREE.Box3().setFromObject(object));
+      let boned = false;
+      object.traverse((child) => { boned ||= (child as THREE.Bone).isBone === true; });
+      if (boned) {
+        const helper = new THREE.SkeletonHelper(object);
+        // Le squelette reste visible à travers le maillage.
+        const material = helper.material as THREE.LineBasicMaterial;
+        material.depthTest = false;
+        material.depthWrite = false;
+        material.transparent = true;
+        helper.renderOrder = 999;
+        helper.visible = shown.current;
+        view.scene.add(helper);
+        showBones.current = (visible) => { helper.visible = visible; };
+        setRig(true);
+      }
       if (animations.length > 0) {
         const current = new THREE.AnimationMixer(object);
         mixer = current;
@@ -47,7 +69,7 @@ export function Model({ url, version }: { url: string; version: number }) {
           setClip(index);
           // L'arrêt rétablit la pose d'origine : rien ne reste de l'animation précédente.
           current.stopAllAction();
-          current.clipAction(animations[index]!).play();
+          if (index >= 0) current.clipAction(animations[index]!).play();
         };
         setClips(animations.map((animation, index) => animation.name || `Animation ${index + 1}`));
         play.current(chosen.current.index < animations.length ? chosen.current.index : 0);
@@ -57,6 +79,7 @@ export function Model({ url, version }: { url: string; version: number }) {
 
     return () => {
       stopped = true;
+      showBones.current = null;
       view.dispose();
     };
   }, [url, version]);
@@ -65,8 +88,12 @@ export function Model({ url, version }: { url: string; version: number }) {
   return (
     <div className="model">
       <div ref={host} className="viewport" />
+      {rig ? (
+        <label className="bones"><input type="checkbox" checked={bones} onChange={(e) => setBones(e.target.checked)} /> Squelette</label>
+      ) : null}
       {clips.length > 0 ? (
         <select aria-label="Animation" value={clip} onChange={(e) => play.current(Number(e.target.value))}>
+          <option value={-1}>Pas d’animation</option>
           {clips.map((name, index) => <option key={index} value={index}>{name}</option>)}
         </select>
       ) : null}

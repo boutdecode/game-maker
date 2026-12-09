@@ -47,6 +47,25 @@ function animatedTriangle(): string {
   return JSON.stringify(gltf);
 }
 
+/** Le même attaché à un squelette de deux os. */
+function riggedTriangle(): string {
+  const gltf = JSON.parse(triangle());
+  const joints = Buffer.from(new Uint8Array(12));
+  const weights = Buffer.from(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]).buffer);
+  const data = Buffer.concat([joints, weights]);
+  gltf.buffers.push({ byteLength: data.length, uri: `data:application/octet-stream;base64,${data.toString('base64')}` });
+  gltf.bufferViews.push({ buffer: 1, byteLength: 12 }, { buffer: 1, byteOffset: 12, byteLength: 48 });
+  gltf.accessors.push(
+    { bufferView: 1, componentType: 5121, count: 3, type: 'VEC4' },
+    { bufferView: 2, componentType: 5126, count: 3, type: 'VEC4' },
+  );
+  Object.assign(gltf.meshes[0].primitives[0].attributes, { JOINTS_0: 1, WEIGHTS_0: 2 });
+  gltf.scenes = [{ nodes: [0, 1] }];
+  gltf.nodes = [{ mesh: 0, skin: 0 }, { name: 'Racine', children: [2] }, { name: 'Bout', translation: [0, 1, 0] }];
+  gltf.skins = [{ joints: [1, 2], skeleton: 1 }];
+  return JSON.stringify(gltf);
+}
+
 /** Nombre de pixels franchement rouges à l'écran dans la zone d'aperçu 3D. */
 async function redPixels(): Promise<number> {
   const png = (await page.locator('.model').screenshot()).toString('base64');
@@ -88,6 +107,7 @@ async function create(name: string, kind: '2d' | '3d') {
 beforeAll(async () => {
   writeFileSync(path.join(sources, 'triangle.gltf'), triangle());
   writeFileSync(path.join(sources, 'anime.gltf'), animatedTriangle());
+  writeFileSync(path.join(sources, 'rig.gltf'), riggedTriangle());
   mkdirSync(path.join(library, 'icones'));
   writeFileSync(path.join(library, 'icones/etoile.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="gold"/></svg>');
   const env = { ...(process.env as Record<string, string>), ...(await fake.start()), GAME_MAKER_DATA: temp('gm-app-') };
@@ -287,6 +307,7 @@ describe('application', () => {
     await expect.poll(redPixels, { timeout: 15_000 }).toBeGreaterThan(1000);
     await shot('3-modele');
     expect(await page.getByLabel('Animation').count()).toBe(0);
+    expect(await page.getByLabel('Squelette').count()).toBe(0);
   });
 
   it('laisse choisir l’animation d’un modèle', async () => {
@@ -294,13 +315,29 @@ describe('application', () => {
     await click('Importer des assets…');
     const choice = page.getByLabel('Animation');
     await choice.waitFor({ timeout: 30_000 });
-    expect(await choice.locator('option').allTextContents()).toEqual(['Repos', 'Fuite']);
+    expect(await choice.locator('option').allTextContents()).toEqual(['Pas d’animation', 'Repos', 'Fuite']);
+    await expect.poll(() => choice.inputValue()).toBe('0');
     await expect.poll(redPixels, { timeout: 15_000 }).toBeGreaterThan(1000);
     await choice.selectOption('1');
     await expect.poll(redPixels, { timeout: 15_000 }).toBeLessThan(100);
+    // Sans animation, le modèle revient à sa pose d'origine.
+    await choice.selectOption('-1');
+    await expect.poll(redPixels, { timeout: 15_000 }).toBeGreaterThan(1000);
     await choice.selectOption('0');
     await expect.poll(redPixels, { timeout: 15_000 }).toBeGreaterThan(1000);
     await shot('3a-animation');
+  });
+
+  it('affiche le squelette d’un modèle riggé, à la demande', async () => {
+    await answer([path.join(sources, 'rig.gltf')]);
+    await click('Importer des assets…');
+    const bones = page.getByLabel('Squelette');
+    await bones.waitFor({ timeout: 30_000 });
+    expect(await bones.isChecked()).toBe(true);
+    await expect.poll(redPixels, { timeout: 15_000 }).toBeGreaterThan(1000);
+    await shot('3c-squelette');
+    await bones.uncheck();
+    expect(await bones.isChecked()).toBe(false);
   });
 
   it('affiche un FBX externe avec sa texture', async () => {
