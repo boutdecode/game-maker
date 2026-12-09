@@ -27,6 +27,7 @@ code, pre, textarea { font-family: ui-monospace, monospace; font-size: 12.5px; }
 .error { position: fixed; z-index: 20; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; max-width: 80vw; background: #3a2126; border: 1px solid var(--bad); border-radius: 8px; padding: 10px 14px; white-space: pre-wrap; }
 .overlay { position: fixed; inset: 0; z-index: 10; background: #0009; display: grid; place-items: center; }
 .dialog { width: min(640px, 92vw); max-height: 90vh; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: grid; gap: 14px; }
+.dialog.settings { width: min(1000px, 94vw); }
 .dialog h2 { margin: 0; }
 .dialog label { display: grid; gap: 4px; }
 .dialog fieldset { border: 1px solid var(--line); border-radius: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

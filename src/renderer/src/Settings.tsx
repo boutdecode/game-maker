@@ -28,7 +28,7 @@ export function Settings({ status, onClose, onError }: { status: Status | null; 
 
   return (
     <div className="overlay">
-      <form className="dialog" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <form className="dialog settings" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <h2>Réglages</h2>
 
         <label>Bibliothèque d’assets partagée
