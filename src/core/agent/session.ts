@@ -15,7 +15,7 @@ import { claudeEnv } from './claude';
 import type { Ticket } from './coordinator';
 import { checkToolUse, relative, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
-import { IDEA_PROMPT, PLANNING_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, systemPrompt, type Effort, type Role, type RoleId } from './roles';
+import { IDEA_PROMPT, PARALLEL_PROMPT, PLANNING_PROMPT, SERIAL_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, systemPrompt, type Effort, type Role, type RoleId } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 /** Au-delà, la conversation est résumée : chaque appel ne relit plus tout l'historique. */
@@ -69,6 +69,8 @@ export interface Request {
   abort?: AbortController;
   /** Un plan validé se développe sur sa propre branche. */
   branches?: boolean;
+  /** Le chef de projet peut lancer plusieurs rôles en même temps (par défaut : oui). */
+  parallel?: boolean;
   /** Reçoit les échecs de l'historique git, qui n'arrêtent pas la demande. */
   onWarning?: (text: string) => void;
   onEvent: (event: AgentEvent) => void;
@@ -287,7 +289,9 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
 
   const builtins = planning ? READ_ONLY : team ? [...BUILTINS, 'Agent'] : BUILTINS;
   const allowed: readonly string[] = planning ? [...PLANNING_TOOLS, 'library_search'] : role.tools;
-  const prompt = systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT } : role, project.kind, memory, planning);
+  const parallel = request.parallel ?? true;
+  const director = team ? { ...role, prompt: `${role.prompt}\n${parallel ? PARALLEL_PROMPT : SERIAL_PROMPT}` } : role;
+  const prompt = systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT } : director, project.kind, memory, planning);
   return {
     pathToClaudeCodeExecutable: request.claude,
     cwd: project.dir,
@@ -332,7 +336,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
       CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: '1',
       CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1',
-      CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: '3',
+      CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: parallel ? '3' : '1',
       CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
     },
   };

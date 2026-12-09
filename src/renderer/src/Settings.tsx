@@ -71,6 +71,11 @@ export function Settings({ status, onClose, onError }: { status: Status | null; 
           Branches : le chef de projet en crée une avant de lancer le développement
         </label>
 
+        <label className="check">
+          <input type="checkbox" checked={values.parallel ?? true} onChange={(e) => set({ parallel: e.target.checked })} />
+          Rôles en parallèle : le chef de projet peut en lancer plusieurs en même temps (plus rapide, consomme plus vite)
+        </label>
+
         {(['claude', 'godot', 'blender'] as const).map((tool) => (
           <label key={tool}>Chemin de {tool} (vide : détection automatique)
             <input value={values[tool] ?? ''} onChange={(e) => set({ [tool]: e.target.value || undefined })} />

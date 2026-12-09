@@ -26,6 +26,8 @@ export interface Settings {
   claude?: string;
   /** Le chef de projet crée une branche avant de lancer le développement. */
   branches?: boolean;
+  /** Le chef de projet peut lancer plusieurs rôles en même temps (absent : oui). */
+  parallel?: boolean;
 }
 
 export interface Status {

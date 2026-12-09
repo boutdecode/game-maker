@@ -160,6 +160,18 @@ describe('équipe d’agents', () => {
     expect(calls.indexOf('sound:0'), calls.join(' ')).toBeLessThan(calls.indexOf('artist:2'));
   });
 
+  it('dit au chef de projet de lancer un rôle à la fois quand le parallèle est coupé', async () => {
+    const { buildOptions } = await import('../src/core/agent/session');
+    const project = await newProject('2d');
+    const options = (parallel?: boolean) => buildOptions({
+      project, role: 'director', prompt: '', approved: 'plan', parallel, claude: locateClaude(), tools: locateTools(), onEvent: () => {},
+    });
+    expect(options().env?.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS).toBe('3');
+    expect(options().systemPrompt).toContain('en même temps');
+    expect(options(false).env?.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS).toBe('1');
+    expect(options(false).systemPrompt).toContain('un seul rôle à la fois');
+  });
+
   it('commite avec le titre et le résumé donnés par l’agent', async () => {
     const { runRequest } = await import('../src/core/agent/session');
     const project = await newProject('2d');

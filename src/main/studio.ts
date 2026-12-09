@@ -486,6 +486,7 @@ export class Studio implements StudioApi {
           maxBudgetUsd: settings.budgetUsd,
           abort,
           branches: settings.branches,
+          parallel: settings.parallel ?? true,
           onWarning: (text) => this.log(project, text),
           onEvent: (event) => {
             if (event.type === 'plan' && idea) updateIdea(project.dir, idea.id, { plan: event.plan });
