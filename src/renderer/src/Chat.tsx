@@ -143,7 +143,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
         <button className="new" onClick={onNew}>+ Nouveau chat</button>
       </nav>
       <div className="bar">
-        <label className="inline">Parler à
+        <label className="inline" title="Claude (direct) répond tout de suite, sans plan ni équipe">Parler à
           <select value={role} onChange={(e) => onRole(e.target.value as RoleId)}>
             {Object.values(ROLES).map((r) => <option key={r.id} value={r.id}>{r.id === 'director' ? 'Chef de projet (équipe)' : r.title}</option>)}
           </select>

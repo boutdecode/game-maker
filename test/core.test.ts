@@ -230,6 +230,20 @@ describe('garde-fou', () => {
     expect(checkToolUse('director', 'mcp__studio__propose_plan', {}, dir)).not.toBeNull();
   });
 
+  it('laisse le chat direct utiliser le CLI et écrire hors des dossiers protégés', () => {
+    expect(checkToolUse('assistant', 'Bash', { command: 'ls' }, dir)).toBeNull();
+    expect(checkToolUse('assistant', 'WebFetch', { url: 'https://example.com' }, dir)).toBeNull();
+    expect(checkToolUse('assistant', 'mcp__studio__godot_run', {}, dir)).toBeNull();
+    expect(write('assistant', 'docs/GDD.md')).toBeNull();
+    expect(write('assistant', 'project.godot')).toBeNull();
+    expect(write('assistant', '.gamemaker/state.json')).toMatch(/protégés/);
+    expect(checkToolUse('assistant', 'NotebookEdit', { notebook_path: '.git/x.ipynb' }, dir)).toMatch(/protégés/);
+    expect(checkToolUse('assistant', 'mcp__studio__ask_questions', {}, dir)).not.toBeNull();
+    expect(checkToolUse('assistant', 'Agent', { subagent_type: 'developer' }, dir)).not.toBeNull();
+    expect(checkToolUse('director', 'Agent', { subagent_type: 'assistant' }, dir)).toMatch(/Rôle inconnu/);
+    expect(checkToolUse('developer', 'Bash', { command: 'ls' }, dir)).not.toBeNull();
+  });
+
   it('laisse le développeur importer depuis la bibliothèque', () => {
     expect(checkToolUse('developer', 'mcp__studio__library_import', {}, dir)).toBeNull();
   });

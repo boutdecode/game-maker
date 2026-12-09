@@ -15,13 +15,15 @@ import { claudeEnv } from './claude';
 import type { Ticket } from './coordinator';
 import { checkToolUse, relative, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
-import { IDEA_PROMPT, PARALLEL_PROMPT, PLANNING_PROMPT, SERIAL_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, systemPrompt, type Effort, type Role, type RoleId } from './roles';
+import { DIRECT, directPrompt, IDEA_PROMPT, PARALLEL_PROMPT, PLANNING_PROMPT, SERIAL_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, systemPrompt, type Effort, type Role, type RoleId } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 /** Au-delà, la conversation est résumée : chaque appel ne relit plus tout l'historique. */
 export const COMPACT_WINDOW = 120_000;
 const BUILTINS = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
 const READ_ONLY = ['Read', 'Glob', 'Grep'];
+/** Outils du CLI offerts au chat direct, en plus de ceux du studio. */
+const DIRECT_BUILTINS = [...BUILTINS, 'NotebookEdit', 'Bash', 'WebFetch', 'WebSearch', 'TodoWrite'];
 
 /** Plan en préparation : des questions attendent une réponse, ou un plan une validation. */
 export interface PlanState {
@@ -172,6 +174,7 @@ function planningFor(request: Request): Planning {
 function reserve({ ticket, project }: Request, tool: string, input: unknown): string | null {
   const args = (input ?? {}) as Record<string, unknown>;
   const targets = tool === 'Write' || tool === 'Edit' ? [args.file_path]
+    : tool === 'NotebookEdit' ? [args.notebook_path]
     : ['blender_build', 'image_build', 'audio_build'].some((name) => tool === STUDIO_PREFIX + name) ? [args.output]
       : tool === `${STUDIO_PREFIX}file_delete` && Array.isArray(args.paths) ? args.paths
         : [];
@@ -259,6 +262,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
   const role: Role = ROLES[mainRole];
   const planning = isPlanning(request);
   const team = mainRole === 'director' && !planning;
+  const direct = mainRole === DIRECT;
 
   // Plusieurs rôles peuvent travailler en même temps : l'auteur d'une capture est le dernier
   // rôle autorisé à appeler l'outil qui l'a produite.
@@ -290,11 +294,11 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     effort: effortOf(request, member.id),
   }]));
 
-  const builtins = planning ? READ_ONLY : team ? [...BUILTINS, 'Agent'] : BUILTINS;
+  const builtins = planning ? READ_ONLY : team ? [...BUILTINS, 'Agent'] : direct ? DIRECT_BUILTINS : BUILTINS;
   const allowed: readonly string[] = planning ? [...PLANNING_TOOLS, 'library_search'] : role.tools;
   const parallel = request.parallel ?? true;
   const director = team ? { ...role, prompt: `${role.prompt}\n${parallel ? PARALLEL_PROMPT : SERIAL_PROMPT}` } : role;
-  const prompt = systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT } : director, project.kind, memory, planning);
+  const prompt = direct ? '' : systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT } : director, project.kind, memory, planning);
   return {
     pathToClaudeCodeExecutable: request.claude,
     cwd: project.dir,
@@ -302,7 +306,9 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     effort: effortOf(request, mainRole),
     // Sans réglages chargés (settingSources vide), seule cette surcouche s'applique.
     settings: { autoCompactWindow: COMPACT_WINDOW },
-    systemPrompt: planning ? prompt : `${prompt}\n${SUMMARY_PROMPT}`,
+    // Le chat direct garde la consigne du CLI, complétée par le projet.
+    systemPrompt: direct ? { type: 'preset', preset: 'claude_code', append: `${directPrompt(project.kind, memory)}\n${SUMMARY_PROMPT}` }
+      : planning ? prompt : `${prompt}\n${SUMMARY_PROMPT}`,
     tools: builtins,
     allowedTools: [...builtins, `${STUDIO_PREFIX}*`],
     // En direct, on retire les outils que le rôle n'a pas. En équipe, ce retrait

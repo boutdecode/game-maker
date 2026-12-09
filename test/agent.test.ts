@@ -263,6 +263,34 @@ describe('équipe d’agents', () => {
     expect(fake.offered.get('developer')).not.toContain('mcp__studio__blender_build');
   });
 
+  it('parle à Claude en direct, avec les outils du CLI, et commite ce qu’il écrit', async () => {
+    const { runRequest, readState } = await import('../src/core/agent/session');
+    const project = await newProject('2d');
+    const turns: Block[] = [];
+    fake.script = () => [turns.shift() ?? { type: 'text', text: 'Fait.' }];
+    const ask = async (prompt: string) => {
+      const events: AgentEvent[] = [];
+      await runRequest({
+        project, role: 'assistant', prompt, claude: locateClaude(), tools: locateTools(), onEvent: (event) => events.push(event),
+      });
+      expect(events.at(-1), JSON.stringify(events, null, 2)).toMatchObject({ type: 'done', ok: true });
+    };
+    await ask('Que fait ce projet ?');
+    const first = readState(project.dir).sessions.assistant;
+    expect(first).toBeTruthy();
+    const offered = fake.offered.get('assistant');
+    expect(offered).toEqual(expect.arrayContaining(['Bash', 'WebFetch', 'Write', 'mcp__studio__godot_run', 'mcp__studio__commit_summary']));
+    for (const name of ['Agent', 'mcp__studio__ask_questions', 'mcp__studio__propose_plan']) expect(offered).not.toContain(name);
+
+    turns.push(
+      { type: 'tool_use', name: 'Write', input: { file_path: path.join(project.dir, 'docs/GDD.md'), content: '# GDD\n' } },
+      { type: 'tool_use', name: 'mcp__studio__commit_summary', input: { title: 'docs: écrit le GDD', body: '' } },
+    );
+    await ask('Écris le GDD');
+    expect(readFileSync(path.join(project.dir, 'docs/GDD.md'), 'utf8')).toBe('# GDD\n');
+    expect(new History(project.dir).log()[0]?.commit?.subject).toBe('docs: écrit le GDD');
+  });
+
   it('repart de zéro après une nouvelle conversation et donne la taille du contexte', async () => {
     const { forgetSession, runRequest, readState } = await import('../src/core/agent/session');
     const project = await newProject('2d');

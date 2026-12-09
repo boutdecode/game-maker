@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { resolveInside } from '../paths';
 import { PROTECTED_DIRS } from '../protected';
-import { ownersOf, PLANNING_TOOLS, ROLES, WRITES_EVERYWHERE, type Role, type RoleId } from './roles';
+import { DIRECT, ownersOf, PLANNING_TOOLS, ROLES, TEAM, WRITES_EVERYWHERE, type Role, type RoleId } from './roles';
 
 export const STUDIO_PREFIX = 'mcp__studio__';
 /** Offert à l'agent principal de toute demande qui modifie le projet, quel que soit son rôle. */
@@ -16,7 +16,7 @@ export function relative(projectDir: string, target: string): string {
 export function canWrite(role: Role, projectDir: string, target: string): boolean {
   const rel = relative(projectDir, target);
   if (PROTECTED_DIRS.some((dir) => rel === dir || rel.startsWith(`${dir}/`))) return false;
-  if (role.id === WRITES_EVERYWHERE) return true;
+  if (WRITES_EVERYWHERE.includes(role.id)) return true;
   const owners = ownersOf(rel);
   return owners.length === 0 || owners.some((owner) => owner.id === role.id);
 }
@@ -66,15 +66,15 @@ export function checkToolUse(
       if (pattern && (path.isAbsolute(pattern) || pattern.includes('..'))) return 'Motif hors du projet.';
       return null;
     }
-    if (tool === 'Write' || tool === 'Edit') {
-      const file = text('file_path');
+    if (tool === 'Write' || tool === 'Edit' || tool === 'NotebookEdit') {
+      const file = text(tool === 'NotebookEdit' ? 'notebook_path' : 'file_path');
       if (file && canWrite(role, projectDir, file)) return null;
       return file ? denial(role, projectDir, file) : 'Chemin du fichier manquant.';
     }
     if (tool === 'Agent' || tool === 'Task') {
       if (role.id !== 'director') return 'Seul le chef de projet peut déléguer.';
       const target = text('subagent_type');
-      if (!target || target === 'director' || !(target in ROLES)) return `Rôle inconnu : ${target}`;
+      if (!TEAM.some((member) => member.id === target)) return `Rôle inconnu : ${target}`;
       if (args.run_in_background === true) return 'Les rôles travaillent un par un, au premier plan.';
       return null;
     }
@@ -94,5 +94,7 @@ export function checkToolUse(
   } catch (error) {
     return (error as Error).message;
   }
+  // Le chat direct a les autres outils du CLI (Bash, web…).
+  if (role.id === DIRECT) return null;
   return `Outil non autorisé : ${tool}`;
 }

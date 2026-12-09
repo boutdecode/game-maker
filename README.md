@@ -86,6 +86,8 @@ Chaque partie lancée ainsi est analysée, et consomme donc du budget. Les logs 
 
 Pour toute demande au chef de projet : il pose des questions, puis propose un plan. Vous le validez, le corrigez ou l'abandonnez. Tant qu'il n'est pas validé, aucun fichier n'est modifié et aucun rôle ne travaille. Le plan validé est écrit dans `docs/PLAN.md`. Un rôle parlé en direct agit sans cette étape.
 
+Pour une question rapide, choisissez **Claude (direct)** dans « Parler à » : Claude répond comme le CLI `claude`, sans rôle, plan ni équipe. Il lit et écrit tout le projet (sauf les dossiers protégés), lance des commandes et va sur le web. Ce qu'il modifie est sauvegardé et commité comme pour un rôle.
+
 En ligne de commande, les questions et la validation se font au clavier (`approve` et `discard` pour plus tard).
 
 ### Boîte à idées
@@ -146,13 +148,13 @@ Les messages suivent [Conventional Commits](https://www.conventionalcommits.org/
 
 L'onglet **Git** permet aussi de changer de branche ; le travail en cours est d'abord commité sur celle qu'on quitte. Avec l'option **Branches** des réglages, chaque plan validé est développé sur une branche `plan/…` partant de la branche courante. Le bouton **Fusionner dans main** y ramène la branche courante, qui est conservée ; en cas de conflit, la fusion est annulée et reste à faire avec git. Après une fusion, les demandes faites auparavant sur `main` ne sont plus annulables. « Annuler la dernière demande » ne porte que sur les demandes de la branche courante.
 
-Rôles : `director` (par défaut, délègue), `designer`, `developer`, `artist`, `level`, `sound`, `tester`.
+Rôles : `director` (par défaut, délègue), `assistant` (Claude en direct, sans rôle), `designer`, `developer`, `artist`, `level`, `sound`, `tester`.
 
 Options de `ask` : `--library <dossier>` (ou `GAME_MAKER_LIBRARY`), `--budget <usd>` (5 par défaut), `--model <id>`.
 
 ## Ce que le bac à sable protège, et ce qu'il ne protège pas
 
-- Les agents n'ont pas de shell. Leurs écritures de fichiers sont limitées aux dossiers de leur rôle ; le Développeur écrit dans tout le projet, sauf `.git`, `.gamemaker`, `assets/external` et `assets/library`. Ils suppriment des fichiers (outil `file_delete`, jamais de dossier entier) selon les mêmes règles ; `undo` les rend.
+- Les agents n'ont pas de shell, sauf **Claude (direct)** : ses commandes s'exécutent sans bac à sable, avec vos droits. Leurs écritures de fichiers sont limitées aux dossiers de leur rôle ; le Développeur écrit dans tout le projet, sauf `.git`, `.gamemaker`, `assets/external` et `assets/library`. Ils suppriment des fichiers (outil `file_delete`, jamais de dossier entier) selon les mêmes règles ; `undo` les rend.
 - Godot et Blender, lancés par un agent, tournent sans réseau et sans accès à votre dossier personnel.
 - **Le code généré qui s'exécute dans ce bac à sable peut écrire partout dans le projet**, au-delà des dossiers du rôle. `undo` permet de revenir en arrière.
 - **`play`, en débug ou non (et l'ouverture dans l'éditeur Godot) exécute le jeu avec tous vos droits.** Relisez le code avant, comme pour tout projet reçu d'un tiers.

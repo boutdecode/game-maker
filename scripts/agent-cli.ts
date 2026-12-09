@@ -15,7 +15,7 @@ const USAGE = `Usage : npm run agent -- <commande>
   list
   new <nom> <2d|3d> [dossier]
   import <dossier> <2d|3d>
-  ask <projet> "<demande>" [--role director|designer|developer|artist|level|sound|tester]
+  ask <projet> "<demande>" [--role director|assistant|designer|developer|artist|level|sound|tester]
                            [--library <dossier>] [--budget <usd>] [--model <id>]
         Le chef de projet pose ses questions puis propose un plan à valider.
   approve <projet>              valider le plan en attente et le faire exécuter

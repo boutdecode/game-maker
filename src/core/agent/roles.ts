@@ -1,7 +1,7 @@
 import type { GameKind } from '../project/registry';
 import { PROTECTED_DIRS } from '../protected';
 
-export type RoleId = 'director' | 'designer' | 'developer' | 'artist' | 'level' | 'sound' | 'tester';
+export type RoleId = 'director' | 'assistant' | 'designer' | 'developer' | 'artist' | 'level' | 'sound' | 'tester';
 
 export const STUDIO_TOOLS = [
   'godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot',
@@ -42,8 +42,11 @@ export interface Role {
   tools: StudioTool[];
 }
 
-/** Le développeur écrit partout ; les dossiers protégés (`PROTECTED_DIRS`) restent exclus pour tous. */
-export const WRITES_EVERYWHERE: RoleId = 'developer';
+/** Le développeur et le chat direct écrivent partout ; les dossiers protégés (`PROTECTED_DIRS`) restent exclus pour tous. */
+export const WRITES_EVERYWHERE: readonly RoleId[] = ['developer', 'assistant'];
+
+/** Chat direct : Claude sans rôle ni chef de projet, avec les outils du CLI. */
+export const DIRECT: RoleId = 'assistant';
 
 export const ROLES: Record<RoleId, Role> = {
   director: {
@@ -56,6 +59,15 @@ Ordre habituel pour un nouveau jeu : designer, puis artist et sound, puis develo
 Tiens docs/TASKS.md à jour (cases à cocher) ; tu peux aussi écrire des notes de cadrage dans docs/. Termine par un compte rendu court à l'utilisateur : ce qui marche, ce qui reste. Si une capture a échoué, dis-le avec le message exact.`,
     owns: ['docs/TASKS.md'],
     tools: ['file_delete'],
+  },
+  assistant: {
+    id: 'assistant',
+    title: 'Claude (direct)',
+    description: 'Questions rapides, sans rôle ni chef de projet : lit, écrit et lance des commandes comme le CLI Claude.',
+    // Sa consigne est celle du CLI, complétée par `directPrompt`.
+    prompt: '',
+    owns: [],
+    tools: [...STUDIO_TOOLS],
   },
   designer: {
     id: 'designer',
@@ -149,7 +161,7 @@ export function ownersOf(rel: string): Role[] {
   return owners;
 }
 
-export const TEAM = Object.values(ROLES).filter((role) => role.id !== 'director');
+export const TEAM = Object.values(ROLES).filter((role) => role.id !== 'director' && role.id !== DIRECT);
 
 function reservedZones(role: Role): string {
   return Object.values(ROLES)
@@ -166,22 +178,39 @@ const MAX_MEMORY = 20_000;
 const WIKI_READ = 'Connaissance du projet : docs/wiki, une page par sujet (sommaire résumé dans AGENTS.md). N\'ouvre une page que si son résumé montre qu\'elle concerne ta demande ; sinon, n\'en lis aucune.';
 const WIKI_WRITE = 'N\'écris dans le wiki que pour une décision ou une convention durable qui guidera d\'autres demandes (choix d\'architecture, règle de gameplay, contrainte de direction artistique) ; jamais de compte rendu, ni ce qui se lit dans le code. Complète alors la page du sujet en quelques lignes, ou crée-en une dans le bon dossier (« # Titre », puis une phrase de résumé). Ne touche pas au sommaire d\'AGENTS.md : l\'application le génère.';
 
-/** `memory` : le contenu d'AGENTS.md, à la racine du jeu (règles générales et sommaire du wiki). */
-export function systemPrompt(role: Role, kind: GameKind, memory = '', readOnly = false): string {
+/** Contenu d'AGENTS.md à donner dans la consigne, tronqué s'il est trop long. */
+function projectRules(memory: string): string {
   const notes = memory.length > MAX_MEMORY
     ? `${memory.slice(0, MAX_MEMORY)}\n… (tronqué : lis AGENTS.md pour la suite)`
     : memory.trim();
+  return notes ? `\n\nRègles du projet et sommaire du wiki (AGENTS.md), à respecter :\n${notes}` : '';
+}
+
+const projectLine = (kind: GameKind) => `Projet : jeu Godot 4.7 en ${kind.toUpperCase()}, le dossier courant est la racine du projet (res://). Utilise des chemins relatifs.
+Dans une demande, « @chemin » désigne un fichier ou un dossier du projet.`;
+
+/** Ajouté à la consigne du CLI pour le chat direct : le projet, sans rôle. */
+export function directPrompt(kind: GameKind, memory = ''): string {
+  return `Tu réponds directement à l'utilisateur du studio, sans rôle ni équipe : va droit au but.
+${projectLine(kind)}
+Dossiers protégés, en lecture seule : ${PROTECTED_DIRS.join(', ')}.
+D'autres agents modifient peut-être le projet en même temps : ne corrige pas les erreurs de fichiers sans rapport avec la demande, signale-les.
+${WIKI_READ}
+Réponds en français.${projectRules(memory)}`;
+}
+
+/** `memory` : le contenu d'AGENTS.md, à la racine du jeu (règles générales et sommaire du wiki). */
+export function systemPrompt(role: Role, kind: GameKind, memory = '', readOnly = false): string {
   return `${role.prompt}
 
-Projet : jeu Godot 4.7 en ${kind.toUpperCase()}, le dossier courant est la racine du projet (res://). Utilise des chemins relatifs.
-Dans une demande, « @chemin » désigne un fichier ou un dossier du projet.
+${projectLine(kind)}
 ${readOnly
   ? 'Tu ne peux rien écrire.'
-  : role.id === WRITES_EVERYWHERE
+  : WRITES_EVERYWHERE.includes(role.id)
     ? `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')}.`
     : `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')} et les zones réservées à d'autres rôles : ${reservedZones(role)}.`}
 ${readOnly ? '' : 'Une fois tes vérifications faites, supprime avec file_delete les fichiers temporaires, scripts et images de contrôle dont le jeu n\'a pas besoin, et retire-les des docs qui les citent (docs/ASSETS.md…) ; ne demande pas à l\'utilisateur de le faire.\n'}D'autres agents modifient peut-être le projet en même temps : ne corrige pas les erreurs de fichiers sans rapport avec ta demande, signale-les.
 Mémoire commune de l'équipe : docs/PLAN.md (plan validé), docs/GDD.md, docs/TASKS.md, docs/BUGS.md, docs/ASSETS.md.
 ${WIKI_READ}${readOnly ? '' : ` ${WIKI_WRITE}`}
-Réponds en français.${notes ? `\n\nRègles du projet et sommaire du wiki (AGENTS.md), à respecter :\n${notes}` : ''}`;
+Réponds en français.${projectRules(memory)}`;
 }

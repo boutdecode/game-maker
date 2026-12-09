@@ -76,6 +76,7 @@ export class FakeModel {
   private reply(body: Body): Block[] {
     const system = JSON.stringify(body.system ?? '');
     const actor = system.includes('Tu diriges un petit studio') ? 'director'
+      : system.includes('sans rôle ni équipe') ? 'assistant'
       : system.includes('Tu es développeur') ? 'developer'
         : system.includes('Tu es graphiste') ? 'artist'
           : system.includes('Tu es sound designer') ? 'sound' : 'other';
