@@ -33,8 +33,8 @@ export interface StudioOptions {
   planning?: Planning;
   /** Présent quand la demande modifie le projet. */
   summarize?: (summary: Summary) => void;
-  /** Appelé pour chaque image produite, avant qu'elle ne soit écrasée par la suivante. */
-  capture?: (source: string, kind: CaptureKind, label: string) => void;
+  /** Appelé pour chaque image produite, avant qu'elle ne soit écrasée par la suivante, avec l'outil qui l'a faite. */
+  capture?: (source: string, kind: CaptureKind, label: string, tool: string) => void;
 }
 
 // Godot (cache d'import, images à chemin fixe) et Blender ne servent qu'une demande à la fois.
@@ -58,7 +58,8 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
   // Une image restée d'un essai précédent ne doit pas passer pour le résultat du suivant.
   const forget = (file: string) => rmSync(resolveInside(projectDir, file), { force: true });
 
-  const report = (result: RunReport, image?: string, kind?: CaptureKind, label = '') => {
+  interface Shot { tool: string; image?: string; kind: CaptureKind; label: string }
+  const report = (result: RunReport, shot?: Shot) => {
     const rest = result.errors.length - MAX_ERRORS;
     const errors = [...result.errors.slice(0, MAX_ERRORS), ...(rest > 0 ? [`… et ${rest} erreur(s) de plus.`] : [])];
     const content: Content[] = [{
@@ -66,9 +67,10 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
       text: result.ok ? `OK\n${result.log.slice(-2000)}` : `${errors.join('\n')}\n--- journal ---\n${result.log.slice(-3000)}`,
     }];
     // Même avec des erreurs de script, l'image obtenue reste utile à regarder.
-    if (image && kind && exists(image)) {
+    if (shot?.image && exists(shot.image)) {
+      const { tool, image, kind, label } = shot;
       content.push({ type: 'image', data: readFileSync(resolveInside(projectDir, image)).toString('base64'), mimeType: 'image/png' });
-      capture?.(image, kind, result.ok ? label : `${label} (avec erreurs)`);
+      capture?.(image, kind, result.ok ? label : `${label} (avec erreurs)`, tool);
     }
     return { content, isError: !result.ok };
   };
@@ -132,7 +134,7 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
         ({ frames }) => inTurn(async () => {
           const output = '.godot/gamemaker/screenshot.png';
           forget(output);
-          return report(await godot.screenshot(output, frames), output, 'game', `Jeu après ${frames} images`);
+          return report(await godot.screenshot(output, frames), { tool: 'godot_screenshot', image: output, kind: 'game', label: `Jeu après ${frames} images` });
         })),
       tool('blender_build', 'Exécute un script bpy et exporte en .gltf (modèle) ou .png (sprite, renvoyé en image).',
         {
@@ -143,14 +145,14 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
         ({ script, output, size }) => inTurn(async () => {
           const image = output.endsWith('.png') ? output : undefined;
           if (image) forget(image);
-          return report(await blender.build(script, output, size), image, 'sprite', output);
+          return report(await blender.build(script, output, size), { tool: 'blender_build', image, kind: 'sprite', label: output });
         })),
       tool('blender_preview', 'Rend une image d’un modèle (.gltf, .glb, .fbx, .blend) du projet.',
         { model: z.string() },
         ({ model }) => inTurn(async () => {
           const output = '.godot/gamemaker/preview.png';
           forget(output);
-          return report(await blender.preview(model, output), output, 'model', model);
+          return report(await blender.preview(model, output), { tool: 'blender_preview', image: output, kind: 'model', label: model });
         })),
       tool('image_build', 'Exécute un script numpy qui calcule un PNG avec save(pixels), et renvoie son aperçu.',
         {
@@ -161,14 +163,14 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
         ({ script, output, tile }) => inTurn(async () => {
           const preview = '.godot/gamemaker/image.png';
           forget(preview);
-          return report(await blender.image(script, output, preview, tile), preview, 'image', output);
+          return report(await blender.image(script, output, preview, tile), { tool: 'image_build', image: preview, kind: 'image', label: output });
         })),
       tool('svg_preview', 'Rend un SVG du projet en image pour le contrôler.',
         { file: z.string().regex(/\.svg$/i, 'attendu : un fichier .svg'), size: z.number().int().min(16).max(1024).default(512) },
         ({ file, size }) => inTurn(async () => {
           const output = '.godot/gamemaker/image.png';
           forget(output);
-          return report(await godot.svg(file, output, size), output, 'image', file);
+          return report(await godot.svg(file, output, size), { tool: 'svg_preview', image: output, kind: 'image', label: file });
         })),
       tool('audio_build', 'Exécute un script de synthèse qui écrit un WAV.',
         { script: under('assets/source/audio/', 'py'), output: under('assets/audio/', 'wav') },

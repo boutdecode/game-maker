@@ -126,6 +126,40 @@ describe('équipe d’agents', () => {
     expect(readState(project.dir).sessions.director).toBeTruthy();
   });
 
+  it('fait travailler en même temps les rôles lancés dans le même message', async () => {
+    const { runRequest } = await import('../src/core/agent/session');
+    const project = await newProject('2d');
+    const write = (file: string): Block => (
+      { type: 'tool_use', name: 'Write', input: { file_path: path.join(project.dir, file), content: '# source\n' } }
+    );
+    const delegate = (role: string): Block => (
+      { type: 'tool_use', name: 'Agent', input: { description: role, prompt: 'Au travail', subagent_type: role } }
+    );
+    const turns: Record<string, Block[][]> = {
+      director: [[delegate('artist'), delegate('sound')]],
+      artist: [[write('assets/source/ciel.py')], [write('assets/source/sol.py')]],
+      sound: [[write('assets/source/audio/saut.py')]],
+    };
+    const calls: string[] = [];
+    fake.script = (actor, step) => {
+      calls.push(`${actor}:${step}`);
+      return turns[actor]?.shift() ?? [{ type: 'text', text: 'fin' }];
+    };
+    const events: AgentEvent[] = [];
+    await runRequest({
+      project, role: 'director', prompt: 'Fais les assets', approved: 'artist et sound', claude: locateClaude(), tools: locateTools(),
+      onEvent: (event) => events.push(event),
+    });
+    expect(events.at(-1), JSON.stringify(events, null, 2)).toMatchObject({ type: 'done', ok: true });
+    for (const file of ['assets/source/ciel.py', 'assets/source/sol.py', 'assets/source/audio/saut.py']) {
+      expect(existsSync(path.join(project.dir, file))).toBe(true);
+    }
+    expect(events).toContainEqual(expect.objectContaining({ type: 'tool', role: 'artist', name: 'Write', detail: path.join(project.dir, 'assets/source/sol.py') }));
+    expect(events).toContainEqual(expect.objectContaining({ type: 'tool', role: 'sound', name: 'Write', detail: path.join(project.dir, 'assets/source/audio/saut.py') }));
+    // En série, le son ne démarrerait qu'après le dernier tour du graphiste.
+    expect(calls.indexOf('sound:0'), calls.join(' ')).toBeLessThan(calls.indexOf('artist:2'));
+  });
+
   it('commite avec le titre et le résumé donnés par l’agent', async () => {
     const { runRequest } = await import('../src/core/agent/session');
     const project = await newProject('2d');

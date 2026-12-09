@@ -77,7 +77,8 @@ export class FakeModel {
     const system = JSON.stringify(body.system ?? '');
     const actor = system.includes('Tu diriges un petit studio') ? 'director'
       : system.includes('Tu es développeur') ? 'developer'
-        : system.includes('Tu es graphiste') ? 'artist' : 'other';
+        : system.includes('Tu es graphiste') ? 'artist'
+          : system.includes('Tu es sound designer') ? 'sound' : 'other';
     this.offered.set(actor, (body.tools ?? []).map((t) => t.name));
     for (const message of body.messages) {
       if (!Array.isArray(message.content)) continue;

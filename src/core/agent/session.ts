@@ -255,8 +255,9 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
   const planning = isPlanning(request);
   const team = mainRole === 'director' && !planning;
 
-  // Les rôles d'une demande travaillent un par un : le dernier appel autorisé désigne l'auteur d'une capture.
-  let author: RoleId = mainRole;
+  // Plusieurs rôles peuvent travailler en même temps : l'auteur d'une capture est le dernier
+  // rôle autorisé à appeler l'outil qui l'a produite.
+  const authors = new Map<string, RoleId>();
 
   const guard: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
@@ -265,7 +266,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     const reason = checkToolUse(actor, input.tool_name, input.tool_input, project.dir, planning)
       ?? reserve(request, input.tool_name, input.tool_input);
     if (!reason) {
-      if (input.tool_name.startsWith(STUDIO_PREFIX)) author = actor as RoleId;
+      if (input.tool_name.startsWith(STUDIO_PREFIX)) authors.set(input.tool_name.slice(STUDIO_PREFIX.length), actor as RoleId);
       return {};
     }
     request.onEvent({ type: 'denied', role: actor, name: input.tool_name, reason });
@@ -308,7 +309,8 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
         library: request.library,
         planning: planning ? planningFor(request) : undefined,
         summarize: planning ? undefined : summarize,
-        capture: (source, kind, label) => {
+        capture: (source, kind, label, tool) => {
+          const author = authors.get(tool) ?? mainRole;
           const capture = saveCapture(project.dir, source, { kind, label, role: author });
           request.onEvent({ type: 'capture', role: author, capture });
         },
@@ -330,7 +332,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
       CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: '1',
       CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1',
-      CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: '1',
+      CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: '3',
       CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
     },
   };
