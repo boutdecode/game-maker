@@ -56,6 +56,39 @@ export class AssetLibrary {
     writeFileSync(this.notesFile, JSON.stringify(all, null, 2));
   }
 
+  private asset(full: string, notes: Record<string, AssetNotes>): Asset | null {
+    const type = TYPES[path.extname(full).toLowerCase()];
+    if (!type) return null;
+    const id = path.relative(this.root, full).split(path.sep).join('/');
+    const extra = notes[full];
+    return {
+      id,
+      name: path.parse(full).name,
+      type,
+      tags: [...new Set([...id.split('/').slice(0, -1), ...(extra?.tags ?? [])])],
+      size: statSync(full).size,
+      license: extra?.license,
+      source: extra?.source,
+    };
+  }
+
+  /** Un seul niveau : les sous-dossiers et les assets de `dir`, triés. */
+  folder(dir = ''): { dirs: string[]; assets: Asset[] } {
+    const notes = this.notes();
+    const full = resolveInside(this.root, dir || '.');
+    const dirs: string[] = [];
+    const assets: Asset[] = [];
+    for (const entry of readdirSync(full, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) dirs.push(entry.name);
+      else if (entry.isFile()) {
+        const asset = this.asset(path.join(full, entry.name), notes);
+        if (asset) assets.push(asset);
+      }
+    }
+    return { dirs: dirs.sort((a, b) => a.localeCompare(b)), assets: assets.sort((a, b) => a.id.localeCompare(b.id)) };
+  }
+
   list(): Asset[] {
     const notes = this.notes();
     const assets: Asset[] = [];
@@ -64,19 +97,10 @@ export class AssetLibrary {
         if (entry.name.startsWith('.')) continue;
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) walk(full);
-        const type = TYPES[path.extname(entry.name).toLowerCase()];
-        if (!entry.isFile() || !type) continue;
-        const id = path.relative(this.root, full).split(path.sep).join('/');
-        const extra = notes[full];
-        assets.push({
-          id,
-          name: path.parse(entry.name).name,
-          type,
-          tags: [...new Set([...id.split('/').slice(0, -1), ...(extra?.tags ?? [])])],
-          size: statSync(full).size,
-          license: extra?.license,
-          source: extra?.source,
-        });
+        else if (entry.isFile()) {
+          const asset = this.asset(full, notes);
+          if (asset) assets.push(asset);
+        }
       }
     };
     walk(this.root);

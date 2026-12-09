@@ -261,6 +261,16 @@ describe('bibliothèque', () => {
     return new AssetLibrary(root, temp());
   }
 
+  it('lit un seul niveau à la fois', () => {
+    const lib = library();
+    put(lib.root, '.cache/x.png', 'x');
+    expect(lib.folder()).toEqual({ dirs: ['ennemis', 'fx'], assets: [] });
+    expect(lib.folder('ennemis/slime').dirs).toEqual(['tex']);
+    expect(lib.folder('ennemis/slime').assets.map((a) => a.id)).toEqual(['ennemis/slime/slime.gltf']);
+    expect(lib.folder('fx').assets.map((a) => a.id)).toEqual(['fx/feu.gdshader', 'fx/feu.tscn']);
+    expect(() => lib.folder('../')).toThrow();
+  });
+
   it('cherche par dossier et par étiquette ajoutée', () => {
     const lib = library();
     lib.annotate('fx/feu.tscn', { tags: ['explosion'], license: 'CC0' });

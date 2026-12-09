@@ -22,7 +22,7 @@ import { godotVersion, hasTemplate, installTemplates, outputFile, parsePresets, 
 import { findXvfb, Godot, parseErrors } from '../core/tools/godot';
 import { locateTools } from '../core/tools/locate';
 import type {
-  Activity, AssetType, BuildInfo, BuildResult, ChatItem, ChatTab, Folder, GameKind, Idea, IdeaDraft, IdeaStatus, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
+  Activity, AssetType, BuildInfo, BuildResult, ChatItem, ChatTab, Folder, GameKind, Idea, IdeaDraft, IdeaStatus, LibraryFolder, LibrarySearch, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
 } from '../shared/api';
 
 const MAX_TEXT = 2_000_000;
@@ -880,8 +880,18 @@ export class Studio implements StudioApi {
     return this.current?.dir ?? null;
   }
 
-  async librarySearch(query: string, type?: AssetType) {
-    return (await this.library())?.search(query, type).slice(0, 500) ?? null;
+  async libraryFolder(dir: string, limit = 200): Promise<LibraryFolder | null> {
+    const library = await this.library();
+    if (!library) return null;
+    const { dirs, assets } = library.folder(dir);
+    const shown = dirs.slice(0, limit);
+    const kept = assets.slice(0, limit - shown.length);
+    return { dirs: shown, assets: kept, rest: dirs.length + assets.length - shown.length - kept.length };
+  }
+
+  async librarySearch(query: string, type?: AssetType, limit = 500): Promise<LibrarySearch | null> {
+    const found = (await this.library())?.search(query, type);
+    return found ? { assets: found.slice(0, limit), rest: Math.max(0, found.length - limit) } : null;
   }
 
   async libraryAdd(id: string): Promise<string> {

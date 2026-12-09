@@ -91,6 +91,19 @@ export interface FileNode {
   dir: boolean;
 }
 
+/** Un niveau de la bibliothèque. */
+export interface LibraryFolder {
+  dirs: string[];
+  assets: Asset[];
+  /** Entrées laissées de côté par la limite. */
+  rest: number;
+}
+
+export interface LibrarySearch {
+  assets: Asset[];
+  rest: number;
+}
+
 /** Un niveau de l'arbre des fichiers. */
 export interface Folder {
   nodes: FileNode[];
@@ -169,7 +182,9 @@ export interface StudioApi {
   installTemplates(): Promise<void>;
   openBuildFolder(preset: string): Promise<void>;
   importAssets(files: string[]): Promise<string[]>;
-  librarySearch(query: string, type?: AssetType): Promise<Asset[] | null>;
+  /** Un niveau de la bibliothèque, lu à l'ouverture du dossier. */
+  libraryFolder(dir: string, limit?: number): Promise<LibraryFolder | null>;
+  librarySearch(query: string, type?: AssetType, limit?: number): Promise<LibrarySearch | null>;
   libraryAdd(id: string): Promise<string>;
   libraryPublish(path: string, folder: string): Promise<string[]>;
   libraryOutdated(): Promise<string[]>;
@@ -183,7 +198,7 @@ export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   openGodot: true, openBlender: true, importAssets: true,
   buildInfo: true, build: true, stopBuild: true, installTemplates: true, openBuildFolder: true,
   ideas: true, saveIdea: true, challengeIdea: true, setIdeaStatus: true, taskIdea: true,
-  librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,
+  libraryFolder: true, librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,
 };
 
 export interface Bridge extends StudioApi {
