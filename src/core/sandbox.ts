@@ -13,6 +13,20 @@ export interface SandboxOptions {
   timeoutMs?: number;
   /** Sous-dossiers du projet montés en lecture seule. */
   protect?: string[];
+  /** Le processus lance un serveur X virtuel (Xvfb), qui exige d'être « root » et un rendu logiciel. */
+  display?: boolean;
+}
+
+const MESA_EGL = '/usr/share/glvnd/egl_vendor.d/50_mesa.json';
+
+/**
+ * Xvfb crée /tmp/.X11-unix seulement s'il est root (l'espace de noms utilisateur le permet sans
+ * privilège réel), et plante dans l'EGL NVIDIA faute de /dev/nvidia* : on impose Mesa.
+ */
+function displayArgs(): string[] {
+  const args = ['--uid', '0', '--gid', '0', '--setenv', 'LIBGL_ALWAYS_SOFTWARE', '1', '--setenv', '__GLX_VENDOR_LIBRARY_NAME', 'mesa'];
+  if (existsSync(MESA_EGL)) args.push('--setenv', '__EGL_VENDOR_LIBRARY_FILENAMES', MESA_EGL);
+  return args;
 }
 
 /** Godot écrit ses fichiers .import à côté des assets : seuls ceux-ci restent protégés. */
@@ -39,6 +53,7 @@ export function bwrapArgs(options: SandboxOptions): string[] {
     '--setenv', 'HOME', '/tmp/home',
     '--setenv', 'PATH', '/usr/bin:/bin',
     '--setenv', 'LANG', 'C.UTF-8',
+    ...(options.display ? displayArgs() : []),
   ];
   for (const dir of options.readOnly) args.push('--ro-bind', dir, dir);
   args.push('--bind', project, project);

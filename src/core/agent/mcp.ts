@@ -111,7 +111,7 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
       tool('godot_run', 'Exécute le jeu sans affichage pendant N images et renvoie les erreurs et le journal.',
         { frames: z.number().int().min(1).max(3600).default(300) },
         ({ frames }) => inTurn(async () => report(await godot.runFrames(frames)))),
-      tool('godot_screenshot', 'Capture une image du jeu après N images (30 par seconde).',
+      tool('godot_screenshot', 'Capture une image du jeu après N images (30 par seconde). Si aucun écran virtuel n\'est disponible, renvoie une erreur : cite-la telle quelle dans ton rapport.',
         { frames: z.number().int().min(1).max(600).default(60) },
         ({ frames }) => inTurn(async () => {
           const output = '.godot/gamemaker/screenshot.png';

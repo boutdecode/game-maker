@@ -34,6 +34,13 @@ export function findXvfb(): string | null {
   return existsSync(candidate) ? candidate : null;
 }
 
+/** Première ligne utile du journal expliquant pourquoi Xvfb ou Godot n'a pas pu afficher. */
+export function displayCause(output: string): string {
+  const line = output.split('\n').map((l) => l.trim())
+    .find((l) => /X server|XDG_RUNTIME_DIR|\.X11-unix|EGL|GLX|Xvfb|display|affichage/i.test(l) && !/keysym|xkbcomp/i.test(l));
+  return line ?? 'cause inconnue, voir le journal';
+}
+
 export class Godot {
   constructor(private readonly binary: string, private readonly projectDir: string) {}
 
@@ -75,6 +82,22 @@ export class Godot {
     ]);
   }
 
+  /**
+   * Repli quand l'écran virtuel est indisponible : le jeu est seulement exécuté sans affichage.
+   * Le résultat reste en échec, pour qu'aucun agent ne prenne cela pour une vue du jeu.
+   */
+  private async withoutDisplay(output: string, frames: number, errors: string[]): Promise<RunReport> {
+    const cause = displayCause(output);
+    const run = await this.run(['--headless', '--path', '.', '--fixed-fps', '60', '--quit-after', String(frames)]);
+    return {
+      ok: false,
+      errors: [`ERROR: aucune capture, écran virtuel indisponible (${cause}). Le jeu a seulement été exécuté sans affichage ; ne le déclare pas vérifié visuellement.`, ...errors, ...run.errors],
+      log: `${output.slice(-2000)}
+--- exécution sans affichage ---
+${run.log}`.slice(-4000),
+    };
+  }
+
   /** Capture la dernière image après `frames` images, sous un serveur X virtuel. */
   async screenshot(output: string, frames = 60): Promise<RunReport> {
     const xvfb = findXvfb();
@@ -90,6 +113,7 @@ export class Godot {
         readOnly: [path.dirname(this.binary), path.dirname(xvfb)],
         writable: [out],
         protect: GODOT_PROTECTED_DIRS,
+        display: true,
       };
       const result = await exec('bwrap', [
         ...bwrapArgs(options), '--setenv', 'PATH', `${path.dirname(xvfb)}:/usr/bin:/bin`, '--',
@@ -98,7 +122,7 @@ export class Godot {
       ], { timeoutMs: 180_000 });
       const last = readdirSync(out).filter((name) => name.endsWith('.png')).sort().at(-1);
       const errors = parseErrors(result.output);
-      if (!last) errors.push('ERROR: aucune image capturée.');
+      if (!last) return this.withoutDisplay(result.output, frames, errors);
       else {
         mkdirSync(path.dirname(target), { recursive: true });
         copyFileSync(path.join(out, last), target);
