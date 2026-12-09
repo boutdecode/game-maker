@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ROLES } from '../../core/agent/roles';
-import type { RoleId, Settings as Values, Status } from '../../shared/api';
+import { EFFORTS, ROLES } from '../../core/agent/roles';
+import type { Effort, RoleId, Settings as Values, Status } from '../../shared/api';
 
 const MODELS = [
-  ['claude-opus-5-5', 'Opus 5.5'],
   ['claude-sonnet-5-5', 'Sonnet 5.5'],
+  ['claude-opus-5-5', 'Opus 5.5 (consomme beaucoup plus)'],
   ['claude-haiku-5-5', 'Haiku 5.5'],
 ] as const;
 
@@ -24,6 +24,7 @@ export function Settings({ status, onClose, onError }: { status: Status | null; 
   };
 
   const options = MODELS.map(([id, label]) => <option key={id} value={id}>{label}</option>);
+  const efforts = EFFORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>);
 
   return (
     <div className="overlay">
@@ -41,13 +42,21 @@ export function Settings({ status, onClose, onError }: { status: Status | null; 
           <select value={values.model} onChange={(e) => set({ model: e.target.value })}>{options}</select>
         </label>
 
+        <label>Effort par défaut (réflexion du modèle : plus elle est poussée, plus elle consomme)
+          <select value={values.effort} onChange={(e) => set({ effort: e.target.value as Effort })}>{efforts}</select>
+        </label>
+
         <fieldset>
-          <legend>Modèle par rôle</legend>
+          <legend>Modèle et effort par rôle</legend>
           {Object.values(ROLES).map((role) => (
             <label key={role.id} className="inline">{role.title}
-              <select value={values.models[role.id] ?? ''} onChange={(e) => set({ models: { ...values.models, [role.id as RoleId]: e.target.value || undefined } })}>
-                <option value="">Par défaut</option>
+              <select aria-label={`Modèle : ${role.title}`} value={values.models[role.id] ?? ''} onChange={(e) => set({ models: { ...values.models, [role.id as RoleId]: e.target.value || undefined } })}>
+                <option value="">Modèle par défaut</option>
                 {options}
+              </select>
+              <select aria-label={`Effort : ${role.title}`} value={values.efforts[role.id] ?? ''} onChange={(e) => set({ efforts: { ...values.efforts, [role.id as RoleId]: (e.target.value || undefined) as Effort | undefined } })}>
+                <option value="">Effort par défaut</option>
+                {efforts}
               </select>
             </label>
           ))}

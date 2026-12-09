@@ -6,9 +6,9 @@ import { stripVTControlCharacters } from 'node:util';
 import { claudeAuth, locateClaude } from '../core/agent/claude';
 import { readQuota } from '../core/agent/quota';
 import { Coordinator, type Ticket } from '../core/agent/coordinator';
-import { ROLES } from '../core/agent/roles';
+import { DEFAULT_EFFORT, EFFORTS, ROLE_EFFORTS, ROLES, type Effort } from '../core/agent/roles';
 import { briefPrompt, type Brief } from '../core/brief';
-import { DEFAULT_MODEL, discardPlan, forgetThread, MAIN_CHAT, readState, runRequest, threadOf } from '../core/agent/session';
+import { DEFAULT_MODEL, discardPlan, forgetSession, forgetThread, MAIN_CHAT, readState, runRequest, threadOf } from '../core/agent/session';
 import { CAPTURES_DIR, listCaptures } from '../core/captures';
 import { debugPrompt, openLog } from '../core/debug';
 import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '../core/ideas';
@@ -57,11 +57,15 @@ export class Studio implements StudioApi {
   async getSettings(): Promise<Settings> {
     const file = path.join(this.dataDir, 'settings.json');
     const saved = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Partial<Settings>) : {};
-    return { model: DEFAULT_MODEL, models: {}, budgetUsd: 5, ...saved };
+    return { model: DEFAULT_MODEL, models: {}, effort: DEFAULT_EFFORT, efforts: { ...ROLE_EFFORTS }, budgetUsd: 5, ...saved };
   }
 
   async saveSettings(settings: Settings): Promise<void> {
     if (!(settings.budgetUsd > 0)) throw new Error('Le budget doit être positif.');
+    const known = (effort: unknown) => EFFORTS.some(([id]) => id === effort);
+    if (!known(settings.effort) || !Object.values(settings.efforts ?? {}).every((effort) => effort === undefined || known(effort))) {
+      throw new Error('Niveau d’effort inconnu.');
+    }
     if (settings.libraryDir && !existsSync(settings.libraryDir)) throw new Error('Dossier bibliothèque introuvable.');
     mkdirSync(this.dataDir, { recursive: true });
     writeFileSync(path.join(this.dataDir, 'settings.json'), JSON.stringify(settings, null, 2));
@@ -405,10 +409,22 @@ export class Studio implements StudioApi {
   }
 
   /** Démarre une demande et rend la main aussitôt ; la suite arrive en évènements. */
-  async send(chat: string, role: RoleId, prompt: string): Promise<void> {
+  async send(chat: string, role: RoleId, prompt: string, effort?: Effort): Promise<void> {
     if (!Object.hasOwn(ROLES, role)) throw new Error(`Rôle inconnu : ${role}`);
     if (!prompt.trim()) throw new Error('Demande vide.');
-    await this.start(chat, role, prompt);
+    if (effort !== undefined && !EFFORTS.some(([id]) => id === effort)) throw new Error(`Effort inconnu : ${effort}`);
+    await this.start(chat, role, prompt, undefined, undefined, effort);
+  }
+
+  async newSession(chat: string, role: RoleId): Promise<void> {
+    if (!Object.hasOwn(ROLES, role)) throw new Error(`Rôle inconnu : ${role}`);
+    if (this.runs.has(chat)) throw new Error('Un agent travaille déjà dans cet onglet.');
+    const project = this.openChat(chat);
+    if (role === 'director' && threadOf(readState(project.dir), chat).plan) {
+      throw new Error('Validez ou abandonnez d’abord le plan en cours.');
+    }
+    if (!forgetSession(project.dir, chat, role)) return;
+    this.record(project, chat, role, { type: 'note', text: 'Nouvelle conversation : l’agent repart sans l’historique ci-dessus.' });
   }
 
   /** Fait exécuter par l'équipe le plan, éventuellement retouché par l'utilisateur. */
@@ -429,7 +445,7 @@ export class Studio implements StudioApi {
   }
 
   /** `prepare` s'exécute une fois la demande acceptée, avant que l'agent ne commence. */
-  private async start(chat: string, role: RoleId, prompt: string, approved?: string, prepare?: () => void): Promise<void> {
+  private async start(chat: string, role: RoleId, prompt: string, approved?: string, prepare?: () => void, effort?: Effort): Promise<void> {
     const settings = await this.getSettings();
     // Plus d'attente jusqu'à l'inscription de la demande : deux envois ne peuvent pas se croiser.
     const project = this.openChat(chat);
@@ -465,6 +481,8 @@ export class Studio implements StudioApi {
           tools: locateTools({ godot: settings.godot, blender: settings.blender }),
           library: settings.libraryDir ? new AssetLibrary(settings.libraryDir, this.dataDir) : undefined,
           models: Object.fromEntries(Object.keys(ROLES).map((id) => [id, settings.models[id as RoleId] || settings.model])),
+          efforts: Object.fromEntries(Object.keys(ROLES).map((id) => [id, settings.efforts[id as RoleId] || settings.effort])),
+          effort,
           maxBudgetUsd: settings.budgetUsd,
           abort,
           branches: settings.branches,
@@ -661,13 +679,13 @@ export class Studio implements StudioApi {
     await this.publishActivity();
   }
 
-  /** Confie les logs d'une partie au chef de projet, dans un nouvel onglet qui s'affiche. */
+  /** Confie les logs d'une partie au développeur, dans un nouvel onglet qui s'affiche. */
   private async analyzeLog(project: Project, file: string, end: string): Promise<void> {
     const prompt = debugPrompt(readFileSync(path.join(project.dir, file), 'utf8'), file, end);
     const chat = await this.newChat();
     await this.renameChat(chat, `🐞 Débug ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`);
-    await this.send(chat, 'director', prompt);
-    this.emit({ type: 'open-chat', projectId: project.id, chat, role: 'director' });
+    await this.send(chat, 'developer', prompt);
+    this.emit({ type: 'open-chat', projectId: project.id, chat, role: 'developer' });
   }
 
   async stopGame(): Promise<void> {

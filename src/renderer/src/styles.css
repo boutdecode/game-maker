@@ -148,6 +148,8 @@ label.inline, .dialog label.inline { display: flex; gap: 8px; align-items: cente
 .working { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); color: var(--accent); }
 .chat form { display: grid; gap: 6px; padding: 8px; border-top: 1px solid var(--line); }
 .chat textarea { resize: vertical; width: 100%; }
+.chat .send { display: flex; gap: 6px; }
+.chat .send select { flex: 1; min-width: 0; }
 .mentions { position: relative; display: grid; }
 .mentions ul { position: absolute; bottom: 100%; left: 0; right: 0; z-index: 2; margin: 0 0 4px; padding: 4px 0; list-style: none; max-height: 220px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 .mentions li { padding: 3px 10px; cursor: pointer; overflow-wrap: anywhere; }

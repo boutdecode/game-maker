@@ -44,7 +44,7 @@ npm start          # compile puis lance l'application
 npm run dev        # mode développement, avec rechargement
 ```
 
-Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et éditeur, bibliothèque partagée, tâches, aperçu 3D / image / son, console, et le chat avec le chef de projet ou un rôle. Les assets se glissent dans la fenêtre. Réglages : dossier bibliothèque, modèle par rôle, budget, chemins des outils.
+Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et éditeur, bibliothèque partagée, tâches, aperçu 3D / image / son, console, et le chat avec le chef de projet ou un rôle. Les assets se glissent dans la fenêtre. Réglages : dossier bibliothèque, modèle et effort par rôle, budget, chemins des outils.
 
 ## Ligne de commande
 
@@ -71,7 +71,7 @@ S'il existe, le fichier `AGENTS.md` à la racine du jeu est joint à la consigne
 
 ### Jouer en débug
 
-**🐞 Jouer en débug** lance le jeu avec `--verbose`. À sa fermeture (fenêtre fermée, plantage ou **Arrêter le jeu**), un onglet de chat s'ouvre : le chef de projet analyse les logs, puis pose ses questions et propose un plan de correction. Rien n'est modifié tant que vous ne l'avez pas validé.
+**🐞 Jouer en débug** lance le jeu avec `--verbose`. À sa fermeture (fenêtre fermée, plantage ou **Arrêter le jeu**), un onglet de chat s'ouvre : le développeur analyse les logs et corrige les bugs qu'ils révèlent.
 
 Chaque partie lancée ainsi est analysée, et consomme donc du budget. Les logs complets des 5 dernières sont dans `.gamemaker/logs/` du projet. Quitter le projet ou l'application pendant la partie annule l'analyse.
 
@@ -101,9 +101,17 @@ Les idées sont gardées dans `.gamemaker/ideas.json` : propres à votre machine
 - Chacune a son commit. Ce qu'aucune n'a réservé (fichiers produits par un outil) peut finir dans un commit `chore: tâches parallèles`.
 - Le budget s'applique à chaque demande : plusieurs onglets dépensent d'autant plus.
 
+### Consommation
+
+Dans un onglet, chaque rôle garde sa conversation d'une demande à l'autre, et chaque appel au modèle la relit en entier. Plus elle s'allonge, plus une demande consomme ; le chat affiche sa taille à la fin de chaque demande.
+
+- **↺ Nouvelle conversation** fait repartir le rôle affiché de zéro dans l'onglet ; l'historique reste visible. Pour un nouveau sujet, utilisez-le ou ouvrez un onglet.
+- Au-delà de 120 000 tokens environ, la conversation est résumée automatiquement.
+- Sonnet est le modèle par défaut ; Opus consomme bien plus. L'effort (réflexion du modèle) se règle par défaut et par rôle, et peut être changé pour une seule demande à côté du bouton **Envoyer**.
+
 ### Images
 
-Le graphiste crée les images par le code : sprites rendus avec Blender, textures, masques et particules calculés au pixel, SVG. Il n'y a pas de générateur d'images : les illustrations détaillées sont à importer. Dans l'onglet **Fichiers**, **Nouvel asset…** demande un asset (image, modèle ou son) à l'agent qui convient, à l'emplacement choisi, dans l'onglet de chat affiché.
+Le graphiste crée les images par le code : sprites rendus avec Blender, textures, masques et particules calculés au pixel, SVG. Il n'y a pas de générateur d'images : les illustrations détaillées sont à importer. Dans l'onglet **Fichiers**, **Nouvel asset…** demande un asset (image, modèle ou son) à l'agent qui convient, à l'emplacement choisi, dans un nouvel onglet de chat. Les demandes faites depuis l'aperçu d'un fichier ouvrent aussi le leur.
 
 ### Aperçu des scènes
 
@@ -111,7 +119,7 @@ Un fichier `.tscn` s'ouvre en texte ; le bouton **Aperçu** le dessine avec Thre
 
 ### Build
 
-« Build » exporte le jeu pour Linux, Windows, macOS (non signé) ou le Web, en release ou en debug, à partir des presets de `export_presets.cfg`. Pour une plateforme sans preset, ou pour en ajouter un, le développeur le crée : précisez au besoin le nom, l'icône ou l'identifiant. La demande part dans l'onglet de chat actif.
+« Build » exporte le jeu pour Linux, Windows, macOS (non signé) ou le Web, en release ou en debug, à partir des presets de `export_presets.cfg`. Pour une plateforme sans preset, ou pour en ajouter un, le développeur le crée : précisez au besoin le nom, l'icône ou l'identifiant. La demande part dans un nouvel onglet de chat.
 
 Les modèles d'exportation de Godot sont nécessaires : s'ils manquent, un bouton les télécharge (plus de 1 Go), les contrôle et les installe dans `~/.local/share/godot/export_templates/`.
 

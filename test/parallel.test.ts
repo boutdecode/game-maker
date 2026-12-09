@@ -161,6 +161,12 @@ describe('deux onglets', () => {
     const state = readState(project.dir);
     expect(threadOf(state, second).sessions.developer).not.toBe(state.sessions.developer);
 
+    await expect(studio.send(second, 'developer', 'x', 'énorme' as never)).rejects.toThrow(/Effort inconnu/);
+    await studio.newSession(second, 'developer');
+    expect(threadOf(readState(project.dir), second).sessions.developer).toBeUndefined();
+    expect(readState(project.dir).sessions.developer).toBe(state.sessions.developer);
+    expect((await studio.refresh()).chats[1]!.items.developer?.at(-1)).toMatchObject({ type: 'note' });
+
     await studio.renameChat(second, '  Les ennemis  ');
     await studio.renameChat('main', 'Base');
     await expect(studio.renameChat(second, ' ')).rejects.toThrow(/vide/);

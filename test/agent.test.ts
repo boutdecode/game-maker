@@ -191,4 +191,42 @@ describe('équipe d’agents', () => {
     expect(fake.offered.get('developer')).not.toContain('Agent');
     expect(fake.offered.get('developer')).not.toContain('mcp__studio__blender_build');
   });
+
+  it('repart de zéro après une nouvelle conversation et donne la taille du contexte', async () => {
+    const { forgetSession, runRequest, readState } = await import('../src/core/agent/session');
+    const project = await newProject('2d');
+    const seen: number[] = [];
+    const done: AgentEvent[] = [];
+    fake.script = (_actor, step) => {
+      seen.push(step);
+      return [{ type: 'text', text: 'Bien reçu.' }];
+    };
+    const ask = () => runRequest({
+      project, role: 'developer', prompt: 'Bonjour', claude: locateClaude(), tools: locateTools(),
+      onEvent: (event) => event.type === 'done' && done.push(event),
+    });
+    await ask();
+    expect(forgetSession(project.dir, undefined, 'developer')).toBe(true);
+    expect(readState(project.dir).sessions.developer).toBeUndefined();
+    expect(forgetSession(project.dir, undefined, 'developer')).toBe(false);
+    await ask();
+    expect(seen).toEqual([0, 0]);
+    expect(done.at(-1)).toMatchObject({ type: 'done', ok: true, context: expect.any(Number) });
+  });
+
+  it('règle l’effort par rôle, le remplace pour une demande et compacte les longues conversations', async () => {
+    const { buildOptions, COMPACT_WINDOW } = await import('../src/core/agent/session');
+    const project = await newProject('2d');
+    const base = {
+      project, role: 'director' as const, prompt: 'x', approved: 'plan', claude: locateClaude(), tools: locateTools(), onEvent: () => {},
+      efforts: { director: 'high' as const, artist: 'low' as const },
+    };
+    const options = buildOptions(base);
+    expect(options.effort).toBe('high');
+    expect(options.agents?.artist?.effort).toBe('low');
+    expect(options.settings).toMatchObject({ autoCompactWindow: COMPACT_WINDOW });
+    const forced = buildOptions({ ...base, effort: 'max' });
+    expect(forced.effort).toBe('max');
+    expect(forced.agents?.artist?.effort).toBe('max');
+  });
 });

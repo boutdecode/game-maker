@@ -45,6 +45,9 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
   return result;
 }
 
+/** Une erreur en entraîne souvent des dizaines d'autres : les premières suffisent. */
+const MAX_ERRORS = 30;
+
 export function studioServer(projectDir: string, paths: ToolPaths, { library, planning, summarize, capture }: StudioOptions = {}) {
   const godot = new Godot(paths.godot, projectDir);
   const blender = new Blender(paths.blender, projectDir);
@@ -56,9 +59,11 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
   const forget = (file: string) => rmSync(resolveInside(projectDir, file), { force: true });
 
   const report = (result: RunReport, image?: string, kind?: CaptureKind, label = '') => {
+    const rest = result.errors.length - MAX_ERRORS;
+    const errors = [...result.errors.slice(0, MAX_ERRORS), ...(rest > 0 ? [`… et ${rest} erreur(s) de plus.`] : [])];
     const content: Content[] = [{
       type: 'text',
-      text: result.ok ? `OK\n${result.log.slice(-2000)}` : `${result.errors.join('\n')}\n--- journal ---\n${result.log.slice(-3000)}`,
+      text: result.ok ? `OK\n${result.log.slice(-2000)}` : `${errors.join('\n')}\n--- journal ---\n${result.log.slice(-3000)}`,
     }];
     // Même avec des erreurs de script, l'image obtenue reste utile à regarder.
     if (image && kind && exists(image)) {
@@ -169,7 +174,7 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
         { script: under('assets/source/audio/', 'py'), output: under('assets/audio/', 'wav') },
         async ({ script, output }) => report(await blender.audio(script, output))),
       tool('library_search', 'Cherche dans la bibliothèque d’assets partagée. La recherche est littérale : chaque mot doit figurer dans le chemin ou les étiquettes. '
-        + 'Cherche un seul mot à la fois, en anglais puis en français, avec des synonymes, avant de conclure qu’il n’y a rien.',
+        + 'Cherche un seul mot à la fois, d’abord en anglais ; essaie le français ou un synonyme seulement si rien ne vient.',
         { query: z.string().default(''), type: z.enum(['model', 'image', 'sound', 'fx']).optional() },
         async ({ query, type }) => {
           if (!library) return say('Aucune bibliothèque configurée.');

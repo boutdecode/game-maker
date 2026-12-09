@@ -1,6 +1,6 @@
 import type { Question } from '../core/agent/mcp';
 import type { AgentEvent, PlanState } from '../core/agent/session';
-import type { RoleId } from '../core/agent/roles';
+import type { Effort, RoleId } from '../core/agent/roles';
 import type { Quota } from '../core/agent/quota';
 import type { Capture } from '../core/captures';
 import type { Idea, IdeaDraft, IdeaStatus } from '../core/ideas';
@@ -9,7 +9,7 @@ import type { Asset, AssetType } from '../core/library/library';
 import type { Branches, CommitDetail, HistoryLine } from '../core/project/history';
 import type { GameKind, Project } from '../core/project/registry';
 
-export type { AgentEvent, Asset, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
+export type { AgentEvent, Asset, Effort, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
 
 export type ChatItem = AgentEvent | { type: 'user'; text: string } | { type: 'note'; text: string };
 
@@ -17,6 +17,9 @@ export interface Settings {
   libraryDir?: string;
   model: string;
   models: Partial<Record<RoleId, string>>;
+  /** Effort par défaut, puis par rôle. */
+  effort: Effort;
+  efforts: Partial<Record<RoleId, Effort>>;
   budgetUsd: number;
   godot?: string;
   blender?: string;
@@ -156,7 +159,10 @@ export interface StudioApi {
   renameChat(chat: string, title: string): Promise<void>;
   /** Supprime un onglet et son historique. */
   closeChat(chat: string): Promise<void>;
-  send(chat: string, role: RoleId, prompt: string): Promise<void>;
+  /** `effort` remplace, pour cette demande seulement, celui des réglages. */
+  send(chat: string, role: RoleId, prompt: string, effort?: Effort): Promise<void>;
+  /** Le rôle oublie sa conversation dans cet onglet : la demande suivante repart de zéro. */
+  newSession(chat: string, role: RoleId): Promise<void>;
   approvePlan(chat: string, plan: string): Promise<void>;
   discardPlan(chat: string): Promise<void>;
   /** Interrompt un onglet, ou tous. */
@@ -197,7 +203,7 @@ export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   status: true, quota: true, getSettings: true, saveSettings: true, activity: true,
   listProjects: true, createProject: true, describeGame: true, importProject: true, removeProject: true,
   untrustedRepository: true, trustRepository: true, openProject: true, refresh: true, folder: true, paths: true, captures: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
-  newChat: true, renameChat: true, closeChat: true, send: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
+  newChat: true, renameChat: true, closeChat: true, send: true, newSession: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
   openGodot: true, openBlender: true, importAssets: true,
   buildInfo: true, build: true, stopBuild: true, installTemplates: true, openBuildFolder: true,
   ideas: true, saveIdea: true, challengeIdea: true, setIdeaStatus: true, taskIdea: true,

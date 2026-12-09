@@ -14,9 +14,11 @@ import { claudeEnv } from './claude';
 import type { Ticket } from './coordinator';
 import { checkToolUse, relative, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
-import { IDEA_PROMPT, PLANNING_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, systemPrompt, type Role, type RoleId } from './roles';
+import { IDEA_PROMPT, PLANNING_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, systemPrompt, type Effort, type Role, type RoleId } from './roles';
 
-export const DEFAULT_MODEL = 'claude-opus-5-5';
+export const DEFAULT_MODEL = 'claude-sonnet-5-5';
+/** Au-delà, la conversation est résumée : chaque appel ne relit plus tout l'historique. */
+export const COMPACT_WINDOW = 120_000;
 const BUILTINS = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
 const READ_ONLY = ['Read', 'Glob', 'Grep'];
 
@@ -37,7 +39,8 @@ export type AgentEvent =
   | { type: 'questions'; role: RoleId; questions: Question[] }
   | { type: 'plan'; role: RoleId; plan: string }
   | { type: 'capture'; role: RoleId; capture: Capture }
-  | { type: 'done'; ok: boolean; costUsd: number; error?: string };
+  /** `context` : tokens relus par le dernier appel de l'agent principal, soit la taille de sa conversation. */
+  | { type: 'done'; ok: boolean; costUsd: number; error?: string; context?: number };
 
 export interface Request {
   project: Project;
@@ -57,6 +60,9 @@ export interface Request {
   tools: ToolPaths;
   library?: AssetLibrary;
   models?: Partial<Record<RoleId, string>>;
+  efforts?: Partial<Record<RoleId, Effort>>;
+  /** Effort choisi pour cette demande seulement : il remplace celui de chaque rôle. */
+  effort?: Effort;
   maxBudgetUsd?: number;
   maxTurns?: number;
   abort?: AbortController;
@@ -112,6 +118,16 @@ export function forgetThread(projectDir: string, chat: string): void {
   const state = readState(projectDir);
   delete state.chats?.[chat];
   writeState(projectDir, state);
+}
+
+/** Le rôle repart d'une conversation vide dans cet onglet ; rend false s'il n'en avait pas. */
+export function forgetSession(projectDir: string, chat: string | undefined, role: RoleId): boolean {
+  let had = false;
+  updateThread(projectDir, chat, (thread) => {
+    had = thread.sessions[role] !== undefined;
+    delete thread.sessions[role];
+  });
+  return had;
 }
 
 const isPlanning = (request: Request) => request.role === 'director' && request.approved === undefined;
@@ -228,6 +244,8 @@ function projectMemory(dir: string): string {
   }
 }
 
+const effortOf = (request: Request, role: RoleId): Effort | undefined => request.effort ?? request.efforts?.[role];
+
 export function buildOptions(request: Request, summarize?: (summary: Summary) => void): Options {
   const { project, role: mainRole } = request;
   const role: Role = ROLES[mainRole];
@@ -259,6 +277,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     prompt: systemPrompt(member, project.kind, memory),
     tools: [...BUILTINS, ...member.tools.map((name) => STUDIO_PREFIX + name)],
     model: request.models?.[member.id] ?? DEFAULT_MODEL,
+    effort: effortOf(request, member.id),
   }]));
 
   const builtins = planning ? READ_ONLY : team ? [...BUILTINS, 'Agent'] : BUILTINS;
@@ -268,6 +287,9 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     pathToClaudeCodeExecutable: request.claude,
     cwd: project.dir,
     model: request.models?.[mainRole] ?? DEFAULT_MODEL,
+    effort: effortOf(request, mainRole),
+    // Sans réglages chargés (settingSources vide), seule cette surcouche s'applique.
+    settings: { autoCompactWindow: COMPACT_WINDOW },
     systemPrompt: planning ? prompt : `${prompt}\n${SUMMARY_PROMPT}`,
     tools: builtins,
     allowedTools: [...builtins, `${STUDIO_PREFIX}*`],
@@ -329,6 +351,19 @@ export function translator(mainRole: RoleId, onEvent: (event: AgentEvent) => voi
   };
 }
 
+interface Usage {
+  input_tokens?: number | null;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+}
+
+/** Tokens qu'un appel a relus : la consigne et toute la conversation. */
+function contextSize(usage: Usage | undefined): number | undefined {
+  if (!usage) return undefined;
+  const total = (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
+  return total || undefined;
+}
+
 const execution = (plan: string, remarks: string) => `L'utilisateur a validé le plan ci-dessous. Exécute-le maintenant avec l'équipe, sans t'en écarter ; il est aussi dans docs/PLAN.md.
 ${remarks ? `\nPrécision de l'utilisateur : ${remarks}\n` : ''}
 ${plan}`;
@@ -359,11 +394,13 @@ export async function runRequest(request: Request): Promise<void> {
   let summary: Summary | undefined;
   /** Compte rendu final, à défaut de résumé. */
   let report: string | undefined;
+  let context: number | undefined;
   try {
     // L'utilisateur a pu interrompre pendant la sauvegarde.
     if (request.abort?.signal.aborted) throw new Error('Demande interrompue.');
     for await (const message of query({ prompt, options: buildOptions(request, (value) => { summary = value; }) })) {
       translate(message);
+      if (message.type === 'assistant' && !message.parent_tool_use_id) context = contextSize(message.message.usage) ?? context;
       if (message.type !== 'result') continue;
       const ok = message.subtype === 'success' && !message.is_error;
       if (message.subtype === 'success' && ok) report = message.result;
@@ -375,7 +412,7 @@ export async function runRequest(request: Request): Promise<void> {
       });
       reported = true;
       onEvent({
-        type: 'done', ok, costUsd: message.total_cost_usd,
+        type: 'done', ok, costUsd: message.total_cost_usd, context,
         error: ok ? undefined : message.subtype === 'success' ? message.result : message.subtype,
       });
     }

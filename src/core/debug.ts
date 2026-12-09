@@ -37,7 +37,7 @@ export function debugPrompt(output: string, file: string, end: string): string {
   return [
     'Analyse les logs de la partie de débug',
     `Le jeu a été lancé avec --verbose puis ${end}. Le log complet (${lines.length} lignes) est dans ${file} : cherche-y avec Grep et lis-le par morceaux avec Read, jamais en entier.`,
-    'Cherche les bugs que ces logs révèlent et propose un plan pour les corriger. S’il n’y a rien à corriger, dis-le et termine sans poser de question.',
+    'Cherche les bugs que ces logs révèlent et corrige-les. S’il n’y a rien à corriger, dis-le et termine sans rien modifier.',
     section('Erreurs', parseErrors(output)),
     section('Alertes', parseErrors(output, WARNINGS)),
     `Dernières lignes :\n${lines.slice(-TAIL_LINES).map(clip).join('\n')}`,

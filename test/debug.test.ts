@@ -61,12 +61,12 @@ describe('jouer en débug', () => {
     await expect.poll(() => events.find((e) => e.type === 'open-chat')).toBeDefined();
     await studio.idle();
     const [tab] = await tabs();
-    expect(events.find((e) => e.type === 'open-chat')).toMatchObject({ chat: tab!.id, role: 'director' });
+    expect(events.find((e) => e.type === 'open-chat')).toMatchObject({ chat: tab!.id, role: 'developer' });
     expect(tab!.title).toMatch(/^🐞 Débug \d\d:\d\d$/);
     const [file] = readdirSync(path.join(project.dir, LOGS_DIR));
     expect(readFileSync(path.join(project.dir, LOGS_DIR, file!), 'utf8')).toContain('lancé avec --verbose --path');
-    expect(tab!.items.director![0]).toMatchObject({ type: 'user', text: expect.stringMatching(/fermé avec le code 3[\s\S]*ERROR: boum/) });
-    expect(tab!.items.director!.at(-1)).toMatchObject({ type: 'done', ok: true });
+    expect(tab!.items.developer![0]).toMatchObject({ type: 'user', text: expect.stringMatching(/fermé avec le code 3[\s\S]*ERROR: boum/) });
+    expect(tab!.items.developer!.at(-1)).toMatchObject({ type: 'done', ok: true });
     await studio.dispose();
   });
 
@@ -76,7 +76,7 @@ describe('jouer en débug', () => {
     await studio.stopGame();
     await expect.poll(() => events.some((e) => e.type === 'open-chat')).toBe(true);
     await studio.idle();
-    expect((await tabs())[0]!.items.director![0]).toMatchObject({ text: expect.stringContaining('arrêté depuis le studio') });
+    expect((await tabs())[0]!.items.developer![0]).toMatchObject({ text: expect.stringContaining('arrêté depuis le studio') });
     await studio.dispose();
   });
 

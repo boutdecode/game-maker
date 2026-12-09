@@ -192,18 +192,25 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
 
   const openFile = (path: string) => select({ host: 'project', path });
 
+  /** Un nouveau sujet part dans son propre onglet : l'agent n'y relit pas une conversation sans rapport. */
+  const sendInNewChat = async (to: RoleId, request: string) => {
+    const id = await window.gm.newChat();
+    setData((current) => ({ ...current, chats: [...current.chats, { id, title: 'Nouveau chat', items: {}, pending: null }] }));
+    setActive(id);
+    setRoles((current) => ({ ...current, [id]: to }));
+    await window.gm.send(id, to, request);
+  };
+
   /** Demande faite depuis le viewer ; un fichier de la bibliothèque est d'abord copié dans le projet. */
   const ask = async (to: RoleId, request: string) => {
     const { host, path } = selection!;
     if (host === 'git') return;
     const file = host === 'library' ? await window.gm.libraryAdd(path) : path;
-    await window.gm.send(active, to, `${request}\n\nFichier concerné : ${file}`);
-    setRole(to);
+    await sendInNewChat(to, `${request}\n\nFichier concerné : ${file}`);
   };
 
   const create = async (to: RoleId, request: string) => {
-    await window.gm.send(active, to, request);
-    setRole(to);
+    await sendInNewChat(to, request);
     setCreating(false);
     setBuilding(false);
   };
@@ -225,7 +232,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
           ? <button onClick={run(() => window.gm.stopGame())}>■ Arrêter le jeu</button>
           : <>
               <button className="primary" title="Le jeu s’exécute avec vos droits" onClick={run(() => window.gm.play())}>▶ Jouer</button>
-              <button title="Jeu verbeux, avec vos droits ; à sa fermeture, le chef de projet analyse les logs" onClick={run(() => window.gm.play(true))}>🐞 Jouer en débug</button>
+              <button title="Jeu verbeux, avec vos droits ; à sa fermeture, le développeur analyse les logs et corrige" onClick={run(() => window.gm.play(true))}>🐞 Jouer en débug</button>
             </>}
         <button title="L’export exécute les scripts d’outil du projet avec vos droits" onClick={() => setBuilding(true)}>{activity.building ? 'Build en cours…' : 'Build'}</button>
         <button disabled={activity.checking} onClick={run(() => window.gm.check())}>{activity.checking ? 'Vérification…' : 'Vérifier'}</button>

@@ -13,6 +13,21 @@ export const STUDIO_TOOLS = [
 
 export type StudioTool = (typeof STUDIO_TOOLS)[number];
 
+/** Niveaux de réflexion du modèle, du plus économe au plus coûteux. */
+export const EFFORTS = [
+  ['low', 'Faible'],
+  ['medium', 'Moyen'],
+  ['high', 'Élevé'],
+  ['xhigh', 'Très élevé'],
+  ['max', 'Maximal'],
+] as const;
+
+export type Effort = (typeof EFFORTS)[number][0];
+
+export const DEFAULT_EFFORT: Effort = 'medium';
+/** Valeurs de départ par rôle ; les autres suivent `DEFAULT_EFFORT`. */
+export const ROLE_EFFORTS: Partial<Record<RoleId, Effort>> = { tester: 'low' };
+
 export interface Role {
   id: RoleId;
   title: string;

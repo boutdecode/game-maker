@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ROLES } from '../../core/agent/roles';
-import type { Activity, ChatItem, ChatTab, Idea, RoleId } from '../../shared/api';
+import { EFFORTS, ROLES } from '../../core/agent/roles';
+import type { Activity, ChatItem, ChatTab, Effort, Idea, RoleId } from '../../shared/api';
 import { Thumbnail } from './Captures';
 import { Markdown } from './Markdown';
 import { Mentions } from './Mentions';
@@ -30,6 +30,21 @@ interface Props {
 
 const title = (role: string) => ROLES[role as RoleId]?.title ?? role;
 
+/** Au-delà, chaque appel relit une longue conversation : mieux vaut repartir de zéro. */
+const LONG_CONTEXT = 80_000;
+
+const thousands = (tokens: number) => `${Math.round(tokens / 1000)} k`;
+
+/** Taille de la conversation à la dernière demande, sauf si l'agent est reparti de zéro depuis. */
+function lastContext(items: ChatItem[]): number | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!;
+    if (item.type === 'note') return undefined;
+    if (item.type === 'done') return item.context;
+  }
+  return undefined;
+}
+
 function Item({ item, onOpenFile }: { item: ChatItem; onOpenFile: (file: string) => void }) {
   switch (item.type) {
     case 'capture': return <Thumbnail capture={item.capture} onOpen={onOpenFile} />;
@@ -40,12 +55,14 @@ function Item({ item, onOpenFile }: { item: ChatItem; onOpenFile: (file: string)
     case 'tool': return ['ask_questions', 'propose_plan'].includes(item.name) ? null : <div className="step"><span data-role={item.role}>{title(item.role)}</span> → {item.name} <code>{item.detail.split('/').slice(-2).join('/')}</code></div>;
     case 'denied': return <div className="step denied">Refusé à {title(item.role)} ({item.name}) : {item.reason}</div>;
     case 'note': return <div className="step">{item.text}</div>;
-    case 'done': return <div className={`step ${item.ok ? 'ok' : 'denied'}`}>{item.ok ? 'Terminé' : `Échec : ${item.error}`} · {item.costUsd.toFixed(2)} $</div>;
+    case 'done': return <div className={`step ${item.ok ? 'ok' : 'denied'}`}>{item.ok ? 'Terminé' : `Échec : ${item.error}`} · {item.costUsd.toFixed(2)} ${item.context ? <span title="Tokens relus à chaque appel"> · conversation {thousands(item.context)}</span> : null}</div>;
   }
 }
 
 export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, role, onRole, paths, activity, costUsd, subscription, onQuota, onOpenFile, onError }: Props) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  /** Effort choisi pour la prochaine demande ; vide : celui des réglages. */
+  const [effort, setEffort] = useState<Effort | ''>('');
   /** Onglet dont on saisit le nouveau nom. */
   const [renaming, setRenaming] = useState<{ chat: string; title: string } | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -54,6 +71,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
   const text = drafts[active] ?? '';
   const setText = (value: string) => setDrafts((current) => ({ ...current, [active]: value }));
   const working = activity.runs.find((run) => run.chat === active);
+  const context = lastContext(items);
 
   const waiting = role === 'director' && !working ? chat.pending : null;
 
@@ -70,8 +88,9 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
   const send = async () => {
     if (!text.trim() || working) return;
     try {
-      await window.gm.send(active, role, text);
+      await window.gm.send(active, role, text, effort || undefined);
       setText('');
+      setEffort('');
     } catch (error) {
       onError(error);
     }
@@ -110,6 +129,8 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
             {Object.values(ROLES).map((r) => <option key={r.id} value={r.id}>{r.id === 'director' ? 'Chef de projet (équipe)' : r.title}</option>)}
           </select>
         </label>
+        <button type="button" disabled={working !== undefined || items.length === 0} onClick={() => run(window.gm.newSession(active, role))}
+          title="L’agent oublie cette conversation : les demandes suivantes ne relisent plus l’historique, qui reste affiché.">↺ Nouvelle conversation</button>
         <button type="button" className="cost" onClick={onQuota}
           title={`${subscription ? 'Équivalent API : décompté de votre abonnement' : 'Coût estimé'} · voir le quota Claude`}>{costUsd.toFixed(2)} $</button>
       </div>
@@ -129,6 +150,9 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
           <Proposal key={active + waiting.plan} plan={waiting.plan}
             onApprove={(plan) => run(window.gm.approvePlan(active, plan))} onDiscard={() => run(window.gm.discardPlan(active))} />
         ))}
+        {context !== undefined && context > LONG_CONTEXT && !working && (
+          <p className="step denied">Conversation longue : chaque appel relit {thousands(context)} tokens. Pour un nouveau sujet, « ↺ Nouvelle conversation » ou un nouvel onglet consomme bien moins.</p>
+        )}
         <div ref={end} />
       </div>
       {working && (
@@ -140,7 +164,14 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
       <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
         <Mentions key={active} value={text} paths={paths} onChange={setText} onSubmit={() => void send()}
           placeholder={waiting?.plan ? 'Vos remarques sur le plan…' : 'Votre demande (@ pour citer un fichier, Ctrl+Entrée pour envoyer)'} />
-        <button className="primary" disabled={!text.trim() || working !== undefined}>Envoyer</button>
+        <div className="send">
+          <select aria-label="Effort" title="Réflexion du modèle pour cette demande ; plus elle est poussée, plus elle consomme" value={effort}
+            onChange={(e) => setEffort(e.target.value as Effort | '')}>
+            <option value="">Effort : réglages</option>
+            {EFFORTS.map(([id, label]) => <option key={id} value={id}>Effort : {label}</option>)}
+          </select>
+          <button className="primary" disabled={!text.trim() || working !== undefined}>Envoyer</button>
+        </div>
       </form>
     </section>
   );
