@@ -35,7 +35,10 @@ export interface PlanState {
 
 export type AgentEvent =
   | { type: 'text'; role: RoleId; text: string }
-  | { type: 'tool'; role: RoleId; name: string; detail: string }
+  /** `input` : entrée complète de l'outil, à déplier dans l'interface. */
+  | { type: 'tool'; role: RoleId; name: string; detail: string; id?: string; input?: string }
+  /** Ce que l'outil `id` a renvoyé. */
+  | { type: 'result'; role: RoleId; id: string; output: string; error?: boolean }
   | { type: 'denied'; role: string; name: string; reason: string }
   | { type: 'questions'; role: RoleId; questions: Question[] }
   | { type: 'plan'; role: RoleId; plan: string }
@@ -342,21 +345,46 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
   };
 }
 
+/** Au-delà, l'entrée ou le résultat d'un outil est tronqué dans l'historique. */
+const CLIP = 4000;
+
+export function clip(text: string, max = CLIP): string {
+  return text.length > max ? `${text.slice(0, max)}\n… (tronqué)` : text;
+}
+
+/** Texte d'un bloc `tool_result` : une chaîne ou des blocs, dont on ne garde que le texte. */
+function resultText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map((part: { type?: string; text?: string }) => (part.type === 'text' ? part.text ?? '' : `[${part.type}]`)).join('\n');
+}
+
 /** Traduit les messages du SDK en évènements pour l'interface. */
 export function translator(mainRole: RoleId, onEvent: (event: AgentEvent) => void) {
   const delegations = new Map<string, RoleId>();
+  /** Outils montrés, dont on attend le résultat. */
+  const shown = new Set<string>();
   return (message: SDKMessage) => {
-    if (message.type !== 'assistant') return;
+    if (message.type !== 'assistant' && message.type !== 'user') return;
     const parent = message.parent_tool_use_id;
     const role = (parent ? delegations.get(parent) : undefined) ?? mainRole;
-    for (const block of message.message.content) {
+    const content = message.message.content;
+    if (!Array.isArray(content)) return;
+    for (const block of content) {
+      if (block.type === 'tool_result') {
+        if (!shown.delete(block.tool_use_id)) continue;
+        onEvent({ type: 'result', role, id: block.tool_use_id, output: clip(resultText(block.content)), ...(block.is_error ? { error: true } : {}) });
+        continue;
+      }
+      if (message.type !== 'assistant') continue;
       if (block.type === 'text' && block.text.trim()) onEvent({ type: 'text', role, text: block.text });
       // Le résumé du commit n'est pas une action à montrer.
       if (block.type !== 'tool_use' || block.name === STUDIO_PREFIX + SUMMARY_TOOL) continue;
       const input = block.input as Record<string, unknown>;
       if (block.name === 'Agent' || block.name === 'Task') delegations.set(block.id, input.subagent_type as RoleId);
       const detail = input.file_path ?? (Array.isArray(input.paths) ? input.paths.join(', ') : undefined) ?? input.subagent_type ?? input.output ?? input.id ?? input.pattern ?? input.query ?? '';
-      onEvent({ type: 'tool', role, name: block.name.replace(STUDIO_PREFIX, ''), detail: String(detail) });
+      shown.add(block.id);
+      onEvent({ type: 'tool', role, name: block.name.replace(STUDIO_PREFIX, ''), detail: String(detail), id: block.id, input: clip(JSON.stringify(input, null, 2)) });
     }
   };
 }

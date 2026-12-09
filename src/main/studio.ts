@@ -491,7 +491,7 @@ export class Studio implements StudioApi {
           onEvent: (event) => {
             if (event.type === 'plan' && idea) updateIdea(project.dir, idea.id, { plan: event.plan });
             this.record(project, chat, role, event);
-            if (event.type === 'tool' || event.type === 'capture') this.emit({ type: 'files', projectId: project.id });
+            if (event.type === 'tool' || event.type === 'result' || event.type === 'capture') this.emit({ type: 'files', projectId: project.id });
           },
         });
       } catch (error) {

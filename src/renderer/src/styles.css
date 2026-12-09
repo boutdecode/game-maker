@@ -139,6 +139,11 @@ label.inline, .dialog label.inline { display: flex; gap: 8px; align-items: cente
 .step { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .step.ok { color: var(--good); }
 .step.denied { color: var(--bad); }
+.step.tool summary { cursor: pointer; }
+.step.tool summary::marker { color: var(--muted); }
+.step.tool .label { margin-top: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.step.tool pre { margin: 2px 0 0; padding: 6px 8px; max-height: 300px; overflow: auto; white-space: pre-wrap; font-size: 11.5px; color: var(--text); background: var(--panel); border-radius: 4px; }
+.step.tool pre.error { color: var(--bad); }
 [data-role='director'] { color: #c9a0ff; }
 [data-role='designer'] { color: #ffb86b; }
 [data-role='developer'] { color: #6fb4ff; }

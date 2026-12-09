@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EFFORTS, ROLES } from '../../core/agent/roles';
 import type { Activity, ChatItem, ChatTab, Effort, Idea, RoleId } from '../../shared/api';
 import { Thumbnail } from './Captures';
@@ -45,14 +45,32 @@ function lastContext(items: ChatItem[]): number | undefined {
   return undefined;
 }
 
-function Item({ item, onOpenFile }: { item: ChatItem; onOpenFile: (file: string) => void }) {
+type Result = Extract<ChatItem, { type: 'result' }>;
+
+/** Ligne « Rôle → action », dépliable quand l'entrée de l'outil est connue. */
+function Tool({ item, result }: { item: Extract<ChatItem, { type: 'tool' }>; result?: Result }) {
+  const line = <><span data-role={item.role}>{title(item.role)}</span> → {item.name} <code>{item.detail.split('/').slice(-2).join('/')}</code></>;
+  if (!item.input) return <div className="step">{line}</div>;
+  return (
+    <details className="step tool">
+      <summary title="Voir ce que fait l’agent">{line}</summary>
+      <div className="label">Entrée</div>
+      <pre>{item.input}</pre>
+      <div className="label">Résultat</div>
+      {result ? <pre className={result.error ? 'error' : ''}>{result.output || '(vide)'}</pre> : <p className="muted">en cours…</p>}
+    </details>
+  );
+}
+
+function Item({ item, results, onOpenFile }: { item: ChatItem; results: Map<string, Result>; onOpenFile: (file: string) => void }) {
   switch (item.type) {
     case 'capture': return <Thumbnail capture={item.capture} onOpen={onOpenFile} />;
     case 'user': return <div className="msg user">{item.text}</div>;
     case 'text': return <div className="msg"><strong data-role={item.role}>{title(item.role)}</strong><Markdown text={item.text} /></div>;
     case 'questions': return <div className="msg"><strong data-role={item.role}>{title(item.role)}</strong><Markdown text={item.questions.map((q, i) => `${i + 1}. ${q.question}`).join('\n')} /></div>;
     case 'plan': return <details className="step"><summary>Plan proposé</summary><Markdown text={item.plan} /></details>;
-    case 'tool': return ['ask_questions', 'propose_plan'].includes(item.name) ? null : <div className="step"><span data-role={item.role}>{title(item.role)}</span> → {item.name} <code>{item.detail.split('/').slice(-2).join('/')}</code></div>;
+    case 'tool': return ['ask_questions', 'propose_plan'].includes(item.name) ? null : <Tool item={item} result={item.id ? results.get(item.id) : undefined} />;
+    case 'result': return null;
     case 'denied': return <div className="step denied">Refusé à {title(item.role)} ({item.name}) : {item.reason}</div>;
     case 'note': return <div className="step">{item.text}</div>;
     case 'done': return <div className={`step ${item.ok ? 'ok' : 'denied'}`}>{item.ok ? 'Terminé' : `Échec : ${item.error}`} · {item.costUsd.toFixed(2)} ${item.context ? <span title="Tokens relus à chaque appel"> · conversation {thousands(item.context)}</span> : null}</div>;
@@ -72,6 +90,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
   const setText = (value: string) => setDrafts((current) => ({ ...current, [active]: value }));
   const working = activity.runs.find((run) => run.chat === active);
   const context = lastContext(items);
+  const results = useMemo(() => new Map(items.flatMap((item) => (item.type === 'result' ? [[item.id, item] as const] : []))), [items]);
 
   const waiting = role === 'director' && !working ? chat.pending : null;
 
@@ -136,7 +155,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
       </div>
       <div className="history">
         {items.length === 0 && <p className="muted">{ROLES[role].description} Décrivez ce que vous voulez.</p>}
-        {items.map((item, index) => <Item key={index} item={item} onOpenFile={onOpenFile} />)}
+        {items.map((item, index) => <Item key={index} item={item} results={results} onOpenFile={onOpenFile} />)}
         {waiting?.questions && (
           <Questions key={active + JSON.stringify(waiting.questions)} questions={waiting.questions}
             onAnswer={(answers) => run(window.gm.send(active, 'director', answers))} />

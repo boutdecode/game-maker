@@ -54,6 +54,31 @@ describe('captures', () => {
   });
 });
 
+describe('traduction des messages du SDK', () => {
+  it('donne l’entrée de chaque outil et son résultat, au rôle qui l’a utilisé', async () => {
+    const { translator } = await import('../src/core/agent/session');
+    const events: AgentEvent[] = [];
+    const translate = translator('director', (event) => events.push(event));
+    const send = (message: unknown) => translate(message as Parameters<typeof translate>[0]);
+    send({ type: 'assistant', parent_tool_use_id: null, message: { content: [
+      { type: 'tool_use', id: 'd1', name: 'Agent', input: { subagent_type: 'artist', prompt: 'Dessine le ciel' } },
+    ] } });
+    send({ type: 'assistant', parent_tool_use_id: 'd1', message: { content: [
+      { type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'ls' } },
+    ] } });
+    send({ type: 'user', parent_tool_use_id: 'd1', message: { content: [
+      { type: 'tool_result', tool_use_id: 'b1', content: [{ type: 'text', text: 'x'.repeat(5000) }], is_error: true },
+      { type: 'tool_result', tool_use_id: 'inconnu', content: 'rien' },
+    ] } });
+    expect(events[0]).toMatchObject({ type: 'tool', role: 'director', name: 'Agent', id: 'd1' });
+    expect((events[0] as { input: string }).input).toContain('Dessine le ciel');
+    expect(events[1]).toMatchObject({ type: 'tool', role: 'artist', name: 'Bash', id: 'b1' });
+    expect(events).toHaveLength(3);
+    expect(events[2]).toMatchObject({ type: 'result', role: 'artist', id: 'b1', error: true });
+    expect((events[2] as { output: string }).output).toMatch(/^x{4000}\n… \(tronqué\)$/);
+  });
+});
+
 describe('équipe d’agents', () => {
   it('pose des questions, propose un plan, et ne fait rien avant la validation', async () => {
     const { runRequest, readState } = await import('../src/core/agent/session');
