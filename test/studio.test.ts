@@ -133,10 +133,28 @@ describe('service de l’application', () => {
     await expect(studio.saveSettings({ ...settings, ollama: { url: 'localhost:11434' } })).rejects.toThrow(/Ollama/);
   });
 
-  it('refuse une demande Ollama sans modèle choisi', async () => {
+  it('refuse un modèle inconnu', async () => {
     const { studio } = await setup();
-    await studio.saveSettings({ ...(await studio.getSettings()), provider: 'ollama', ollama: { models: { director: 'qwen:27b' } } });
-    await expect(studio.send('main', 'assistant', 'Bonjour')).rejects.toThrow(/Aucun modèle Ollama/);
+    const settings = await studio.getSettings();
+    await expect(studio.saveSettings({ ...settings, models: { developer: 'ollama/' } })).rejects.toThrow(/Modèle inconnu/);
+    await expect(studio.saveSettings({ ...settings, model: 'gpt' })).rejects.toThrow(/Modèle inconnu/);
+    await studio.saveSettings({ ...settings, models: { developer: 'ollama/qwen:27b' } });
+  });
+
+  it('reprend les réglages de l’ancien interrupteur Ollama', async () => {
+    const dir = temp();
+    writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({
+      model: 'claude-opus-5-5', models: { director: 'claude-haiku-5-5' }, provider: 'ollama',
+      ollama: { url: 'http://pc:11434', model: 'qwen:27b', models: { developer: 'coder:7b' } },
+    }));
+    const settings = await new Studio(dir, () => {}).getSettings();
+    expect(settings).toMatchObject({ model: 'ollama/qwen:27b', models: { developer: 'ollama/coder:7b' }, ollama: { url: 'http://pc:11434' } });
+    expect(settings).not.toHaveProperty('provider');
+  });
+
+  it('ne lit pas le forfait quand tous les rôles sont sur Ollama', async () => {
+    const { studio } = await setup();
+    await studio.saveSettings({ ...(await studio.getSettings()), model: 'ollama/qwen:27b', models: {} });
     expect((await studio.quota()).available).toBe(false);
   });
 

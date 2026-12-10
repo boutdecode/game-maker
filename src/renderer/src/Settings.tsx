@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { COMPACT_WINDOW, EFFORTS, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, ROLES } from '../../core/agent/roles';
-import type { Effort, OllamaSettings, Provider, RoleId, Settings as Values, Status } from '../../shared/api';
+import type { Effort, OllamaSettings, RoleId, Settings as Values, Status } from '../../shared/api';
 
 const OLLAMA_URL = 'http://localhost:11434';
+const OLLAMA_PREFIX = 'ollama/';
 
 const MODELS = [
   ['claude-sonnet-5-5', 'Sonnet 5.5'],
@@ -16,16 +17,15 @@ export function Settings({ status, onClose, onError }: { status: Status | null; 
   const [local, setLocal] = useState<{ models: string[]; error?: string } | null>(null);
   useEffect(() => void window.gm.getSettings().then(setValues).catch(onError), [onError]);
 
-  const ollamaUrl = values?.ollama?.url;
   const loadLocal = useCallback((url?: string) => {
     setLocal(null);
     window.gm.ollamaModels(url || OLLAMA_URL)
       .then((models) => setLocal({ models, error: models.length ? undefined : 'Aucun modèle installé ne sait appeler des outils.' }))
       .catch((error: unknown) => setLocal({ models: [], error: error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(error) }));
   }, []);
-  const ollamaMode = values?.provider === 'ollama';
-  // L'adresse tapée n'est interrogée qu'au passage en mode Ollama ou sur « Actualiser ».
-  useEffect(() => { if (ollamaMode) loadLocal(ollamaUrl); }, [ollamaMode, loadLocal]);
+  // L'adresse tapée n'est interrogée qu'à l'ouverture ou sur « Actualiser ».
+  const loaded = values !== null;
+  useEffect(() => { if (loaded) loadLocal(values?.ollama?.url); }, [loaded, loadLocal]);
 
   if (!values) return null;
   const set = (patch: Partial<Values>) => setValues({ ...values, ...patch });
@@ -41,18 +41,22 @@ export function Settings({ status, onClose, onError }: { status: Status | null; 
     }
   };
 
+  const chosen = [values.model, ...Object.values(values.models)].filter((model): model is string => Boolean(model));
+  const usesOllama = chosen.some((model) => model.startsWith(OLLAMA_PREFIX));
   // Un modèle réglé mais désinstallé reste affiché, pour ne pas changer en silence.
-  const installed = [...(local?.models ?? []), ...[ollama.model, ...Object.values(ollama.models ?? {})]
-    .filter((model): model is string => Boolean(model) && !local?.models.includes(model!))];
-  const options = ollamaMode
-    ? [...new Set(installed)].map((id) => <option key={id} value={id}>{id}</option>)
-    : MODELS.map(([id, label]) => <option key={id} value={id}>{label}</option>);
-  const defaultModel = ollamaMode ? ollama.model ?? '' : values.model;
-  const setDefaultModel = (model: string) => (ollamaMode ? setOllama({ model: model || undefined }) : set({ model }));
-  const roleModels = (ollamaMode ? ollama.models : values.models) ?? {};
-  const setRoleModel = (role: RoleId, model: string | undefined) => (ollamaMode
-    ? setOllama({ models: { ...roleModels, [role]: model } })
-    : set({ models: { ...roleModels, [role]: model } }));
+  const localModels = [...new Set([
+    ...(local?.models ?? []).map((name) => OLLAMA_PREFIX + name),
+    ...chosen.filter((model) => model.startsWith(OLLAMA_PREFIX)),
+  ])];
+  const options = [
+    <optgroup key="claude" label="Claude">
+      {MODELS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+    </optgroup>,
+    <optgroup key="ollama" label="Ollama (local)">
+      {localModels.map((id) => <option key={id} value={id}>{id.slice(OLLAMA_PREFIX.length)} (local)</option>)}
+      {!localModels.length && <option disabled>{local ? 'Ollama indisponible' : 'Recherche…'}</option>}
+    </optgroup>,
+  ];
   const efforts = EFFORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>);
 
   return (
@@ -61,23 +65,14 @@ export function Settings({ status, onClose, onError }: { status: Status | null; 
         <h2>Réglages</h2>
 
         <div className="settings-grid">
-          <label>Fournisseur des modèles
-            <select value={values.provider ?? 'claude'} onChange={(e) => set({ provider: e.target.value as Provider })}>
-              <option value="claude">Claude (compte du CLI claude)</option>
-              <option value="ollama">Ollama (modèles locaux)</option>
-            </select>
+          <label>Adresse d’Ollama (modèles locaux)
+            <span className="row">
+              <input value={ollama.url ?? ''} placeholder={OLLAMA_URL} onChange={(e) => setOllama({ url: e.target.value || undefined })} />
+              <button type="button" onClick={() => loadLocal(ollama.url)}>Actualiser</button>
+            </span>
           </label>
-
-          {ollamaMode && (
-            <label>Adresse d’Ollama
-              <span className="row">
-                <input value={ollama.url ?? ''} placeholder={OLLAMA_URL} onChange={(e) => setOllama({ url: e.target.value || undefined })} />
-                <button type="button" onClick={() => loadLocal(ollama.url)}>Actualiser</button>
-              </span>
-            </label>
-          )}
-          {ollamaMode && local?.error && <p className="warning wide">{local.error}</p>}
-          {ollamaMode && (
+          {usesOllama && local?.error && <p className="warning wide">{local.error}</p>}
+          {usesOllama && (
             <p className="muted wide">
               Les agents ont besoin d’un grand contexte : lancez Ollama avec <code>OLLAMA_CONTEXT_LENGTH=65536</code> (au moins 32768),
               sinon le modèle perd ses consignes et peut tourner en boucle. Gardez la fenêtre de compaction en dessous.
@@ -92,8 +87,7 @@ export function Settings({ status, onClose, onError }: { status: Status | null; 
           </label>
 
           <label>Modèle par défaut
-            <select value={defaultModel} onChange={(e) => setDefaultModel(e.target.value)}>
-              {ollamaMode && <option value="">À choisir</option>}
+            <select value={values.model} onChange={(e) => set({ model: e.target.value })}>
               {options}
             </select>
           </label>
@@ -102,7 +96,7 @@ export function Settings({ status, onClose, onError }: { status: Status | null; 
             <select value={values.effort} onChange={(e) => set({ effort: e.target.value as Effort })}>{efforts}</select>
           </label>
 
-          <label>Budget maximal par demande (USD, estimation{ollamaMode ? ' ; sans effet avec Ollama' : ''})
+          <label>Budget maximal par demande (USD, estimation{usesOllama ? ' ; les modèles locaux ne comptent pas' : ''})
             <input type="number" min="0.1" step="0.1" value={values.budgetUsd} onChange={(e) => set({ budgetUsd: Number(e.target.value) })} />
           </label>
 
@@ -120,7 +114,7 @@ export function Settings({ status, onClose, onError }: { status: Status | null; 
           <span className="muted">Effort</span>
           {Object.values(ROLES).map((role) => [
             <span key={`${role.id}-title`}>{role.title}</span>,
-            <select key={`${role.id}-model`} aria-label={`Modèle : ${role.title}`} value={roleModels[role.id] ?? ''} onChange={(e) => setRoleModel(role.id, e.target.value || undefined)}>
+            <select key={`${role.id}-model`} aria-label={`Modèle : ${role.title}`} value={values.models[role.id] ?? ''} onChange={(e) => set({ models: { ...values.models, [role.id]: e.target.value || undefined } })}>
               <option value="">Modèle par défaut</option>
               {options}
             </select>,

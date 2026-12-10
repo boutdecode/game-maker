@@ -12,7 +12,8 @@ import type { AssetLibrary } from '../library/library';
 import { resolveInside } from '../paths';
 import { syncAgents } from '../wiki';
 import { claudeEnv } from './claude';
-import { ollamaEnv } from './ollama';
+import { DEFAULT_OLLAMA_URL, isOllamaModel, ollamaEnv, ollamaName } from './ollama';
+import { startRouter, type Router } from './router';
 import type { Ticket } from './coordinator';
 import { checkToolUse, relative, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
@@ -78,9 +79,12 @@ export interface Request {
   claude: string;
   tools: ToolPaths;
   library?: AssetLibrary;
+  /** Modèle de chaque rôle ; préfixé `ollama/`, il est servi par Ollama (voir ollama.ts). */
   models?: Partial<Record<RoleId, string>>;
-  /** Présent : tous les modèles sont servis par cet Ollama local (voir ollama.ts). */
+  /** Adresse d'Ollama, pour les rôles sur un modèle local (absent : DEFAULT_OLLAMA_URL). */
   ollama?: { url: string };
+  /** Routeur d'une demande qui mêle Claude et Ollama (posé par runRequest, voir router.ts). */
+  router?: string;
   efforts?: Partial<Record<RoleId, Effort>>;
   /** Effort choisi pour cette demande seulement : il remplace celui de chaque rôle. */
   effort?: Effort;
@@ -275,11 +279,38 @@ function projectMemory(dir: string): string {
 
 const effortOf = (request: Request, role: RoleId): Effort | undefined => request.effort ?? request.efforts?.[role];
 
+const modelOf = (request: Request, role: RoleId): string => request.models?.[role] ?? DEFAULT_MODEL;
+
+/** Le chef de projet hors plan mène l'équipe : ses sous-agents tournent dans son processus. */
+const isTeam = (request: Request): boolean => request.role === 'director' && !isPlanning(request);
+
+/**
+ * Qui sert les modèles d'une demande : tout Claude, tout Ollama (le CLI parle
+ * directement à Ollama), ou un mélange qui passe par le routeur.
+ */
+export function routing(request: Request): 'claude' | 'ollama' | 'mixed' {
+  const roles = isTeam(request) ? [request.role, ...TEAM.map((member) => member.id)] : [request.role];
+  const local = roles.filter((role) => isOllamaModel(modelOf(request, role))).length;
+  return local === 0 ? 'claude' : local === roles.length ? 'ollama' : 'mixed';
+}
+
+/** Variables qui branchent le CLI sur le fournisseur de la demande. */
+function providerEnv(request: Request, route: ReturnType<typeof routing>, model: string): Record<string, string> {
+  if (route === 'ollama') return ollamaEnv(request.ollama?.url ?? DEFAULT_OLLAMA_URL, model);
+  if (route === 'claude') return {};
+  if (!request.router) throw new Error('Routeur absent pour une demande qui mêle Claude et Ollama.');
+  // L'authentification du CLI reste la sienne : le routeur ne la transmet qu'à Anthropic.
+  return { ANTHROPIC_BASE_URL: request.router };
+}
+
 export function buildOptions(request: Request, summarize?: (summary: Summary) => void): Options {
   const { project, role: mainRole } = request;
   const role: Role = ROLES[mainRole];
   const planning = isPlanning(request);
-  const team = mainRole === 'director' && !planning;
+  const team = isTeam(request);
+  const route = routing(request);
+  // Tout Ollama : le CLI parle à Ollama, qui attend ses propres noms. Mélange : le préfixe aiguille le routeur.
+  const modelFor = (id: RoleId) => (route === 'ollama' ? ollamaName(modelOf(request, id)) : modelOf(request, id));
   const direct = mainRole === DIRECT;
 
   // Plusieurs rôles peuvent travailler en même temps : l'auteur d'une capture est le dernier
@@ -308,7 +339,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     description: member.description,
     prompt: systemPrompt(member, project.kind, memory),
     tools: [...BUILTINS, ...member.tools.map((name) => STUDIO_PREFIX + name)],
-    model: request.models?.[member.id] ?? DEFAULT_MODEL,
+    model: modelFor(member.id),
     effort: effortOf(request, member.id),
   }]));
 
@@ -318,7 +349,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
   const parallel = request.parallel ?? true;
   const director = team ? { ...role, prompt: `${role.prompt}\n${parallel ? PARALLEL_PROMPT : SERIAL_PROMPT}` } : role;
   const prompt = direct ? '' : systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT } : director, project.kind, memory, planning);
-  const model = request.models?.[mainRole] ?? DEFAULT_MODEL;
+  const model = modelFor(mainRole);
   return {
     pathToClaudeCodeExecutable: request.claude,
     cwd: project.dir,
@@ -356,8 +387,8 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     hooks: { PreToolUse: [{ hooks: [guard] }] },
     resume: threadOf(readState(project.dir), request.chat).sessions[mainRole],
     maxTurns: request.maxTurns ?? 100,
-    // Le coût que le CLI attribue à un modèle local est fictif : pas de budget.
-    maxBudgetUsd: request.ollama ? undefined : request.maxBudgetUsd ?? 5,
+    // Le CLI compte un modèle local au tarif par défaut : dès qu'Ollama intervient, runRequest tient le budget.
+    maxBudgetUsd: route === 'claude' ? request.maxBudgetUsd ?? 5 : undefined,
     abortController: request.abort,
     env: {
       ...claudeEnv(),
@@ -368,7 +399,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
       CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1',
       CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: parallel ? '3' : '1',
       CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
-      ...(request.ollama ? ollamaEnv(request.ollama.url, model) : {}),
+      ...providerEnv(request, route, model),
     },
   };
 }
@@ -459,10 +490,18 @@ export async function runRequest(request: Request): Promise<void> {
   const counted = new Set<string>();
   let tokens = 0;
   let estimate = 0;
+  const route = routing(request);
+  const abort = request.abort ?? new AbortController();
+  /** Budget tenu ici dès qu'Ollama intervient : le CLI compterait le modèle local au tarif Claude. */
+  const budget = route === 'claude' ? undefined : request.maxBudgetUsd;
+  let overBudget = false;
+  let router: Router | undefined;
   try {
     // L'utilisateur a pu interrompre pendant la sauvegarde.
-    if (request.abort?.signal.aborted) throw new Error('Demande interrompue.');
-    for await (const message of query({ prompt, options: buildOptions(request, (value) => { summary = value; }) })) {
+    if (abort.signal.aborted) throw new Error('Demande interrompue.');
+    if (route === 'mixed') router = await startRouter(request.ollama?.url ?? DEFAULT_OLLAMA_URL);
+    const options = buildOptions({ ...request, abort, router: router?.url }, (value) => { summary = value; });
+    for await (const message of query({ prompt, options })) {
       translate(message);
       if (message.type === 'assistant') {
         const { id, model, usage } = message.message;
@@ -472,12 +511,16 @@ export async function runRequest(request: Request): Promise<void> {
           tokens += tokensOf(usage);
           estimate += estimateCost(model, usage);
           onEvent({ type: 'usage', tokens, costUsd: estimate });
+          if (budget !== undefined && estimate > budget && !overBudget) {
+            overBudget = true;
+            abort.abort();
+          }
         }
       }
       if (message.type !== 'result') continue;
       const ok = message.subtype === 'success' && !message.is_error;
       // Le CLI facture un modèle qu'il ne connaît pas au tarif par défaut : un modèle local ne coûte rien.
-      const costUsd = request.ollama ? 0 : message.total_cost_usd;
+      const costUsd = route === 'claude' ? message.total_cost_usd : estimate;
       if (message.subtype === 'success' && ok) report = message.result;
       updateThread(project.dir, request.chat, (thread, state) => {
         thread.sessions[role] = message.session_id;
@@ -493,8 +536,15 @@ export async function runRequest(request: Request): Promise<void> {
     }
   } catch (error) {
     // Le SDK lève après un résultat d'erreur déjà signalé.
-    if (!reported) onEvent({ type: 'done', ok: false, costUsd: 0, error: (error as Error).message });
+    if (!reported) {
+      const error_ = overBudget ? `Budget dépassé (estimation : ${estimate.toFixed(2)} $ sur ${budget} $).` : (error as Error).message;
+      // Avec Ollama, le coût est notre estimation : les appels Claude déjà faits sont dus, même interrompus.
+      const costUsd = route === 'claude' ? 0 : estimate;
+      if (costUsd > 0) updateThread(project.dir, request.chat, (_thread, state) => { state.costUsd += costUsd; });
+      onEvent({ type: 'done', ok: false, costUsd, error: error_ });
+    }
   } finally {
+    await router?.close();
     if (label) {
       const fallback = (approved === undefined ? undefined : planTitle(approved)) ?? label;
       await commitRequest(request, commitMessage(fallback, summary ?? { body: report }));

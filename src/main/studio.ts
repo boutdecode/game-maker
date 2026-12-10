@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSyn
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { claudeAuth, locateClaude } from '../core/agent/claude';
-import { DEFAULT_OLLAMA_URL, isOllamaUrl, listOllamaModels } from '../core/agent/ollama';
+import { DEFAULT_OLLAMA_URL, isKnownModel, isOllamaModel, isOllamaUrl, listOllamaModels, ollamaName, OLLAMA_PREFIX } from '../core/agent/ollama';
 import { readQuota } from '../core/agent/quota';
 import { Coordinator, type Ticket } from '../core/agent/coordinator';
 import { DEFAULT_EFFORT, EFFORTS, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, MODES, plans, ROLE_EFFORTS, ROLES, type Effort, type Mode } from '../core/agent/roles';
@@ -57,7 +57,7 @@ export class Studio implements StudioApi {
 
   async getSettings(): Promise<Settings> {
     const file = path.join(this.dataDir, 'settings.json');
-    const saved = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Partial<Settings>) : {};
+    const saved = existsSync(file) ? migrate(JSON.parse(readFileSync(file, 'utf8')) as Partial<Settings> & Legacy) : {};
     return { model: DEFAULT_MODEL, models: {}, effort: DEFAULT_EFFORT, efforts: { ...ROLE_EFFORTS }, budgetUsd: 5, ...saved };
   }
 
@@ -71,8 +71,8 @@ export class Studio implements StudioApi {
     if (compact !== undefined && !(Number.isInteger(compact) && compact >= MIN_COMPACT_WINDOW && compact <= MAX_COMPACT_WINDOW)) {
       throw new Error(`La fenêtre de compaction doit être entre ${MIN_COMPACT_WINDOW / 1000} et ${MAX_COMPACT_WINDOW / 1000} milliers de tokens.`);
     }
-    if (settings.provider !== undefined && settings.provider !== 'claude' && settings.provider !== 'ollama') {
-      throw new Error('Fournisseur de modèles inconnu.');
+    if (![settings.model, ...Object.values(settings.models ?? {})].every((model) => model === undefined || isKnownModel(model))) {
+      throw new Error('Modèle inconnu : claude-… ou un modèle Ollama.');
     }
     if (settings.ollama?.url && !isOllamaUrl(settings.ollama.url)) throw new Error('Adresse d’Ollama invalide (http://hôte:port).');
     if (settings.libraryDir && !existsSync(settings.libraryDir)) throw new Error('Dossier bibliothèque introuvable.');
@@ -85,16 +85,12 @@ export class Studio implements StudioApi {
     return listOllamaModels(url || (await this.getSettings()).ollama?.url || DEFAULT_OLLAMA_URL);
   }
 
-  /** Modèle de chaque rôle et, en mode Ollama, son adresse. */
-  private modelSetup(settings: Settings): { models: Partial<Record<RoleId, string>>; ollama?: { url: string } } {
-    if (settings.provider !== 'ollama') {
-      return { models: Object.fromEntries(Object.keys(ROLES).map((id) => [id, settings.models[id as RoleId] || settings.model])) };
-    }
-    const ollama = settings.ollama ?? {};
-    const models = Object.fromEntries(Object.keys(ROLES).map((id) => [id, ollama.models?.[id as RoleId] || ollama.model]));
-    const missing = Object.entries(models).filter(([, model]) => !model).map(([id]) => ROLES[id as RoleId].title);
-    if (missing.length) throw new Error(`Aucun modèle Ollama choisi pour : ${missing.join(', ')}. Choisissez-en un dans les réglages.`);
-    return { models: models as Record<RoleId, string>, ollama: { url: ollama.url || DEFAULT_OLLAMA_URL } };
+  /** Modèle de chaque rôle et l'adresse d'Ollama, pour ceux qui y tournent. */
+  private modelSetup(settings: Settings): { models: Record<RoleId, string>; ollama: { url: string } } {
+    return {
+      models: Object.fromEntries(Object.keys(ROLES).map((id) => [id, settings.models[id as RoleId] || settings.model])) as Record<RoleId, string>,
+      ollama: { url: settings.ollama?.url || DEFAULT_OLLAMA_URL },
+    };
   }
 
   async status(): Promise<Status> {
@@ -106,31 +102,44 @@ export class Studio implements StudioApi {
         return false;
       }
     };
-    let claude: Status['claude'];
-    if (settings.provider === 'ollama') {
+    const models = Object.values(this.modelSetup(settings).models);
+    const local = [...new Set(models.filter(isOllamaModel).map(ollamaName))];
+    const parts: Status['claude'][] = [];
+    if (models.some((model) => !isOllamaModel(model))) {
+      try {
+        const auth = await claudeAuth(locateClaude(settings.claude || undefined));
+        parts.push({
+          ok: auth.loggedIn,
+          subscription: auth.authMethod === 'claude.ai',
+          detail: auth.loggedIn
+            ? `Claude : ${auth.authMethod}${auth.subscriptionType ? ` (${auth.subscriptionType})` : ''}`
+            : 'Claude : non connecté, lancez « claude auth login »',
+        });
+      } catch (error) {
+        parts.push({ ok: false, subscription: false, detail: (error as Error).message });
+      }
+    }
+    if (local.length) {
       // Le CLI reste nécessaire, sans connexion : il parle à Ollama.
       const url = settings.ollama?.url || DEFAULT_OLLAMA_URL;
       try {
         locateClaude(settings.claude || undefined);
-        const models = await listOllamaModels(url);
-        claude = { ok: models.length > 0, subscription: false, detail: models.length ? `Ollama (${url}) : ${models.length} modèle(s)` : `Ollama (${url}) : aucun modèle capable d’appeler des outils` };
+        const installed = await listOllamaModels(url);
+        const missing = local.filter((model) => !installed.includes(model));
+        parts.push({
+          ok: missing.length === 0,
+          subscription: false,
+          detail: missing.length ? `Ollama (${url}) : ${missing.join(', ')} non installé(s) ou sans appel d’outils` : `Ollama (${url}) : ${local.length} modèle(s) prêt(s)`,
+        });
       } catch (error) {
-        claude = { ok: false, subscription: false, detail: (error as Error).message };
+        parts.push({ ok: false, subscription: false, detail: (error as Error).message });
       }
-      return { claude, godot: found('godot'), blender: found('blender'), bwrap: existsSync('/usr/bin/bwrap'), xvfb: findXvfb() !== null };
     }
-    try {
-      const auth = await claudeAuth(locateClaude(settings.claude || undefined));
-      claude = {
-        ok: auth.loggedIn,
-        subscription: auth.authMethod === 'claude.ai',
-        detail: auth.loggedIn
-          ? `${auth.authMethod}${auth.subscriptionType ? ` (${auth.subscriptionType})` : ''}`
-          : 'non connecté : lancez « claude auth login »',
-      };
-    } catch (error) {
-      claude = { ok: false, subscription: false, detail: (error as Error).message };
-    }
+    const claude: Status['claude'] = {
+      ok: parts.every((part) => part.ok),
+      subscription: parts.some((part) => part.subscription),
+      detail: parts.map((part) => part.detail).join(' · '),
+    };
     return {
       claude,
       godot: found('godot'),
@@ -143,7 +152,7 @@ export class Studio implements StudioApi {
   async quota() {
     const settings = await this.getSettings();
     // Les modèles locaux n'entament aucun forfait.
-    if (settings.provider === 'ollama') return { available: false, plan: null, windows: [] };
+    if (Object.values(this.modelSetup(settings).models).every(isOllamaModel)) return { available: false, plan: null, windows: [] };
     return readQuota(locateClaude(settings.claude || undefined));
   }
 
@@ -1005,4 +1014,22 @@ export class Studio implements StudioApi {
     await this.stopBuild();
     await this.autosave();
   }
+}
+
+/** Réglages enregistrés avant le choix du fournisseur par rôle : un interrupteur global. */
+interface Legacy {
+  provider?: 'claude' | 'ollama';
+  ollama?: { url?: string; model?: string; models?: Partial<Record<RoleId, string>> };
+}
+
+function migrate(saved: Partial<Settings> & Legacy): Partial<Settings> {
+  const { provider, ollama, ...rest } = saved;
+  if (!ollama && provider === undefined) return saved;
+  const prefixed = (model?: string) => (model ? OLLAMA_PREFIX + model : undefined);
+  const migrated: Partial<Settings> = { ...rest, ...(ollama?.url ? { ollama: { url: ollama.url } } : {}) };
+  if (provider === 'ollama') {
+    if (ollama?.model) migrated.model = prefixed(ollama.model);
+    migrated.models = Object.fromEntries(Object.entries(ollama?.models ?? {}).filter(([, model]) => model).map(([id, model]) => [id, prefixed(model)]));
+  }
+  return migrated;
 }

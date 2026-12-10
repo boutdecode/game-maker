@@ -1,10 +1,21 @@
 /**
  * Ollama local : il parle l'API Messages d'Anthropic, le CLI `claude` s'y branche
- * par ANTHROPIC_BASE_URL. Un seul serveur par demande : en mode Ollama, tous les
- * rôles (sous-agents compris) utilisent des modèles Ollama.
+ * par ANTHROPIC_BASE_URL. Chaque rôle choisit son modèle : un nom préfixé par
+ * `ollama/` désigne un modèle local. Quand une demande mêle Claude et Ollama,
+ * le routeur (router.ts) aiguille chaque appel.
  */
 
 export const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
+
+export const OLLAMA_PREFIX = 'ollama/';
+
+export const isOllamaModel = (model: string): boolean => model.startsWith(OLLAMA_PREFIX);
+
+/** Nom du modèle chez Ollama, sans le préfixe. */
+export const ollamaName = (model: string): string => (isOllamaModel(model) ? model.slice(OLLAMA_PREFIX.length) : model);
+
+/** Un modèle réglable : Claude, ou Ollama avec un nom. */
+export const isKnownModel = (model: string): boolean => model.startsWith('claude-') || (isOllamaModel(model) && ollamaName(model).trim() !== '');
 
 /**
  * Plafond de sortie par réponse. Sans lui, le CLI accorde 128k tokens à un modèle qu'il

@@ -15,6 +15,7 @@ export type ChatItem = Exclude<AgentEvent, { type: 'usage' }> | { type: 'user'; 
 
 export interface Settings {
   libraryDir?: string;
+  /** Modèle par défaut, puis par rôle : `claude-…`, ou `ollama/<nom>` pour un modèle local. */
   model: string;
   models: Partial<Record<RoleId, string>>;
   /** Effort par défaut, puis par rôle. */
@@ -30,19 +31,13 @@ export interface Settings {
   parallel?: boolean;
   /** Tokens au-delà desquels la conversation est résumée (absent : COMPACT_WINDOW). */
   compactWindow?: number;
-  /** Qui sert les modèles (absent : claude). Avec ollama, tous les rôles passent par Ollama. */
-  provider?: Provider;
-  /** Réglages Ollama, gardés à part : revenir à Claude retrouve les modèles Claude. */
+  /** Adresse d'Ollama, qui sert les modèles préfixés `ollama/`. */
   ollama?: OllamaSettings;
 }
-
-export type Provider = 'claude' | 'ollama';
 
 export interface OllamaSettings {
   /** Absent : DEFAULT_OLLAMA_URL. */
   url?: string;
-  model?: string;
-  models?: Partial<Record<RoleId, string>>;
 }
 
 export interface Status {
