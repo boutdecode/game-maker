@@ -2,8 +2,9 @@
 export const message = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
+/** Aperçu d'un asset : protocole gm-asset dans l'application, /asset/ en mode web. */
 export const assetUrl = (host: 'project' | 'library', file: string) =>
-  `gm-asset://${host}/${file.split('/').map(encodeURIComponent).join('/')}`;
+  `${window.gm.web ? '/asset/' : 'gm-asset://'}${host}/${file.split('/').map(encodeURIComponent).join('/')}`;
 
 export type AssetKind = 'model' | 'image' | 'sound' | 'text' | 'other';
 

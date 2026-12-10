@@ -46,6 +46,18 @@ npm run dev        # mode développement, avec rechargement
 
 Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et éditeur, bibliothèque partagée, tâches, aperçu 3D / image / son, console, et le chat avec le chef de projet ou un rôle. Les assets se glissent dans la fenêtre. Réglages : dossier bibliothèque, modèle et effort par rôle, budget, chemins des outils.
 
+### Accès depuis un autre ordinateur
+
+```sh
+game-maker --web                  # une fois installé
+npm run web                       # depuis les sources (compile d'abord)
+npm run web -- --port=8080 --host=192.168.1.10
+```
+
+Sans fenêtre : l'interface est servie sur le réseau (port 7300 par défaut, toutes les interfaces) et les adresses à ouvrir dans un navigateur s'affichent au lancement. Ctrl+C arrête le serveur. Les dossiers se saisissent comme des chemins de la machine qui fait tourner Game Maker ; les assets glissés ou importés y sont envoyés. « Jouer » et « Ouvrir dans Godot / Blender » s'ouvrent sur l'écran de cette machine.
+
+**Aucun mot de passe** : toute machine qui atteint le port peut piloter les agents, lire et modifier vos projets. À réserver à un réseau de confiance (ou restreindre avec `--host`).
+
 ## Ligne de commande
 
 ```sh

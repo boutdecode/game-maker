@@ -184,8 +184,11 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
 
   const drop = (event: React.DragEvent) => {
     event.preventDefault();
-    const files = [...event.dataTransfer.files].map((file) => window.gm.pathForFile(file)).filter(Boolean);
-    if (files.length) run(() => addAssets(files))();
+    const dropped = [...event.dataTransfer.files];
+    if (dropped.length) run(async () => {
+      const files = await window.gm.filesForDrop(dropped);
+      if (files.length) await addAssets(files);
+    })();
   };
 
   /** Importe puis affiche le premier asset ajouté. */
@@ -246,7 +249,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
         <button title="L’export exécute les scripts d’outil du projet avec vos droits" onClick={() => setBuilding(true)}>{activity.building ? 'Build en cours…' : 'Build'}</button>
         <button disabled={activity.checking} onClick={run(() => window.gm.check())}>{activity.checking ? 'Vérification…' : 'Vérifier'}</button>
         <button title="L’éditeur exécute les scripts du projet avec vos droits" onClick={run(() => window.gm.openGodot())}>Ouvrir dans Godot</button>
-        <button onClick={run(() => window.gm.openProjectFolder())}>Ouvrir le dossier</button>
+        {!window.gm.web && <button onClick={run(() => window.gm.openProjectFolder())}>Ouvrir le dossier</button>}
         <button onClick={onSettings}>Réglages</button>
       </header>
 

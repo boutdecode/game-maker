@@ -7,6 +7,7 @@ const studio = Object.fromEntries(
 
 const bridge = {
   ...studio,
+  web: false,
   onEvent(listener: (event: StudioEvent) => void) {
     const handler = (_: unknown, event: StudioEvent) => listener(event);
     ipcRenderer.on('studio:event', handler);
@@ -14,7 +15,7 @@ const bridge = {
   },
   pickDirectory: () => ipcRenderer.invoke('dialog:directory'),
   pickAssets: () => ipcRenderer.invoke('dialog:assets'),
-  pathForFile: (file: File) => webUtils.getPathForFile(file),
+  filesForDrop: async (files: File[]) => files.map((file) => webUtils.getPathForFile(file)).filter(Boolean),
   openCapturesFolder: () => ipcRenderer.invoke('shell:captures'),
   openProjectFolder: () => ipcRenderer.invoke('shell:project'),
 } as unknown as Bridge;

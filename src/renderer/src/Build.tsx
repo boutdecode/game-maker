@@ -113,7 +113,7 @@ export function Build({ activity, version, tabBusy, onCreate, onClose, onError }
 
         <div className="row end">
           <button type="button" onClick={onClose}>Fermer</button>
-          {preset?.built && <button type="button" onClick={() => void window.gm.openBuildFolder(preset.name).catch(onError)}>Ouvrir le dossier</button>}
+          {preset?.built && !window.gm.web && <button type="button" onClick={() => void window.gm.openBuildFolder(preset.name).catch(onError)}>Ouvrir le dossier</button>}
           {activity.building
             ? <button type="button" onClick={() => void window.gm.stopBuild().catch(onError)}>■ Interrompre le build</button>
             : <button className="primary" disabled={!ready}>Construire</button>}

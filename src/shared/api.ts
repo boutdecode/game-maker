@@ -238,10 +238,13 @@ export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
 };
 
 export interface Bridge extends StudioApi {
+  /** Interface ouverte dans un navigateur (mode web) plutôt que dans la fenêtre de l'application. */
+  web: boolean;
   onEvent(listener: (event: StudioEvent) => void): () => void;
   pickDirectory(): Promise<string | null>;
   pickAssets(): Promise<string[]>;
   openCapturesFolder(): Promise<void>;
   openProjectFolder(): Promise<void>;
-  pathForFile(file: File): string;
+  /** Chemins, sur la machine du service, des fichiers glissés dans l'interface (envoyés d'abord en mode web). */
+  filesForDrop(files: File[]): Promise<string[]>;
 }

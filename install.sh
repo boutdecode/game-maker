@@ -92,6 +92,9 @@ main() {
     printf '#!/usr/bin/env bash\n'
     printf 'export PATH="$PATH":%q\n' "$extra"
     if [[ -n "${GAME_MAKER_TOOLS:-}" ]]; then printf 'export GAME_MAKER_TOOLS=%q\n' "$root"; fi
+    # --web : l'interface servie sur le réseau, sans fenêtre (Electron tourne alors comme Node).
+    printf 'if [[ "${1:-}" == --web ]]; then shift; ELECTRON_RUN_AS_NODE=1 exec %q %q "$@"; fi\n' \
+      "$app/node_modules/electron/dist/electron" "$app/out/main/server.js"
     printf 'exec %q %q "$@"\n' "$app/node_modules/electron/dist/electron" "$app"
   } > "$launcher"
   chmod +x "$launcher"

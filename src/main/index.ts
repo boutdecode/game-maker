@@ -1,23 +1,23 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron';
-import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { findTexture } from '../core/library/dependencies';
-import { dataDir, resolveInside } from '../core/paths';
+import { dataDir } from '../core/paths';
 import { STUDIO_METHODS, type StudioApi } from '../shared/api';
+import { assetFile, typeOf } from './assets';
 import { Studio } from './studio';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+// Le mode web tourne sans Electron : voir src/main/server.ts.
+if (process.argv.includes('--web')) {
+  console.error('Le mode web se lance sans fenêtre : « game-maker --web » une fois installé, ou « npm run web ».');
+  process.exit(1);
+}
 
 // gm-asset://project/<chemin> et gm-asset://library/<chemin> : aperçus des assets.
 protocol.registerSchemesAsPrivileged([
   { scheme: 'gm-asset', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
 ]);
-
-const TYPES: Record<string, string> = {
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
-  '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.gltf': 'model/gltf+json', '.glb': 'model/gltf-binary',
-};
 
 let window: BrowserWindow | null = null;
 const studio = new Studio(dataDir, (event) => {
@@ -56,19 +56,12 @@ void app.whenReady().then(() => {
   protocol.handle('gm-asset', async (request) => {
     try {
       const url = new URL(request.url);
-      const root = url.host === 'project' ? studio.projectRoot() : url.host === 'library' ? await studio.libraryRoot() : null;
-      if (!root) return new Response(null, { status: 404 });
-      let file: string | null = resolveInside(root, `.${decodeURIComponent(url.pathname)}`);
-      if (!existsSync(file) || !statSync(file).isFile()) {
-        // Un modèle venu d'ailleurs désigne souvent sa texture au mauvais endroit : on la cherche par son nom.
-        const image = /\.(png|jpe?g|webp|bmp)$/i.test(file);
-        file = image ? findTexture(path.dirname(file), path.basename(file), realpathSync(root)) : null;
-      }
+      const file = await assetFile(studio, url.host, url.pathname);
       if (!file) return new Response(null, { status: 404 });
       const response = await net.fetch(pathToFileURL(file).href);
       return new Response(response.body, {
         headers: {
-          'content-type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
+          'content-type': typeOf(file),
           'access-control-allow-origin': '*',
           'cache-control': 'no-store',
         },

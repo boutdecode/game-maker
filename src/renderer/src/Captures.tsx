@@ -34,7 +34,7 @@ export function Captures({ version, canCaptureGame, onOpen, onError }: Props) {
 
   return (
     <div className="captures">
-      <button onClick={() => void window.gm.openCapturesFolder().catch(onError)}>Ouvrir le dossier</button>
+      {!window.gm.web && <button onClick={() => void window.gm.openCapturesFolder().catch(onError)}>Ouvrir le dossier</button>}
       {!canCaptureGame && <p className="warning">Captures du jeu impossibles : installez xvfb (sudo apt install xvfb).</p>}
       {captures.length === 0 && <p className="muted">Aucune capture. Elles apparaissent quand un agent regarde le jeu ou un modèle.</p>}
       {captures.map((capture) => <Thumbnail key={capture.file} capture={capture} onOpen={onOpen} />)}
