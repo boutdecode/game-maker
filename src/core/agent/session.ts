@@ -15,6 +15,7 @@ import { claudeEnv } from './claude';
 import type { Ticket } from './coordinator';
 import { checkToolUse, relative, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
+import { estimateCost, tokensOf, type Usage } from './pricing';
 import { COMPACT_WINDOW, DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, IDEA_PROMPT, PARALLEL_PROMPT, PLANNING_PROMPT, SERIAL_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, plans, systemPrompt, type Effort, type Mode, type Role, type RoleId } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
@@ -53,7 +54,9 @@ export type AgentEvent =
   | { type: 'plan'; role: RoleId; plan: string }
   | { type: 'capture'; role: RoleId; capture: Capture }
   /** `context` : tokens relus par le dernier appel de l'agent principal, soit la taille de sa conversation. */
-  | { type: 'done'; ok: boolean; costUsd: number; error?: string; context?: number };
+  | { type: 'done'; ok: boolean; costUsd: number; error?: string; context?: number }
+  /** Consommation de la demande en cours, sous-agents compris : `costUsd` est une estimation (voir pricing.ts). Non enregistré. */
+  | { type: 'usage'; tokens: number; costUsd: number };
 
 export interface Request {
   project: Project;
@@ -408,12 +411,6 @@ export function translator(mainRole: RoleId, onEvent: (event: AgentEvent) => voi
   };
 }
 
-interface Usage {
-  input_tokens?: number | null;
-  cache_read_input_tokens?: number | null;
-  cache_creation_input_tokens?: number | null;
-}
-
 /** Tokens qu'un appel a relus : la consigne et toute la conversation. */
 function contextSize(usage: Usage | undefined): number | undefined {
   if (!usage) return undefined;
@@ -452,12 +449,25 @@ export async function runRequest(request: Request): Promise<void> {
   /** Compte rendu final, à défaut de résumé. */
   let report: string | undefined;
   let context: number | undefined;
+  /** Appels déjà comptés : le SDK répète l'usage d'un message sur chacun de ses blocs. */
+  const counted = new Set<string>();
+  let tokens = 0;
+  let estimate = 0;
   try {
     // L'utilisateur a pu interrompre pendant la sauvegarde.
     if (request.abort?.signal.aborted) throw new Error('Demande interrompue.');
     for await (const message of query({ prompt, options: buildOptions(request, (value) => { summary = value; }) })) {
       translate(message);
-      if (message.type === 'assistant' && !message.parent_tool_use_id) context = contextSize(message.message.usage) ?? context;
+      if (message.type === 'assistant') {
+        const { id, model, usage } = message.message;
+        if (!message.parent_tool_use_id) context = contextSize(usage) ?? context;
+        if (usage && !counted.has(id)) {
+          counted.add(id);
+          tokens += tokensOf(usage);
+          estimate += estimateCost(model, usage);
+          onEvent({ type: 'usage', tokens, costUsd: estimate });
+        }
+      }
       if (message.type !== 'result') continue;
       const ok = message.subtype === 'success' && !message.is_error;
       if (message.subtype === 'success' && ok) report = message.result;

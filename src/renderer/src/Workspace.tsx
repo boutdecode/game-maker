@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Activity, Idea, RoleId, Status, Workspace as Opened } from '../../shared/api';
+import type { Activity, Idea, LiveUsage, RoleId, Status, Workspace as Opened } from '../../shared/api';
 import { Build } from './Build';
 import { Captures } from './Captures';
 import { Chat } from './Chat';
@@ -47,6 +47,8 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   const [creating, setCreating] = useState(false);
   const [building, setBuilding] = useState(false);
   const [quota, setQuota] = useState(false);
+  /** Consommation en direct des demandes en cours, par onglet (coût estimé). */
+  const [live, setLive] = useState<Record<string, LiveUsage>>({});
   const [ideas, setIdeas] = useState<Idea[]>([]);
   const [brainstorming, setBrainstorming] = useState(false);
   const panels = usePanels();
@@ -72,6 +74,8 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
             items: { ...chat.items, [event.role]: [...(chat.items[event.role] ?? []), event.item] },
           })),
         }));
+      } else if (event.type === 'usage') {
+        setLive((current) => ({ ...current, [event.chat]: { tokens: event.tokens, costUsd: event.costUsd } }));
       } else if (event.type === 'open-chat') {
         showChat(event.chat, event.role).catch(onError);
       } else if (event.type === 'log') {
@@ -92,12 +96,17 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
     window.gm.paths().then((list) => !stale && setPaths(list)).catch(onError);
     window.gm.ideas().then((list) => !stale && setIdeas(list)).catch(onError);
     window.gm.refresh()
-      .then((fresh) => !stale && setData((current) => ({
-        ...current,
-        costUsd: fresh.costUsd,
-        undo: fresh.undo,
-        chats: current.chats.map((chat) => ({ ...chat, pending: fresh.chats.find((other) => other.id === chat.id)?.pending ?? null })),
-      })))
+      .then((fresh) => {
+        if (stale) return;
+        setData((current) => ({
+          ...current,
+          costUsd: fresh.costUsd,
+          undo: fresh.undo,
+          chats: current.chats.map((chat) => ({ ...chat, pending: fresh.chats.find((other) => other.id === chat.id)?.pending ?? null })),
+        }));
+        // Le coût réel des demandes finies est maintenant dans le total : leur estimation s'efface.
+        setLive((current) => Object.fromEntries(Object.entries(current).filter(([chat]) => activity.runs.some((run) => run.chat === chat))));
+      })
       .catch(onError);
     Promise.all(['docs/TASKS.md', 'docs/BUGS.md'].map((file) => window.gm.readFile(file).catch(() => '')))
       .then((parts) => !stale && setNotes(parts.filter(Boolean).join('\n')));
@@ -299,7 +308,8 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
       </footer>
 
       <Chat chats={data.chats} active={active} onSelect={setActive} onNew={newChat} onRename={renameChat} onClose={closeChat}
-        idea={ideas.find((idea) => idea.chat === active)} role={roles[active] ?? 'director'} onRole={setRole} paths={paths} activity={activity} costUsd={data.costUsd}
+        idea={ideas.find((idea) => idea.chat === active)} role={roles[active] ?? 'director'} onRole={setRole} paths={paths} activity={activity} costUsd={data.costUsd + Object.values(live).reduce((sum, usage) => sum + usage.costUsd, 0)}
+        live={live[active]} estimating={Object.keys(live).length > 0}
         subscription={status?.claude.subscription ?? false} onQuota={() => setQuota(true)} onOpenFile={openFile} onError={onError} />
 
       {quota && <Quota onClose={() => setQuota(false)} onError={onError} />}

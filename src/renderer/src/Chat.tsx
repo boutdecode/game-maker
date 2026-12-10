@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_MODES, EFFORTS, MODES, PLANNERS, ROLES } from '../../core/agent/roles';
-import type { Activity, ChatItem, ChatTab, Effort, Idea, Mode, RoleId } from '../../shared/api';
+import type { Activity, ChatItem, LiveUsage, ChatTab, Effort, Idea, Mode, RoleId } from '../../shared/api';
 import { Thumbnail } from './Captures';
 import { Markdown } from './Markdown';
 import { Mentions } from './Mentions';
@@ -22,6 +22,10 @@ interface Props {
   paths: string[];
   activity: Activity;
   costUsd: number;
+  /** Consommation en direct de la demande en cours dans cet onglet. */
+  live?: LiveUsage;
+  /** Le total contient l'estimation d'une demande en cours. */
+  estimating: boolean;
   subscription: boolean;
   onQuota: () => void;
   onOpenFile: (file: string) => void;
@@ -77,7 +81,7 @@ function Item({ item, results, onOpenFile }: { item: ChatItem; results: Map<stri
   }
 }
 
-export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, role, onRole, paths, activity, costUsd, subscription, onQuota, onOpenFile, onError }: Props) {
+export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, role, onRole, paths, activity, costUsd, live, estimating, subscription, onQuota, onOpenFile, onError }: Props) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   /** Effort choisi pour la prochaine demande ; vide : celui des réglages. */
   const [effort, setEffort] = useState<Effort | ''>('');
@@ -156,7 +160,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
         <button type="button" disabled={working !== undefined || items.length === 0} onClick={() => run(window.gm.newSession(active, role))}
           title="L’agent oublie cette conversation : les demandes suivantes ne relisent plus l’historique, qui reste affiché.">↺ Nouvelle conversation</button>
         <button type="button" className="cost" onClick={onQuota}
-          title={`${subscription ? 'Équivalent API : décompté de votre abonnement' : 'Coût estimé'} · voir le quota Claude`}>{costUsd.toFixed(2)} $</button>
+          title={`${subscription ? 'Équivalent API : décompté de votre abonnement' : 'Coût estimé'}${estimating ? ' · demande en cours estimée, coût réel à la fin' : ''} · voir le quota Claude`}>{estimating ? '~' : ''}{costUsd.toFixed(2)} $</button>
       </div>
       <div className="history">
         {items.length === 0 && <p className="muted">{ROLES[role].description} Décrivez ce que vous voulez.</p>}
@@ -181,7 +185,9 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
       </div>
       {working && (
         <div className="working">
-          <span>{title(working.role)} travaille…</span>
+          <span>{title(working.role)} travaille…{live && (
+            <span className="muted" title="Estimation en direct, sous-agents compris ; le coût réel s'affiche à la fin"> · {thousands(live.tokens)} tokens · ~{live.costUsd.toFixed(2)} $</span>
+          )}</span>
           <button onClick={() => void window.gm.stop(active).catch(onError)}>Interrompre</button>
         </div>
       )}

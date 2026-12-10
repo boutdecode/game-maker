@@ -11,7 +11,7 @@ import type { GameKind, Project } from '../core/project/registry';
 
 export type { AgentEvent, Asset, Effort, Mode, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
 
-export type ChatItem = AgentEvent | { type: 'user'; text: string } | { type: 'note'; text: string };
+export type ChatItem = Exclude<AgentEvent, { type: 'usage' }> | { type: 'user'; text: string } | { type: 'note'; text: string };
 
 export interface Settings {
   libraryDir?: string;
@@ -43,6 +43,12 @@ export interface Status {
 export interface ProjectCard extends Project {
   thumbnail?: string;
   missing: boolean;
+}
+
+/** Consommation en direct d'une demande en cours ; `costUsd` est estimé. */
+export interface LiveUsage {
+  tokens: number;
+  costUsd: number;
 }
 
 export interface Activity {
@@ -123,6 +129,8 @@ export type StudioEvent =
   | { type: 'chat'; projectId: string; chat: string; role: RoleId; item: ChatItem }
   | { type: 'log'; projectId: string; text: string }
   | { type: 'activity'; activity: Activity }
+  /** Consommation en direct d'une demande en cours ; `costUsd` est estimé. */
+  | ({ type: 'usage'; projectId: string; chat: string } & LiveUsage)
   | { type: 'files'; projectId: string }
   /** Onglet ouvert par le service de lui-même, à afficher. */
   | { type: 'open-chat'; projectId: string; chat: string; role: RoleId };
