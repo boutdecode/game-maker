@@ -30,6 +30,19 @@ export interface Settings {
   parallel?: boolean;
   /** Tokens au-delà desquels la conversation est résumée (absent : COMPACT_WINDOW). */
   compactWindow?: number;
+  /** Qui sert les modèles (absent : claude). Avec ollama, tous les rôles passent par Ollama. */
+  provider?: Provider;
+  /** Réglages Ollama, gardés à part : revenir à Claude retrouve les modèles Claude. */
+  ollama?: OllamaSettings;
+}
+
+export type Provider = 'claude' | 'ollama';
+
+export interface OllamaSettings {
+  /** Absent : DEFAULT_OLLAMA_URL. */
+  url?: string;
+  model?: string;
+  models?: Partial<Record<RoleId, string>>;
 }
 
 export interface Status {
@@ -142,6 +155,8 @@ export interface StudioApi {
   quota(): Promise<Quota>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
+  /** Modèles Ollama utilisables par les agents (appel d'outils), à l'adresse donnée ou réglée. */
+  ollamaModels(url?: string): Promise<string[]>;
   activity(): Promise<Activity>;
   listProjects(): Promise<ProjectCard[]>;
   createProject(name: string, kind: GameKind, parent: string): Promise<Project>;
@@ -212,7 +227,7 @@ export interface StudioApi {
 }
 
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
-  status: true, quota: true, getSettings: true, saveSettings: true, activity: true,
+  status: true, quota: true, getSettings: true, saveSettings: true, ollamaModels: true, activity: true,
   listProjects: true, createProject: true, describeGame: true, importProject: true, removeProject: true,
   untrustedRepository: true, trustRepository: true, openProject: true, refresh: true, folder: true, paths: true, captures: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
   newChat: true, renameChat: true, closeChat: true, send: true, newSession: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,

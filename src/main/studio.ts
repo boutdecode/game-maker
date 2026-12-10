@@ -4,6 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSyn
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { claudeAuth, locateClaude } from '../core/agent/claude';
+import { DEFAULT_OLLAMA_URL, isOllamaUrl, listOllamaModels } from '../core/agent/ollama';
 import { readQuota } from '../core/agent/quota';
 import { Coordinator, type Ticket } from '../core/agent/coordinator';
 import { DEFAULT_EFFORT, EFFORTS, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, MODES, plans, ROLE_EFFORTS, ROLES, type Effort, type Mode } from '../core/agent/roles';
@@ -70,9 +71,30 @@ export class Studio implements StudioApi {
     if (compact !== undefined && !(Number.isInteger(compact) && compact >= MIN_COMPACT_WINDOW && compact <= MAX_COMPACT_WINDOW)) {
       throw new Error(`La fenêtre de compaction doit être entre ${MIN_COMPACT_WINDOW / 1000} et ${MAX_COMPACT_WINDOW / 1000} milliers de tokens.`);
     }
+    if (settings.provider !== undefined && settings.provider !== 'claude' && settings.provider !== 'ollama') {
+      throw new Error('Fournisseur de modèles inconnu.');
+    }
+    if (settings.ollama?.url && !isOllamaUrl(settings.ollama.url)) throw new Error('Adresse d’Ollama invalide (http://hôte:port).');
     if (settings.libraryDir && !existsSync(settings.libraryDir)) throw new Error('Dossier bibliothèque introuvable.');
     mkdirSync(this.dataDir, { recursive: true });
     writeFileSync(path.join(this.dataDir, 'settings.json'), JSON.stringify(settings, null, 2));
+  }
+
+  async ollamaModels(url?: string): Promise<string[]> {
+    if (url && !isOllamaUrl(url)) throw new Error('Adresse d’Ollama invalide (http://hôte:port).');
+    return listOllamaModels(url || (await this.getSettings()).ollama?.url || DEFAULT_OLLAMA_URL);
+  }
+
+  /** Modèle de chaque rôle et, en mode Ollama, son adresse. */
+  private modelSetup(settings: Settings): { models: Partial<Record<RoleId, string>>; ollama?: { url: string } } {
+    if (settings.provider !== 'ollama') {
+      return { models: Object.fromEntries(Object.keys(ROLES).map((id) => [id, settings.models[id as RoleId] || settings.model])) };
+    }
+    const ollama = settings.ollama ?? {};
+    const models = Object.fromEntries(Object.keys(ROLES).map((id) => [id, ollama.models?.[id as RoleId] || ollama.model]));
+    const missing = Object.entries(models).filter(([, model]) => !model).map(([id]) => ROLES[id as RoleId].title);
+    if (missing.length) throw new Error(`Aucun modèle Ollama choisi pour : ${missing.join(', ')}. Choisissez-en un dans les réglages.`);
+    return { models: models as Record<RoleId, string>, ollama: { url: ollama.url || DEFAULT_OLLAMA_URL } };
   }
 
   async status(): Promise<Status> {
@@ -85,6 +107,18 @@ export class Studio implements StudioApi {
       }
     };
     let claude: Status['claude'];
+    if (settings.provider === 'ollama') {
+      // Le CLI reste nécessaire, sans connexion : il parle à Ollama.
+      const url = settings.ollama?.url || DEFAULT_OLLAMA_URL;
+      try {
+        locateClaude(settings.claude || undefined);
+        const models = await listOllamaModels(url);
+        claude = { ok: models.length > 0, subscription: false, detail: models.length ? `Ollama (${url}) : ${models.length} modèle(s)` : `Ollama (${url}) : aucun modèle capable d’appeler des outils` };
+      } catch (error) {
+        claude = { ok: false, subscription: false, detail: (error as Error).message };
+      }
+      return { claude, godot: found('godot'), blender: found('blender'), bwrap: existsSync('/usr/bin/bwrap'), xvfb: findXvfb() !== null };
+    }
     try {
       const auth = await claudeAuth(locateClaude(settings.claude || undefined));
       claude = {
@@ -108,6 +142,8 @@ export class Studio implements StudioApi {
 
   async quota() {
     const settings = await this.getSettings();
+    // Les modèles locaux n'entament aucun forfait.
+    if (settings.provider === 'ollama') return { available: false, plan: null, windows: [] };
     return readQuota(locateClaude(settings.claude || undefined));
   }
 
@@ -461,6 +497,7 @@ export class Studio implements StudioApi {
   /** `prepare` s'exécute une fois la demande acceptée, avant que l'agent ne commence. */
   private async start(chat: string, role: RoleId, prompt: string, approved?: string, prepare?: () => void, effort?: Effort, mode?: Mode): Promise<void> {
     const settings = await this.getSettings();
+    const { models, ollama } = this.modelSetup(settings);
     // Plus d'attente jusqu'à l'inscription de la demande : deux envois ne peuvent pas se croiser.
     const project = this.openChat(chat);
     const ticket: Ticket = this.coordinator.join({
@@ -495,7 +532,8 @@ export class Studio implements StudioApi {
           claude: locateClaude(settings.claude || undefined),
           tools: locateTools({ godot: settings.godot, blender: settings.blender }),
           library: settings.libraryDir ? new AssetLibrary(settings.libraryDir, this.dataDir) : undefined,
-          models: Object.fromEntries(Object.keys(ROLES).map((id) => [id, settings.models[id as RoleId] || settings.model])),
+          models,
+          ollama,
           efforts: Object.fromEntries(Object.keys(ROLES).map((id) => [id, settings.efforts[id as RoleId] || settings.effort])),
           effort,
           maxBudgetUsd: settings.budgetUsd,

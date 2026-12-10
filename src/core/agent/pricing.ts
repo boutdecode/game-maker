@@ -33,8 +33,12 @@ const PRICES: [string, Price][] = [
 /** Écrire dans le cache coûte 1,25 fois l'entrée. */
 const CACHE_WRITE = 1.25;
 
+const FREE: Price = { input: 0, output: 0, cacheRead: 0 };
+
+/** Un modèle Claude inconnu est compté comme Sonnet ; un modèle local (Ollama) ne coûte rien. */
 const priceOf = (model: string): Price =>
-  PRICES.find(([prefix]) => model.startsWith(prefix))?.[1] ?? PRICES.find(([prefix]) => prefix === 'claude-sonnet-5-5')![1];
+  PRICES.find(([prefix]) => model.startsWith(prefix))?.[1]
+  ?? (model.startsWith('claude-') ? PRICES.find(([prefix]) => prefix === 'claude-sonnet-5-5')![1] : FREE);
 
 /** Tokens d'un appel : entrée (cache compris) et sortie. */
 export const tokensOf = (usage: Usage): number =>

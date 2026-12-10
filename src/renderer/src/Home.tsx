@@ -67,7 +67,7 @@ export function Home({ status, onOpen, onSettings, onError }: Props) {
         <button onClick={onSettings}>Réglages</button>
       </header>
 
-      {status && !status.claude.ok && <p className="warning">Claude : {status.claude.detail}</p>}
+      {status && !status.claude.ok && <p className="warning">Modèles : {status.claude.detail}</p>}
       {status && (!status.godot || !status.blender) && <p className="warning">Godot ou Blender introuvable : lancez « npm run fetch-tools ».</p>}
 
       <form className="create" onSubmit={(event) => { event.preventDefault(); void create(); }}>

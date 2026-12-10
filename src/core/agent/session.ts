@@ -12,6 +12,7 @@ import type { AssetLibrary } from '../library/library';
 import { resolveInside } from '../paths';
 import { syncAgents } from '../wiki';
 import { claudeEnv } from './claude';
+import { ollamaEnv } from './ollama';
 import type { Ticket } from './coordinator';
 import { checkToolUse, relative, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
@@ -78,6 +79,8 @@ export interface Request {
   tools: ToolPaths;
   library?: AssetLibrary;
   models?: Partial<Record<RoleId, string>>;
+  /** Présent : tous les modèles sont servis par cet Ollama local (voir ollama.ts). */
+  ollama?: { url: string };
   efforts?: Partial<Record<RoleId, Effort>>;
   /** Effort choisi pour cette demande seulement : il remplace celui de chaque rôle. */
   effort?: Effort;
@@ -315,10 +318,11 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
   const parallel = request.parallel ?? true;
   const director = team ? { ...role, prompt: `${role.prompt}\n${parallel ? PARALLEL_PROMPT : SERIAL_PROMPT}` } : role;
   const prompt = direct ? '' : systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT } : director, project.kind, memory, planning);
+  const model = request.models?.[mainRole] ?? DEFAULT_MODEL;
   return {
     pathToClaudeCodeExecutable: request.claude,
     cwd: project.dir,
-    model: request.models?.[mainRole] ?? DEFAULT_MODEL,
+    model,
     effort: effortOf(request, mainRole),
     // Sans réglages chargés (settingSources vide), seule cette surcouche s'applique.
     settings: { autoCompactWindow: request.compactWindow ?? COMPACT_WINDOW },
@@ -352,7 +356,8 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     hooks: { PreToolUse: [{ hooks: [guard] }] },
     resume: threadOf(readState(project.dir), request.chat).sessions[mainRole],
     maxTurns: request.maxTurns ?? 100,
-    maxBudgetUsd: request.maxBudgetUsd ?? 5,
+    // Le coût que le CLI attribue à un modèle local est fictif : pas de budget.
+    maxBudgetUsd: request.ollama ? undefined : request.maxBudgetUsd ?? 5,
     abortController: request.abort,
     env: {
       ...claudeEnv(),
@@ -363,6 +368,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
       CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1',
       CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: parallel ? '3' : '1',
       CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+      ...(request.ollama ? ollamaEnv(request.ollama.url, model) : {}),
     },
   };
 }
@@ -470,16 +476,18 @@ export async function runRequest(request: Request): Promise<void> {
       }
       if (message.type !== 'result') continue;
       const ok = message.subtype === 'success' && !message.is_error;
+      // Le CLI facture un modèle qu'il ne connaît pas au tarif par défaut : un modèle local ne coûte rien.
+      const costUsd = request.ollama ? 0 : message.total_cost_usd;
       if (message.subtype === 'success' && ok) report = message.result;
       updateThread(project.dir, request.chat, (thread, state) => {
         thread.sessions[role] = message.session_id;
-        state.costUsd += message.total_cost_usd;
+        state.costUsd += costUsd;
         // Un plan mené à bien est clos ; en cas d'échec il reste à valider pour reprendre.
         if (ok && approved !== undefined) delete thread.plan;
       });
       reported = true;
       onEvent({
-        type: 'done', ok, costUsd: message.total_cost_usd, context,
+        type: 'done', ok, costUsd, context,
         error: ok ? undefined : message.subtype === 'success' ? message.result : message.subtype,
       });
     }

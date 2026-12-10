@@ -130,6 +130,14 @@ describe('service de l’application', () => {
     await expect(studio.saveSettings({ ...settings, budgetUsd: 0 })).rejects.toThrow(/budget/);
     await expect(studio.saveSettings({ ...settings, libraryDir: '/nulle/part' })).rejects.toThrow(/introuvable/);
     await expect(studio.saveSettings({ ...settings, compactWindow: 5_000 })).rejects.toThrow(/compaction/);
+    await expect(studio.saveSettings({ ...settings, ollama: { url: 'localhost:11434' } })).rejects.toThrow(/Ollama/);
+  });
+
+  it('refuse une demande Ollama sans modèle choisi', async () => {
+    const { studio } = await setup();
+    await studio.saveSettings({ ...(await studio.getSettings()), provider: 'ollama', ollama: { models: { director: 'qwen:27b' } } });
+    await expect(studio.send('main', 'assistant', 'Bonjour')).rejects.toThrow(/Aucun modèle Ollama/);
+    expect((await studio.quota()).available).toBe(false);
   });
 
   it('retire un projet sans supprimer ses fichiers', async () => {
