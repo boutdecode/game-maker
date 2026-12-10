@@ -6,6 +6,13 @@
 
 export const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
 
+/**
+ * Plafond de sortie par réponse. Sans lui, le CLI accorde 128k tokens à un modèle qu'il
+ * ne connaît pas : un modèle local parti en boucle tourne des heures avant d'échouer.
+ * 16k suffisent à un tour d'agent, gros fichier écrit compris.
+ */
+export const OLLAMA_MAX_OUTPUT_TOKENS = 16384;
+
 interface Tags {
   models?: { name: string; capabilities?: string[] }[];
 }
@@ -47,5 +54,6 @@ export function ollamaEnv(url: string, model: string): Record<string, string> {
     ANTHROPIC_DEFAULT_OPUS_MODEL: model,
     ANTHROPIC_SMALL_FAST_MODEL: model,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(OLLAMA_MAX_OUTPUT_TOKENS),
   };
 }

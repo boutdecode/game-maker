@@ -77,6 +77,12 @@ export function Settings({ status, onClose, onError }: { status: Status | null; 
             </label>
           )}
           {ollamaMode && local?.error && <p className="warning wide">{local.error}</p>}
+          {ollamaMode && (
+            <p className="muted wide">
+              Les agents ont besoin d’un grand contexte : lancez Ollama avec <code>OLLAMA_CONTEXT_LENGTH=65536</code> (au moins 32768),
+              sinon le modèle perd ses consignes et peut tourner en boucle. Gardez la fenêtre de compaction en dessous.
+            </p>
+          )}
 
           <label className="wide">Bibliothèque d’assets partagée
             <span className="row">

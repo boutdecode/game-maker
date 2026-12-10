@@ -51,7 +51,9 @@ describe('Ollama', () => {
     expect(options.model).toBe('qwen:27b');
     expect(options.maxBudgetUsd).toBeUndefined();
     expect(options.env).toMatchObject({ ...ollamaEnv(url, 'qwen:27b'), ANTHROPIC_BASE_URL: url, ANTHROPIC_DEFAULT_HAIKU_MODEL: 'qwen:27b' });
+    expect(options.env?.CLAUDE_CODE_MAX_OUTPUT_TOKENS).toBe('16384');
     expect(buildOptions(base).env?.ANTHROPIC_AUTH_TOKEN).toBe(process.env.ANTHROPIC_AUTH_TOKEN);
+    expect(buildOptions(base).env?.CLAUDE_CODE_MAX_OUTPUT_TOKENS).toBe(process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS);
   });
 
   it('ne compte rien pour un modèle local', () => {
