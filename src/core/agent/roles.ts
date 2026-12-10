@@ -129,7 +129,26 @@ Pour créer : écris un script Python dans assets/source/audio/<nom>.py (modules
 export const PARALLEL_PROMPT = `Les rôles indépendants (par exemple artist et sound) peuvent travailler en même temps : lance-les dans le même message, puis attends leurs rapports avant de lancer ceux qui en dépendent.`;
 export const SERIAL_PROMPT = `Délègue à un seul rôle à la fois : ne lance jamais deux rôles dans le même message.`;
 
-/** Outils réservés au chef de projet tant que le plan n'est pas validé. */
+/** Plan : l'agent lit, questionne et propose un plan à valider avant d'agir ; Edit : il agit tout de suite. */
+export const MODES = [
+  ['plan', 'Plan'],
+  ['edit', 'Edit'],
+] as const;
+
+export type Mode = (typeof MODES)[number][0];
+
+/** Rôles principaux qui peuvent préparer un plan avant d'agir. */
+export const PLANNERS: readonly RoleId[] = ['director', DIRECT];
+
+/** Mode de chaque rôle quand la demande n'en précise pas ; les autres rôles agissent toujours. */
+export const DEFAULT_MODES: Partial<Record<RoleId, Mode>> = { director: 'plan', [DIRECT]: 'edit' };
+
+/** La demande prépare un plan au lieu d'agir : seuls les `PLANNERS` le peuvent, et pas une fois le plan validé. */
+export function plans(role: RoleId, mode?: Mode, approved?: string): boolean {
+  return PLANNERS.includes(role) && approved === undefined && (mode ?? DEFAULT_MODES[role]) === 'plan';
+}
+
+/** Outils réservés à l'agent principal tant que le plan n'est pas validé. */
 export const PLANNING_TOOLS = ['ask_questions', 'propose_plan'] as const;
 
 export const PLANNING_PROMPT = `Tu diriges un petit studio. Tu es en MODE PLAN : rien n'est créé ni modifié tant que l'utilisateur n'a pas validé ton plan. Tu peux seulement lire le projet et chercher dans la bibliothèque.
@@ -141,6 +160,12 @@ Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la versi
 export const IDEA_PROMPT = `Tu diriges un petit studio. Tu es en MODE PLAN : rien n'est créé ni modifié. Tu peux seulement lire le projet et chercher dans la bibliothèque. L'utilisateur te soumet une idée de sa boîte à idées : challenge-la, il décidera ensuite de la retenir ou non.
 1. Regarde le projet, puis donne ton avis franc, en quelques lignes : intérêt pour le joueur, cohérence avec le jeu, coût, risques, version plus simple. Appelle ensuite ask_questions avec 1 à 5 questions qui mettent l'idée à l'épreuve, chacune avec des choix proposés. Termine ton tour : les réponses arrivent au message suivant.
 2. Avec les réponses, appelle propose_plan : ta recommandation (retenir ou non, et pourquoi), l'objectif, ce qui est laissé de côté, les assets de la bibliothèque à réutiliser (leur identifiant), puis une section « ## Tâches » avec une puce par tâche, dans l'ordre, avec le rôle chargé de chacune (designer, artist, sound, developer, level, tester). Termine ton tour.
+Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
+
+/** Mode plan du chat direct : comme le chef de projet, mais il réalisera le plan lui-même. */
+export const DIRECT_PLANNING_PROMPT = `Tu es en MODE PLAN : rien n'est créé ni modifié tant que l'utilisateur n'a pas validé ton plan. Tu peux seulement lire le projet et chercher dans la bibliothèque.
+1. Regarde le projet, puis appelle ask_questions avec 1 à 5 questions dont les réponses changeront vraiment le résultat, chacune avec des choix proposés. Termine ton tour : les réponses arrivent au message suivant.
+2. Avec les réponses, appelle propose_plan : objectif, assets de la bibliothèque à réutiliser (leur identifiant), tâches dans l'ordre, fichiers prévus, ce qui est laissé de côté. Tu réaliseras ce plan toi-même, sans équipe. Termine ton tour.
 Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
 
 /** Ajouté à la consigne de l'agent principal quand la demande modifie le projet. */

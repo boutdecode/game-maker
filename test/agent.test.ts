@@ -115,12 +115,12 @@ describe('équipe d’agents', () => {
     for (const name of ['Write', 'Edit', 'Agent', 'mcp__studio__godot_run']) {
       expect(fake.offered.get('director')).not.toContain(name);
     }
-    expect(readState(project.dir).plan).toEqual({ answered: false, questions: [{ question: 'Quel style ?', options: ['Pixel', 'Plat'] }] });
+    expect(readState(project.dir).plan).toEqual({ answered: false, role: 'director', questions: [{ question: 'Quel style ?', options: ['Pixel', 'Plat'] }] });
     expect(events.filter((e) => e.type === 'plan')).toEqual([]);
 
     // 2. Les réponses débloquent la proposition.
     await run({ director: [call('mcp__studio__propose_plan', { plan: '1. developer : hello.gd' })] }, 'Pixel');
-    expect(readState(project.dir).plan).toEqual({ answered: true, plan: '1. developer : hello.gd' });
+    expect(readState(project.dir).plan).toEqual({ answered: true, role: 'director', plan: '1. developer : hello.gd' });
     expect(events).toContainEqual({ type: 'plan', role: 'director', plan: '1. developer : hello.gd' });
     expect(existsSync(hello)).toBe(false);
     expect(readFileSync(path.join(project.dir, 'docs/TASKS.md'), 'utf8')).toBe('# Tâches\n');
@@ -183,6 +183,18 @@ describe('équipe d’agents', () => {
     expect(events).toContainEqual(expect.objectContaining({ type: 'tool', role: 'sound', name: 'Write', detail: path.join(project.dir, 'assets/source/audio/saut.py') }));
     // En série, le son ne démarrerait qu'après le dernier tour du graphiste.
     expect(calls.indexOf('sound:0'), calls.join(' ')).toBeLessThan(calls.indexOf('artist:2'));
+  });
+
+  it('délègue tout de suite quand le chef de projet est en mode Edit', async () => {
+    const { buildOptions } = await import('../src/core/agent/session');
+    const project = await newProject('2d');
+    const options = buildOptions({
+      project, role: 'director', prompt: 'Fais un jeu', mode: 'edit', claude: locateClaude(), tools: locateTools(), onEvent: () => {},
+    });
+    expect(options.tools).toContain('Agent');
+    expect(options.tools).toContain('Write');
+    expect(Object.keys(options.agents ?? {})).toContain('developer');
+    expect(options.systemPrompt).not.toContain('MODE PLAN');
   });
 
   it('dit au chef de projet de lancer un rôle à la fois quand le parallèle est coupé', async () => {
@@ -289,6 +301,45 @@ describe('équipe d’agents', () => {
     await ask('Écris le GDD');
     expect(readFileSync(path.join(project.dir, 'docs/GDD.md'), 'utf8')).toBe('# GDD\n');
     expect(new History(project.dir).log()[0]?.commit?.subject).toBe('docs: écrit le GDD');
+  });
+
+  it('en mode Plan, Claude direct pose ses questions, propose un plan puis le réalise lui-même', async () => {
+    const { runRequest, readState } = await import('../src/core/agent/session');
+    const project = await newProject('2d');
+    const turns: Block[] = [];
+    fake.script = () => [turns.shift() ?? { type: 'text', text: 'Fait.' }];
+    const events: AgentEvent[] = [];
+    const ask = async (prompt: string, approved?: string) => {
+      events.length = 0;
+      await runRequest({
+        project, role: 'assistant', mode: 'plan', prompt, approved, claude: locateClaude(), tools: locateTools(), onEvent: (event) => events.push(event),
+      });
+      expect(events.at(-1), JSON.stringify(events, null, 2)).toMatchObject({ type: 'done', ok: true });
+    };
+    const gdd = path.join(project.dir, 'docs/NOTES.md');
+
+    turns.push(
+      { type: 'tool_use', name: 'Write', input: { file_path: gdd, content: '# GDD\n' } },
+      { type: 'tool_use', name: 'mcp__studio__ask_questions', input: { questions: [{ question: 'Quel genre ?', options: ['Plateforme', 'Puzzle'] }] } },
+    );
+    await ask('Écris le GDD');
+    const offered = fake.offered.get('assistant');
+    expect(offered).toEqual(expect.arrayContaining(['Read', 'mcp__studio__ask_questions', 'mcp__studio__propose_plan']));
+    for (const name of ['Write', 'Bash', 'Agent', 'mcp__studio__godot_run']) expect(offered).not.toContain(name);
+    expect(existsSync(gdd)).toBe(false);
+    expect(events).toContainEqual({ type: 'questions', role: 'assistant', questions: [{ question: 'Quel genre ?', options: ['Plateforme', 'Puzzle'] }] });
+    expect(readState(project.dir).plan?.role).toBe('assistant');
+
+    turns.push({ type: 'tool_use', name: 'mcp__studio__propose_plan', input: { plan: '1. écrire docs/NOTES.md' } });
+    await ask('Plateforme');
+    expect(events).toContainEqual({ type: 'plan', role: 'assistant', plan: '1. écrire docs/NOTES.md' });
+
+    turns.push({ type: 'tool_use', name: 'Write', input: { file_path: gdd, content: '# GDD\n' } });
+    await ask('', '1. écrire docs/NOTES.md');
+    expect(existsSync(gdd)).toBe(true);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'result', role: 'assistant', output: expect.stringContaining('NOTES.md') }));
+    expect(events.filter((event) => event.type === 'denied')).toEqual([]);
+    expect(readState(project.dir).plan).toBeUndefined();
   });
 
   it('repart de zéro après une nouvelle conversation et donne la taille du contexte', async () => {

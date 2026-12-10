@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { EFFORTS, ROLES } from '../../core/agent/roles';
-import type { Activity, ChatItem, ChatTab, Effort, Idea, RoleId } from '../../shared/api';
+import { DEFAULT_MODES, EFFORTS, MODES, PLANNERS, ROLES } from '../../core/agent/roles';
+import type { Activity, ChatItem, ChatTab, Effort, Idea, Mode, RoleId } from '../../shared/api';
 import { Thumbnail } from './Captures';
 import { Markdown } from './Markdown';
 import { Mentions } from './Mentions';
@@ -81,6 +81,8 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   /** Effort choisi pour la prochaine demande ; vide : celui des réglages. */
   const [effort, setEffort] = useState<Effort | ''>('');
+  /** Mode choisi pour le chef de projet et le chat direct ; à défaut, `DEFAULT_MODES`. */
+  const [modes, setModes] = useState<Partial<Record<RoleId, Mode>>>({});
   /** Onglet dont on saisit le nouveau nom. */
   const [renaming, setRenaming] = useState<{ chat: string; title: string } | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -92,7 +94,10 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
   const context = lastContext(items);
   const results = useMemo(() => new Map(items.flatMap((item) => (item.type === 'result' ? [[item.id, item] as const] : []))), [items]);
 
-  const waiting = role === 'director' && !working ? chat.pending : null;
+  const waiting = !working && chat.pending && (chat.pending.role ?? 'director') === role ? chat.pending : null;
+  const planner = PLANNERS.includes(role);
+  // Tant qu'un plan de ce rôle attend, les messages lui reviennent.
+  const mode = waiting ? 'plan' : modes[role] ?? DEFAULT_MODES[role];
 
   // Accolades obligatoires : scrollIntoView renvoie une promesse, que React prendrait pour un nettoyage.
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [items.length, active, role, waiting?.plan, waiting?.questions]);
@@ -107,7 +112,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
   const send = async () => {
     if (!text.trim() || working) return;
     try {
-      await window.gm.send(active, role, text, effort || undefined);
+      await window.gm.send(active, role, text, effort || undefined, planner ? mode : undefined);
       setText('');
       setEffort('');
     } catch (error) {
@@ -143,7 +148,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
         <button className="new" onClick={onNew}>+ Nouveau chat</button>
       </nav>
       <div className="bar">
-        <label className="inline" title="Claude (direct) répond tout de suite, sans plan ni équipe">Parler à
+        <label className="inline" title="Claude (direct) travaille seul, sans équipe ; le mode Plan fait valider un plan avant toute modification">Parler à
           <select value={role} onChange={(e) => onRole(e.target.value as RoleId)}>
             {Object.values(ROLES).map((r) => <option key={r.id} value={r.id}>{r.id === 'director' ? 'Chef de projet (équipe)' : r.title}</option>)}
           </select>
@@ -158,7 +163,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
         {items.map((item, index) => <Item key={index} item={item} results={results} onOpenFile={onOpenFile} />)}
         {waiting?.questions && (
           <Questions key={active + JSON.stringify(waiting.questions)} questions={waiting.questions}
-            onAnswer={(answers) => run(window.gm.send(active, 'director', answers))} />
+            onAnswer={(answers) => run(window.gm.send(active, role, answers, undefined, 'plan'))} />
         )}
         {waiting?.plan && (idea && idea.status !== 'tasked' ? (
           <Proposal key={active + waiting.plan} plan={waiting.plan}
@@ -184,6 +189,13 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
         <Mentions key={active} value={text} paths={paths} onChange={setText} onSubmit={() => void send()}
           placeholder={waiting?.plan ? 'Vos remarques sur le plan…' : 'Votre demande (@ pour citer un fichier, Ctrl+Entrée pour envoyer)'} />
         <div className="send">
+          {planner && (
+            <select aria-label="Mode" value={mode} disabled={waiting !== null}
+              title={waiting ? 'Un plan attend : validez-le ou abandonnez-le' : 'Plan : questions et plan à valider avant toute modification ; Edit : agit tout de suite'}
+              onChange={(e) => setModes((current) => ({ ...current, [role]: e.target.value as Mode }))}>
+              {MODES.map(([id, label]) => <option key={id} value={id}>Mode : {label}</option>)}
+            </select>
+          )}
           <select aria-label="Effort" title="Réflexion du modèle pour cette demande ; plus elle est poussée, plus elle consomme" value={effort}
             onChange={(e) => setEffort(e.target.value as Effort | '')}>
             <option value="">Effort : réglages</option>

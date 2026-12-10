@@ -227,6 +227,9 @@ describe('garde-fou', () => {
     expect(plan('director', 'Write', { file_path: 'docs/TASKS.md' })).not.toBeNull();
     expect(plan('director', 'Agent', { subagent_type: 'developer' })).not.toBeNull();
     expect(plan('developer', 'Read', { file_path: 'docs/GDD.md' })).not.toBeNull();
+    expect(plan('assistant', 'mcp__studio__ask_questions')).toBeNull();
+    expect(plan('assistant', 'Read', { file_path: 'docs/GDD.md' })).toBeNull();
+    for (const tool of ['Write', 'Bash', 'WebFetch']) expect(plan('assistant', tool, { file_path: 'docs/GDD.md' })).not.toBeNull();
     expect(checkToolUse('director', 'mcp__studio__propose_plan', {}, dir)).not.toBeNull();
   });
 

@@ -2,8 +2,8 @@ import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline/promises';
 import path from 'node:path';
 import { claudeAuth, locateClaude } from '../src/core/agent/claude';
-import { discardPlan, readState, runRequest, type AgentEvent, type PlanState } from '../src/core/agent/session';
-import { ROLES, type RoleId } from '../src/core/agent/roles';
+import { discardPlan, planOwner, readState, runRequest, type AgentEvent, type PlanState } from '../src/core/agent/session';
+import { MODES, plans, ROLES, type Mode, type RoleId } from '../src/core/agent/roles';
 import { AssetLibrary } from '../src/core/library/library';
 import { importExternal } from '../src/core/library/external';
 import { Checkpoints } from '../src/core/project/checkpoints';
@@ -16,8 +16,8 @@ const USAGE = `Usage : npm run agent -- <commande>
   new <nom> <2d|3d> [dossier]
   import <dossier> <2d|3d>
   ask <projet> "<demande>" [--role director|assistant|designer|developer|artist|level|sound|tester]
-                           [--library <dossier>] [--budget <usd>] [--model <id>]
-        Le chef de projet pose ses questions puis propose un plan à valider.
+                           [--mode plan|edit] [--library <dossier>] [--budget <usd>] [--model <id>]
+        En mode plan (par défaut pour le chef de projet), l'agent pose ses questions puis propose un plan à valider.
   approve <projet>              valider le plan en attente et le faire exécuter
   discard <projet>              abandonner le plan en attente
   asset <projet> <fichier>      importer un asset externe
@@ -31,6 +31,7 @@ const { values, positionals } = parseArgs({
     library: { type: 'string', default: process.env.GAME_MAKER_LIBRARY },
     budget: { type: 'string', default: '5' },
     model: { type: 'string' },
+    mode: { type: 'string' },
   },
 });
 const [command, first, second, third] = positionals;
@@ -109,8 +110,11 @@ async function main(): Promise<void> {
     const auth = await claudeAuth(claude);
     if (!auth.loggedIn) throw new Error('Claude Code n’est pas connecté : lancez « claude auth login ».');
     const subscription = auth.authMethod === 'claude.ai';
-    const role: RoleId = command === 'approve' ? 'director' : (values.role as RoleId);
+    const pending = readState(project(first).dir).plan;
+    const role: RoleId = command === 'approve' ? (pending ? planOwner(pending) : 'director') : (values.role as RoleId);
     if (!(role in ROLES)) throw new Error(`Rôle inconnu : ${role}`);
+    const mode = values.mode as Mode | undefined;
+    if (mode !== undefined && !MODES.some(([id]) => id === mode)) throw new Error(`Mode inconnu : ${mode}`);
     const budget = Number(values.budget);
     if (!(budget > 0)) throw new Error('Budget invalide.');
     const target = project(first);
@@ -122,6 +126,7 @@ async function main(): Promise<void> {
     const request = {
       project: target,
       role,
+      mode,
       claude,
       tools: locateTools(),
       library: values.library ? new AssetLibrary(values.library) : undefined,
@@ -145,7 +150,7 @@ async function main(): Promise<void> {
       await runRequest({ ...request, prompt: '', approved: plan });
     } else {
       await runRequest({ ...request, prompt: second! });
-      if (role === 'director') await converse(target.dir, (prompt, approved) => runRequest({ ...request, prompt, approved }));
+      if (plans(role, mode)) await converse(target.dir, (prompt, approved) => runRequest({ ...request, mode: 'plan', prompt, approved }));
     }
   } else {
     console.log(USAGE);

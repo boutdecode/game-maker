@@ -52,6 +52,7 @@ Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et é
 npm run agent -- new cristaux 3d ~/jeux/cristaux
 npm run agent -- ask cristaux "Une arène où l'on ramasse des cristaux en évitant des slimes"
 npm run agent -- ask cristaux "Rends le slime plus rond" --role artist
+npm run agent -- ask cristaux "Ajoute un compteur de cristaux" --mode edit
 npm run agent -- asset cristaux ~/Téléchargements/caisse.fbx
 npm run agent -- play cristaux
 npm run agent -- undo cristaux
@@ -85,6 +86,8 @@ Chaque partie lancée ainsi est analysée, et consomme donc du budget. Les logs 
 ### Le chef de projet planifie d'abord
 
 Pour toute demande au chef de projet : il pose des questions, puis propose un plan. Vous le validez, le corrigez ou l'abandonnez. Tant qu'il n'est pas validé, aucun fichier n'est modifié et aucun rôle ne travaille. Le plan validé est écrit dans `docs/PLAN.md`. Un rôle parlé en direct agit sans cette étape.
+
+À côté de l'effort, le sélecteur **Mode** (chef de projet et Claude (direct) seulement) choisit **Plan** ou **Edit**. En Edit, le chef de projet délègue tout de suite à l'équipe, sans questions ni plan. En Plan, Claude (direct) suit le même chemin que le chef de projet : questions, plan à valider, puis il le réalise lui-même. Par défaut : Plan pour le chef de projet, Edit pour Claude (direct).
 
 Pour une question rapide, choisissez **Claude (direct)** dans « Parler à » : Claude répond comme le CLI `claude`, sans rôle, plan ni équipe. Il lit et écrit tout le projet (sauf les dossiers protégés), lance des commandes et va sur le web. Ce qu'il modifie est sauvegardé et commité comme pour un rôle.
 

@@ -15,7 +15,7 @@ import { claudeEnv } from './claude';
 import type { Ticket } from './coordinator';
 import { checkToolUse, relative, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
-import { DIRECT, directPrompt, IDEA_PROMPT, PARALLEL_PROMPT, PLANNING_PROMPT, SERIAL_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, systemPrompt, type Effort, type Role, type RoleId } from './roles';
+import { DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, IDEA_PROMPT, PARALLEL_PROMPT, PLANNING_PROMPT, SERIAL_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, plans, systemPrompt, type Effort, type Mode, type Role, type RoleId } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 /** Au-delà, la conversation est résumée : chaque appel ne relit plus tout l'historique. */
@@ -33,7 +33,15 @@ export interface PlanState {
   plan?: string;
   /** Branche créée pour ce plan, reprise si on le relance après un échec. */
   branch?: string;
+  /** Rôle qui prépare et réalise le plan ; absent : le chef de projet. */
+  role?: RoleId;
 }
+
+/** Rôle à qui appartient le plan de l'onglet. */
+export const planOwner = (plan: PlanState): RoleId => plan.role ?? 'director';
+
+/** Le plan attend l'utilisateur : réponses aux questions ou validation. */
+export const isPending = (plan: PlanState | undefined): plan is PlanState => Boolean(plan?.questions || plan?.plan);
 
 export type AgentEvent =
   | { type: 'text'; role: RoleId; text: string }
@@ -57,8 +65,10 @@ export interface Request {
   /** « director » prépare un plan puis délègue à l'équipe ; un autre rôle travaille seul. */
   role: RoleId;
   prompt: string;
-  /** Plan validé par l'utilisateur : le chef de projet l'exécute. Sans lui, il reste en mode plan. */
+  /** Plan validé par l'utilisateur : l'agent principal l'exécute. */
   approved?: string;
+  /** Pour le chef de projet et le chat direct : préparer un plan ou agir tout de suite (voir `DEFAULT_MODES`). */
+  mode?: Mode;
   /** L'onglet est celui d'une idée : en mode plan, le chef de projet la critique. */
   challenge?: boolean;
   /** Chemin du CLI `claude` installé (voir locateClaude). */
@@ -138,7 +148,7 @@ export function forgetSession(projectDir: string, chat: string | undefined, role
   return had;
 }
 
-const isPlanning = (request: Request) => request.role === 'director' && request.approved === undefined;
+const isPlanning = (request: Request) => plans(request.role, request.mode, request.approved);
 
 function planningFor(request: Request): Planning {
   const dir = request.project.dir;
@@ -147,6 +157,7 @@ function planningFor(request: Request): Planning {
     const thread = threadOf(state, request.chat);
     const plan = thread.plan ?? { answered: false };
     const refusal = change(plan);
+    plan.role = request.role;
     if (!refusal) {
       thread.plan = plan;
       writeState(dir, state);
@@ -158,13 +169,13 @@ function planningFor(request: Request): Planning {
       if (plan.questions) return 'Des questions attendent déjà une réponse. Termine ton tour.';
       plan.questions = questions;
       delete plan.plan;
-      request.onEvent({ type: 'questions', role: 'director', questions });
+      request.onEvent({ type: 'questions', role: request.role, questions });
       return null;
     }),
     propose: (text) => update((plan) => {
       if (!plan.answered || plan.questions) return 'Pose d’abord tes questions et attends les réponses.';
       plan.plan = text;
-      request.onEvent({ type: 'plan', role: 'director', plan: text });
+      request.onEvent({ type: 'plan', role: request.role, plan: text });
       return null;
     }),
   };
@@ -296,6 +307,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
 
   const builtins = planning ? READ_ONLY : team ? [...BUILTINS, 'Agent'] : direct ? DIRECT_BUILTINS : BUILTINS;
   const allowed: readonly string[] = planning ? [...PLANNING_TOOLS, 'library_search'] : role.tools;
+  const appended = planning ? `${directPrompt(project.kind, memory)}\n${DIRECT_PLANNING_PROMPT}` : `${directPrompt(project.kind, memory)}\n${SUMMARY_PROMPT}`;
   const parallel = request.parallel ?? true;
   const director = team ? { ...role, prompt: `${role.prompt}\n${parallel ? PARALLEL_PROMPT : SERIAL_PROMPT}` } : role;
   const prompt = direct ? '' : systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT } : director, project.kind, memory, planning);
@@ -307,7 +319,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     // Sans réglages chargés (settingSources vide), seule cette surcouche s'applique.
     settings: { autoCompactWindow: COMPACT_WINDOW },
     // Le chat direct garde la consigne du CLI, complétée par le projet.
-    systemPrompt: direct ? { type: 'preset', preset: 'claude_code', append: `${directPrompt(project.kind, memory)}\n${SUMMARY_PROMPT}` }
+    systemPrompt: direct ? { type: 'preset', preset: 'claude_code', append: appended }
       : planning ? prompt : `${prompt}\n${SUMMARY_PROMPT}`,
     tools: builtins,
     allowedTools: [...builtins, `${STUDIO_PREFIX}*`],
@@ -408,7 +420,7 @@ function contextSize(usage: Usage | undefined): number | undefined {
   return total || undefined;
 }
 
-const execution = (plan: string, remarks: string) => `L'utilisateur a validé le plan ci-dessous. Exécute-le maintenant avec l'équipe, sans t'en écarter ; il est aussi dans docs/PLAN.md.
+const execution = (plan: string, remarks: string, role: RoleId) => `L'utilisateur a validé le plan ci-dessous. ${role === DIRECT ? 'Réalise-le maintenant toi-même' : 'Exécute-le maintenant avec l\'équipe'}, sans t'en écarter ; il est aussi dans docs/PLAN.md.
 ${remarks ? `\nPrécision de l'utilisateur : ${remarks}\n` : ''}
 ${plan}`;
 
@@ -420,17 +432,17 @@ export async function runRequest(request: Request): Promise<void> {
   if (isPlanning(request)) {
     // Un message reçu pendant que des questions attendent en est la réponse.
     if (threadOf(readState(project.dir), request.chat).plan?.questions) {
-      updateThread(project.dir, request.chat, (thread) => { thread.plan = { answered: true }; });
+      updateThread(project.dir, request.chat, (thread) => { thread.plan = { answered: true, role }; });
     }
   } else {
     label = (approved === undefined ? prompt.split('\n')[0]!.slice(0, 80) : 'exécution du plan validé') || 'demande';
     const branch = await prepare(request, label);
     if (approved !== undefined) {
-      updateThread(project.dir, request.chat, (thread) => { thread.plan = { answered: true, plan: approved, branch }; });
+      updateThread(project.dir, request.chat, (thread) => { thread.plan = { answered: true, plan: approved, branch, role }; });
       mkdirSync(path.join(project.dir, 'docs'), { recursive: true });
       writeFileSync(resolveInside(project.dir, 'docs/PLAN.md'), `${approved}\n`);
       request.ticket?.claim('docs/PLAN.md');
-      prompt = execution(approved, prompt);
+      prompt = execution(approved, prompt, role);
     }
   }
   const translate = translator(role, onEvent);

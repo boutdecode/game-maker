@@ -1,6 +1,6 @@
 import type { Question } from '../core/agent/mcp';
 import type { AgentEvent, PlanState } from '../core/agent/session';
-import type { Effort, RoleId } from '../core/agent/roles';
+import type { Effort, Mode, RoleId } from '../core/agent/roles';
 import type { Quota } from '../core/agent/quota';
 import type { Capture } from '../core/captures';
 import type { Idea, IdeaDraft, IdeaStatus } from '../core/ideas';
@@ -9,7 +9,7 @@ import type { Asset, AssetType } from '../core/library/library';
 import type { Branches, CommitDetail, HistoryLine } from '../core/project/history';
 import type { GameKind, Project } from '../core/project/registry';
 
-export type { AgentEvent, Asset, Effort, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
+export type { AgentEvent, Asset, Effort, Mode, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
 
 export type ChatItem = AgentEvent | { type: 'user'; text: string } | { type: 'note'; text: string };
 
@@ -162,7 +162,7 @@ export interface StudioApi {
   /** Supprime un onglet et son historique. */
   closeChat(chat: string): Promise<void>;
   /** `effort` remplace, pour cette demande seulement, celui des réglages. */
-  send(chat: string, role: RoleId, prompt: string, effort?: Effort): Promise<void>;
+  send(chat: string, role: RoleId, prompt: string, effort?: Effort, mode?: Mode): Promise<void>;
   /** Le rôle oublie sa conversation dans cet onglet : la demande suivante repart de zéro. */
   newSession(chat: string, role: RoleId): Promise<void>;
   approvePlan(chat: string, plan: string): Promise<void>;

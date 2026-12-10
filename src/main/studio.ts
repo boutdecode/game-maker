@@ -6,9 +6,9 @@ import { stripVTControlCharacters } from 'node:util';
 import { claudeAuth, locateClaude } from '../core/agent/claude';
 import { readQuota } from '../core/agent/quota';
 import { Coordinator, type Ticket } from '../core/agent/coordinator';
-import { DEFAULT_EFFORT, EFFORTS, ROLE_EFFORTS, ROLES, type Effort } from '../core/agent/roles';
+import { DEFAULT_EFFORT, EFFORTS, MODES, plans, ROLE_EFFORTS, ROLES, type Effort, type Mode } from '../core/agent/roles';
 import { briefPrompt, type Brief } from '../core/brief';
-import { DEFAULT_MODEL, discardPlan, forgetSession, forgetThread, MAIN_CHAT, readState, runRequest, threadOf } from '../core/agent/session';
+import { DEFAULT_MODEL, discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwner, readState, runRequest, threadOf } from '../core/agent/session';
 import { CAPTURES_DIR, listCaptures } from '../core/captures';
 import { debugPrompt, openLog } from '../core/debug';
 import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '../core/ideas';
@@ -409,18 +409,26 @@ export class Studio implements StudioApi {
   }
 
   /** Démarre une demande et rend la main aussitôt ; la suite arrive en évènements. */
-  async send(chat: string, role: RoleId, prompt: string, effort?: Effort): Promise<void> {
+  async send(chat: string, role: RoleId, prompt: string, effort?: Effort, mode?: Mode): Promise<void> {
     if (!Object.hasOwn(ROLES, role)) throw new Error(`Rôle inconnu : ${role}`);
     if (!prompt.trim()) throw new Error('Demande vide.');
     if (effort !== undefined && !EFFORTS.some(([id]) => id === effort)) throw new Error(`Effort inconnu : ${effort}`);
-    await this.start(chat, role, prompt, undefined, undefined, effort);
+    if (mode !== undefined && !MODES.some(([id]) => id === mode)) throw new Error(`Mode inconnu : ${mode}`);
+    const pending = threadOf(readState(this.openChat(chat).dir), chat).plan;
+    if (isPending(pending)) {
+      // Réponses et remarques reviennent au plan en attente ; un autre plan attend qu'on en finisse.
+      if (planOwner(pending) === role) mode = 'plan';
+      else if (plans(role, mode)) throw new Error(`Validez ou abandonnez d’abord le plan de ${ROLES[planOwner(pending)].title}.`);
+    }
+    await this.start(chat, role, prompt, undefined, undefined, effort, mode);
   }
 
   async newSession(chat: string, role: RoleId): Promise<void> {
     if (!Object.hasOwn(ROLES, role)) throw new Error(`Rôle inconnu : ${role}`);
     if (this.runs.has(chat)) throw new Error('Un agent travaille déjà dans cet onglet.');
     const project = this.openChat(chat);
-    if (role === 'director' && threadOf(readState(project.dir), chat).plan) {
+    const plan = threadOf(readState(project.dir), chat).plan;
+    if (plan && planOwner(plan) === role) {
       throw new Error('Validez ou abandonnez d’abord le plan en cours.');
     }
     if (!forgetSession(project.dir, chat, role)) return;
@@ -430,29 +438,31 @@ export class Studio implements StudioApi {
   /** Fait exécuter par l'équipe le plan, éventuellement retouché par l'utilisateur. */
   async approvePlan(chat: string, plan: string): Promise<void> {
     const project = this.openChat(chat);
-    if (!threadOf(readState(project.dir), chat).plan?.plan) throw new Error('Aucun plan à valider.');
+    const pending = threadOf(readState(project.dir), chat).plan;
+    if (!pending?.plan) throw new Error('Aucun plan à valider.');
     if (!plan.trim()) throw new Error('Le plan est vide.');
     const idea = ideaOfChat(project.dir, chat);
     if (idea && idea.status !== 'tasked') throw new Error('Retenez d’abord l’idée, puis lancez-la depuis la boîte à idées.');
-    await this.start(chat, 'director', '', plan);
+    await this.start(chat, planOwner(pending), '', plan);
   }
 
   async discardPlan(chat: string): Promise<void> {
     if (this.runs.has(chat)) throw new Error('Un agent travaille déjà dans cet onglet.');
     const project = this.openChat(chat);
+    const pending = threadOf(readState(project.dir), chat).plan;
     discardPlan(project.dir, chat);
-    this.record(project, chat, 'director', { type: 'note', text: 'Plan abandonné.' });
+    this.record(project, chat, pending ? planOwner(pending) : 'director', { type: 'note', text: 'Plan abandonné.' });
   }
 
   /** `prepare` s'exécute une fois la demande acceptée, avant que l'agent ne commence. */
-  private async start(chat: string, role: RoleId, prompt: string, approved?: string, prepare?: () => void, effort?: Effort): Promise<void> {
+  private async start(chat: string, role: RoleId, prompt: string, approved?: string, prepare?: () => void, effort?: Effort, mode?: Mode): Promise<void> {
     const settings = await this.getSettings();
     // Plus d'attente jusqu'à l'inscription de la demande : deux envois ne peuvent pas se croiser.
     const project = this.openChat(chat);
     const ticket: Ticket = this.coordinator.join({
       chat,
       name: this.chatTitle(project, chat),
-      writes: role !== 'director' || approved !== undefined,
+      writes: !plans(role, mode, approved),
       plan: approved !== undefined,
       exclusive: approved !== undefined && settings.branches,
     });
@@ -476,6 +486,7 @@ export class Studio implements StudioApi {
           role,
           prompt,
           approved,
+          mode,
           challenge: idea !== undefined && idea.status !== 'tasked',
           claude: locateClaude(settings.claude || undefined),
           tools: locateTools({ godot: settings.godot, blender: settings.blender }),

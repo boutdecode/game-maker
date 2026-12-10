@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { resolveInside } from '../paths';
 import { PROTECTED_DIRS } from '../protected';
-import { DIRECT, ownersOf, PLANNING_TOOLS, ROLES, TEAM, WRITES_EVERYWHERE, type Role, type RoleId } from './roles';
+import { DIRECT, ownersOf, PLANNERS, PLANNING_TOOLS, ROLES, TEAM, WRITES_EVERYWHERE, type Role, type RoleId } from './roles';
 
 export const STUDIO_PREFIX = 'mcp__studio__';
 /** Offert à l'agent principal de toute demande qui modifie le projet, quel que soit son rôle. */
@@ -46,7 +46,7 @@ export function checkToolUse(
   const planningTool = studio !== null && (PLANNING_TOOLS as readonly string[]).includes(studio);
   if (planning) {
     // En mode plan : lecture seule, quel que soit le demandeur.
-    if (role.id !== 'director') return 'Aucun rôle ne travaille avant la validation du plan.';
+    if (!PLANNERS.includes(role.id)) return 'Aucun rôle ne travaille avant la validation du plan.';
     if (planningTool || studio === 'library_search') return null;
     if (!['Read', 'Glob', 'Grep'].includes(tool)) return 'Mode plan : aucune action avant la validation du plan.';
   } else if (planningTool) {
