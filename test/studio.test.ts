@@ -129,6 +129,7 @@ describe('service de l’application', () => {
     const settings = await studio.getSettings();
     await expect(studio.saveSettings({ ...settings, budgetUsd: 0 })).rejects.toThrow(/budget/);
     await expect(studio.saveSettings({ ...settings, libraryDir: '/nulle/part' })).rejects.toThrow(/introuvable/);
+    await expect(studio.saveSettings({ ...settings, compactWindow: 5_000 })).rejects.toThrow(/compaction/);
   });
 
   it('retire un projet sans supprimer ses fichiers', async () => {

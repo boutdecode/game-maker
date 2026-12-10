@@ -28,6 +28,8 @@ export interface Settings {
   branches?: boolean;
   /** Le chef de projet peut lancer plusieurs rôles en même temps (absent : oui). */
   parallel?: boolean;
+  /** Tokens au-delà desquels la conversation est résumée (absent : COMPACT_WINDOW). */
+  compactWindow?: number;
 }
 
 export interface Status {

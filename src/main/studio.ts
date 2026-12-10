@@ -6,7 +6,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { claudeAuth, locateClaude } from '../core/agent/claude';
 import { readQuota } from '../core/agent/quota';
 import { Coordinator, type Ticket } from '../core/agent/coordinator';
-import { DEFAULT_EFFORT, EFFORTS, MODES, plans, ROLE_EFFORTS, ROLES, type Effort, type Mode } from '../core/agent/roles';
+import { DEFAULT_EFFORT, EFFORTS, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, MODES, plans, ROLE_EFFORTS, ROLES, type Effort, type Mode } from '../core/agent/roles';
 import { briefPrompt, type Brief } from '../core/brief';
 import { DEFAULT_MODEL, discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwner, readState, runRequest, threadOf } from '../core/agent/session';
 import { CAPTURES_DIR, listCaptures } from '../core/captures';
@@ -65,6 +65,10 @@ export class Studio implements StudioApi {
     const known = (effort: unknown) => EFFORTS.some(([id]) => id === effort);
     if (!known(settings.effort) || !Object.values(settings.efforts ?? {}).every((effort) => effort === undefined || known(effort))) {
       throw new Error('Niveau d’effort inconnu.');
+    }
+    const compact = settings.compactWindow;
+    if (compact !== undefined && !(Number.isInteger(compact) && compact >= MIN_COMPACT_WINDOW && compact <= MAX_COMPACT_WINDOW)) {
+      throw new Error(`La fenêtre de compaction doit être entre ${MIN_COMPACT_WINDOW / 1000} et ${MAX_COMPACT_WINDOW / 1000} milliers de tokens.`);
     }
     if (settings.libraryDir && !existsSync(settings.libraryDir)) throw new Error('Dossier bibliothèque introuvable.');
     mkdirSync(this.dataDir, { recursive: true });
@@ -498,6 +502,7 @@ export class Studio implements StudioApi {
           abort,
           branches: settings.branches,
           parallel: settings.parallel ?? true,
+          compactWindow: settings.compactWindow,
           onWarning: (text) => this.log(project, text),
           onEvent: (event) => {
             if (event.type === 'plan' && idea) updateIdea(project.dir, idea.id, { plan: event.plan });

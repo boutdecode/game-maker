@@ -15,11 +15,10 @@ import { claudeEnv } from './claude';
 import type { Ticket } from './coordinator';
 import { checkToolUse, relative, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
-import { DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, IDEA_PROMPT, PARALLEL_PROMPT, PLANNING_PROMPT, SERIAL_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, plans, systemPrompt, type Effort, type Mode, type Role, type RoleId } from './roles';
+import { COMPACT_WINDOW, DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, IDEA_PROMPT, PARALLEL_PROMPT, PLANNING_PROMPT, SERIAL_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, plans, systemPrompt, type Effort, type Mode, type Role, type RoleId } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
-/** Au-delà, la conversation est résumée : chaque appel ne relit plus tout l'historique. */
-export const COMPACT_WINDOW = 120_000;
+export { COMPACT_WINDOW };
 const BUILTINS = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
 const READ_ONLY = ['Read', 'Glob', 'Grep'];
 /** Outils du CLI offerts au chat direct, en plus de ceux du studio. */
@@ -86,6 +85,8 @@ export interface Request {
   branches?: boolean;
   /** Le chef de projet peut lancer plusieurs rôles en même temps (par défaut : oui). */
   parallel?: boolean;
+  /** Tokens au-delà desquels la conversation est résumée (par défaut : COMPACT_WINDOW). */
+  compactWindow?: number;
   /** Reçoit les échecs de l'historique git, qui n'arrêtent pas la demande. */
   onWarning?: (text: string) => void;
   onEvent: (event: AgentEvent) => void;
@@ -317,7 +318,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     model: request.models?.[mainRole] ?? DEFAULT_MODEL,
     effort: effortOf(request, mainRole),
     // Sans réglages chargés (settingSources vide), seule cette surcouche s'applique.
-    settings: { autoCompactWindow: COMPACT_WINDOW },
+    settings: { autoCompactWindow: request.compactWindow ?? COMPACT_WINDOW },
     // Le chat direct garde la consigne du CLI, complétée par le projet.
     systemPrompt: direct ? { type: 'preset', preset: 'claude_code', append: appended }
       : planning ? prompt : `${prompt}\n${SUMMARY_PROMPT}`,

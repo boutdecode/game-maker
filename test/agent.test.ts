@@ -375,6 +375,7 @@ describe('équipe d’agents', () => {
     expect(options.effort).toBe('high');
     expect(options.agents?.artist?.effort).toBe('low');
     expect(options.settings).toMatchObject({ autoCompactWindow: COMPACT_WINDOW });
+    expect(buildOptions({ ...base, compactWindow: 50_000 }).settings).toMatchObject({ autoCompactWindow: 50_000 });
     const forced = buildOptions({ ...base, effort: 'max' });
     expect(forced.effort).toBe('max');
     expect(forced.agents?.artist?.effort).toBe('max');

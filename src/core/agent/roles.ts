@@ -28,6 +28,11 @@ export const DEFAULT_EFFORT: Effort = 'medium';
 /** Valeurs de départ par rôle ; les autres suivent `DEFAULT_EFFORT`. */
 export const ROLE_EFFORTS: Partial<Record<RoleId, Effort>> = { tester: 'low' };
 
+/** Au-delà, la conversation est résumée : chaque appel ne relit plus tout l'historique. */
+export const COMPACT_WINDOW = 120_000;
+export const MIN_COMPACT_WINDOW = 20_000;
+export const MAX_COMPACT_WINDOW = 1_000_000;
+
 export interface Role {
   id: RoleId;
   title: string;
