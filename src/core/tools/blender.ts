@@ -1,10 +1,47 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { appRoot, resolveInside } from '../paths';
 import { sandboxed } from '../sandbox';
 import type { RunReport } from './godot';
 
 const scriptsDir = path.join(appRoot, 'src/core/tools/blender');
+
+/** Vues de `blender_preview`, dans l'ordre où la planche les range. */
+export const VIEWS = ['front', 'back', 'left', 'right', 'top', 'three_quarter'] as const;
+export type View = (typeof VIEWS)[number];
+
+export interface ModelStats {
+  objects: { name: string; type: string; vertices?: number; triangles?: number; materials?: string[]; bones?: number }[];
+  vertices: number;
+  triangles: number;
+  size: [number, number, number];
+  min: [number, number, number];
+  max: [number, number, number];
+  materials: string[];
+  textures: string[];
+  animations: { name: string; frames: [number, number] }[];
+}
+
+export interface ModelReport extends RunReport {
+  stats?: ModelStats;
+}
+
+/** Résumé lisible des statistiques, axes de Blender (Z vers le haut, l'avant vers -Y). */
+export function formatStats(stats: ModelStats): string {
+  const vector = (v: number[]) => `(${v.join(', ')})`;
+  const meshes = stats.objects.filter((o) => o.triangles !== undefined);
+  const lines = [
+    `Taille (X, Y, Z ; Z vers le haut) : ${vector(stats.size)} m, de ${vector(stats.min)} à ${vector(stats.max)}`,
+    `${stats.triangles} triangles, ${stats.vertices} sommets, ${meshes.length} maillage(s) sur ${stats.objects.length} objet(s)`,
+    ...stats.objects.slice(0, 30).map((o) => `- ${o.name} (${o.type})${o.triangles !== undefined ? ` : ${o.triangles} triangles` : ''}`
+      + `${o.materials?.length ? `, matériaux ${o.materials.join(', ')}` : ''}${o.bones ? ` : ${o.bones} os` : ''}`),
+    ...(stats.objects.length > 30 ? [`… et ${stats.objects.length - 30} objet(s) de plus`] : []),
+    `Matériaux : ${stats.materials.join(', ') || 'aucun'}`,
+    `Textures : ${stats.textures.join(', ') || 'aucune'}`,
+    `Animations : ${stats.animations.map((a) => `${a.name} [${a.frames.join('-')}]`).join(', ') || 'aucune'}`,
+  ];
+  return lines.join('\n');
+}
 
 export class Blender {
   constructor(private readonly binary: string, private readonly projectDir: string) {}
@@ -31,9 +68,27 @@ export class Blender {
     return this.run('build.py', [resolveInside(this.projectDir, script), target, String(size)], target);
   }
 
-  preview(model: string, output: string): Promise<RunReport> {
+  /** Rend le modèle (de trois quarts, ou une planche des vues données) et relève ses statistiques. */
+  async preview(model: string, output: string, views: View[] = []): Promise<ModelReport> {
     const target = resolveInside(this.projectDir, output);
-    return this.run('preview.py', [resolveInside(this.projectDir, model), target], target);
+    const statsFile = resolveInside(this.projectDir, '.godot/gamemaker/stats.json');
+    rmSync(statsFile, { force: true });
+    const report = await this.run('preview.py', [resolveInside(this.projectDir, model), target, views.join(','), statsFile], target);
+    return { ...report, stats: readStats(statsFile) };
+  }
+
+  /** Statistiques du modèle, sans rendu. */
+  async inspect(model: string): Promise<ModelReport> {
+    const statsFile = resolveInside(this.projectDir, '.godot/gamemaker/stats.json');
+    rmSync(statsFile, { force: true });
+    const report = await this.run('stats.py', [resolveInside(this.projectDir, model), statsFile], statsFile);
+    return { ...report, stats: readStats(statsFile) };
+  }
+
+  /** Charge un modèle existant, applique le script de retouche, puis exporte vers `output` (.gltf ou .png). */
+  edit(model: string, script: string, output: string, size = 256): Promise<RunReport> {
+    const target = resolveInside(this.projectDir, output);
+    return this.run('edit.py', [resolveInside(this.projectDir, model), resolveInside(this.projectDir, script), target, String(size)], target);
   }
 
   /** Image calculée par un script ; `preview` est la version à regarder (damier, répétition). */
@@ -47,5 +102,13 @@ export class Blender {
   audio(script: string, output: string): Promise<RunReport> {
     const target = resolveInside(this.projectDir, output);
     return this.run('audio.py', [resolveInside(this.projectDir, script), target], target);
+  }
+}
+
+function readStats(file: string): ModelStats | undefined {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as ModelStats;
+  } catch {
+    return undefined;
   }
 }

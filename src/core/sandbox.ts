@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { exec, type ExecResult } from './exec';
+import { exec, start, type ExecResult, type Running } from './exec';
 import { PROTECTED_DIRS } from './protected';
 
 export interface SandboxOptions {
@@ -68,4 +68,9 @@ export function bwrapArgs(options: SandboxOptions): string[] {
 
 export function sandboxed(command: string, args: string[], options: SandboxOptions): Promise<ExecResult> {
   return exec('bwrap', [...bwrapArgs(options), '--', command, ...args], { timeoutMs: options.timeoutMs });
+}
+
+/** Comme `sandboxed`, sans attendre la fin du processus. */
+export function startSandboxed(command: string, args: string[], options: SandboxOptions): Running {
+  return start('bwrap', [...bwrapArgs(options), '--', command, ...args], { timeoutMs: options.timeoutMs });
 }

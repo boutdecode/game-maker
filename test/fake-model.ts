@@ -79,7 +79,8 @@ export class FakeModel {
       : system.includes('sans rôle ni équipe') ? 'assistant'
       : system.includes('Tu es développeur') ? 'developer'
         : system.includes('Tu es graphiste') ? 'artist'
-          : system.includes('Tu es sound designer') ? 'sound' : 'other';
+          : system.includes('Tu es sound designer') ? 'sound'
+            : system.includes('Tu es testeur') ? 'tester' : 'other';
     this.offered.set(actor, (body.tools ?? []).map((t) => t.name));
     for (const message of body.messages) {
       if (!Array.isArray(message.content)) continue;

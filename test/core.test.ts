@@ -259,6 +259,25 @@ describe('garde-fou', () => {
     expect(checkToolUse('designer', 'mcp__studio__godot_reimport', {}, dir)).not.toBeNull();
   });
 
+  it('donne à chaque rôle les outils pour jouer, déboguer et inspecter ce qui le concerne', () => {
+    const can = (role: string, tool: string) => checkToolUse(role, `mcp__studio__${tool}`, {}, dir) === null;
+    for (const role of ['developer', 'level', 'tester']) {
+      for (const tool of ['godot_play', 'godot_session_start', 'godot_session_do', 'godot_session_stop', 'blender_inspect']) {
+        expect(can(role, tool), `${role} ${tool}`).toBe(true);
+      }
+    }
+    expect(can('level', 'godot_run')).toBe(true);
+    expect(can('tester', 'godot_test')).toBe(true);
+    expect(can('artist', 'blender_edit')).toBe(true);
+    expect(can('artist', 'godot_play')).toBe(true);
+    expect(can('artist', 'godot_session_start')).toBe(false);
+    expect(can('designer', 'godot_play')).toBe(false);
+    expect(can('sound', 'blender_edit')).toBe(false);
+    expect(can('tester', 'blender_edit')).toBe(false);
+    expect(write('tester', 'tests/saut.gd')).toBeNull();
+    expect(write('artist', 'tests/saut.gd')).toMatch(/Testeur/);
+  });
+
   it('laisse supprimer ce que le rôle peut écrire, et rien d’autre', () => {
     const remove = (role: string, paths: unknown) => checkToolUse(role, 'mcp__studio__file_delete', { paths }, dir);
     expect(remove('artist', ['assets/sprites/debug/a.png', 'docs/_rangee.tmp', 'arms_inspect.py'])).toBeNull();

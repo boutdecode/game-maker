@@ -149,6 +149,10 @@ Les modèles d'exportation de Godot sont nécessaires : s'ils manquent, un bouto
 
 Le résultat est écrit dans `build/<preset>/`, quel que soit l'`export_path` du preset ; `build/` n'est ni commité ni repris par « Annuler la dernière demande ». Comme « Jouer », l'export s'exécute avec vos droits, hors bac à sable. Deux presets de même nom ne sont pas constructibles.
 
+### Ce que les agents testent eux-mêmes
+
+Les agents vérifient le jeu sans vous : ils lancent une scène, rejouent un scénario image par image (actions, touches, clics, lecture et modification de propriétés, appels de méthodes, arbre de scène, captures) ou gardent une scène ouverte pour la déboguer d'un appel à l'autre. Ils écrivent aussi des tests GDScript dans `tests/`. Côté Blender, ils obtiennent les statistiques d'un modèle (taille, triangles, matériaux, animations), le regardent sous plusieurs angles et le retouchent par script sans toucher à l'original. Le développeur, le level designer et le testeur jouent et déboguent ; le graphiste voit ses assets dans le jeu.
+
 ### Captures
 
 Chaque image regardée par un agent (jeu, modèle, sprite) apparaît dans le chat et dans l'onglet **Captures**, avec son auteur. Elles sont conservées dans `.gamemaker/captures/` du projet (les 200 dernières). Les captures du jeu demandent `xvfb`.

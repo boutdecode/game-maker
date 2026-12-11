@@ -2,6 +2,7 @@
  * Fait tourner le vrai Agent SDK contre un faux serveur Messages local : le « modèle »
  * est scénarisé, mais la délégation, le garde-fou et les outils MCP sont réels.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -51,6 +52,28 @@ describe('captures', () => {
     expect(captures.map((c) => c.label), JSON.stringify(events)).toEqual(['Jeu après 20 images', 'Jeu après 10 images']);
     expect(captures.every((c) => c.role === 'developer' && existsSync(path.join(project.dir, c.file)))).toBe(true);
     expect(events.filter((e) => e.type === 'capture')).toHaveLength(2);
+  });
+
+  it.skipIf(!findXvfb())('garde les captures d’un scénario et d’une session, et ferme la session oubliée', async () => {
+    const { runRequest } = await import('../src/core/agent/session');
+    const project = await newProject('2d');
+    const turns: Block[] = [
+      { type: 'tool_use', name: 'mcp__studio__godot_play', input: { steps: [{ wait: 2 }, { shot: 'départ' }, { shot: 'arrivée' }] } },
+      { type: 'tool_use', name: 'mcp__studio__godot_session_start', input: {} },
+      { type: 'tool_use', name: 'mcp__studio__godot_session_do', input: { steps: [{ get: '.:name' }, { shot: 'en session' }] } },
+    ];
+    fake.script = () => [turns.shift() ?? { type: 'text', text: 'vu' }];
+    const events: AgentEvent[] = [];
+    await runRequest({
+      project, role: 'tester', prompt: 'Joue le jeu', claude: locateClaude(), tools: locateTools(),
+      onEvent: (event) => events.push(event),
+    });
+    const captures = listCaptures(project.dir);
+    expect(captures.map((c) => c.label), JSON.stringify(events)).toEqual(['en session', 'arrivée', 'départ']);
+    expect(captures.every((c) => c.role === 'tester' && c.kind === 'game')).toBe(true);
+    const sessions = execFileSync('ps', ['-eo', 'args']).toString().split('\n')
+      .filter((line) => line.includes('play.gd') && line.includes(project.dir));
+    expect(sessions).toEqual([]);
   });
 });
 

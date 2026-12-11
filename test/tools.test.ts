@@ -4,8 +4,8 @@ import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { importExternal } from '../src/core/library/external';
 import { sandboxed } from '../src/core/sandbox';
-import { Blender } from '../src/core/tools/blender';
-import { Godot, importTargets } from '../src/core/tools/godot';
+import { Blender, formatStats } from '../src/core/tools/blender';
+import { findXvfb, Godot, importTargets } from '../src/core/tools/godot';
 import { locateTools } from '../src/core/tools/locate';
 import { TEXTURED_CUBE, texturedFbx } from './fixtures';
 import { newProject } from './helpers';
@@ -85,6 +85,96 @@ describe('Godot', () => {
   });
 });
 
+describe('Godot : scénarios, tests et sessions', () => {
+  /** Projet 2D avec un autoload, une action « saut » et un joueur qui avance d'un pixel par image. */
+  async function playable() {
+    const { dir } = await newProject('2d');
+    put(dir, 'scripts/partie.gd', 'extends Node\nvar score := 7\n');
+    put(dir, 'scripts/main.gd', [
+      'extends Node2D',
+      'var sauts := 0',
+      'var touches := 0',
+      'func _process(_delta: float) -> void:',
+      '\tposition.x += 1',
+      '\tif Input.is_action_just_pressed("saut"): sauts += 1',
+      'func _unhandled_input(event: InputEvent) -> void:',
+      '\tif event is InputEventKey and event.pressed and event.keycode == KEY_SPACE: touches += 1',
+      'func bonus(n: int) -> int:',
+      '\treturn n + Partie.score',
+    ].join('\n'));
+    const settings = path.join(dir, 'project.godot');
+    writeFileSync(settings, `${readFileSync(settings, 'utf8')}\n[autoload]\n\nPartie="*res://scripts/partie.gd"\n\n[input]\n\nsaut={"deadzone": 0.5, "events": []}\n`);
+    return { dir, godot: new Godot(tools.godot, dir) };
+  }
+
+  it('joue un scénario image par image : entrées, propriétés, appels, arbre et captures', async () => {
+    const { dir, godot } = await playable();
+    const report = await godot.play([
+      { get: '.:position:x' },
+      { wait: 10 },
+      { get: '.:position:x' },
+      { press: 'saut' },
+      { release: 'saut' },
+      { key: 'Space' },
+      { get: ':sauts' },
+      { get: ':touches' },
+      { set: '.:position', value: 'Vector2(100, 50)' },
+      { call: '.:bonus', args: [1] },
+      { get: '/root/Partie:score' },
+      { tree: '.', depth: 1 },
+      ...(findXvfb() ? [{ shot: 'départ' }, { shot: 'encore' }] : []),
+    ]);
+    expect(report.errors, report.log).toEqual([]);
+    expect(report.steps.slice(0, 3)).toEqual(['.:position:x = 0.0', 'attendu 10 image(s)', '.:position:x = 10.0']);
+    expect(report.steps).toContain(':sauts = 1');
+    expect(report.steps).toContain(':touches = 1');
+    expect(report.steps).toContain('.:position ← Vector2(100, 50)');
+    expect(report.steps, JSON.stringify(report.steps)).toContain('.:bonus(1) → 8');
+    expect(report.steps).toContain('/root/Partie:score = 7');
+    expect(report.steps.find((line) => line.startsWith('Main (Node2D)'))).toContain('Camera2D (Camera2D)');
+    if (findXvfb()) {
+      expect(report.shots.map((shot) => shot.label)).toEqual(['départ', 'encore']);
+      for (const shot of report.shots) expect(readFileSync(path.join(dir, shot.file)).subarray(1, 4).toString()).toBe('PNG');
+    }
+  });
+
+  it('signale une étape ratée et une scène introuvable', async () => {
+    const { godot } = await playable();
+    const report = await godot.play([{ press: 'voler' }, { get: 'Absent:x' }]);
+    expect(report.ok).toBe(false);
+    expect(report.steps[0]).toMatch(/^✗ action inconnue : voler \(actions : saut\)/);
+    expect(report.errors).toContain('ÉTAPE ✗ nœud introuvable : Absent');
+    await expect(godot.play([{ wait: 1 }], 'scenes/absente.tscn')).rejects.toThrow(/Scène introuvable/);
+  });
+
+  it('garde une scène ouverte entre deux commandes, puis la ferme', async () => {
+    const { godot } = await playable();
+    const { session, report } = await godot.startSession('scenes/main.tscn');
+    expect(report.ok, report.log).toBe(true);
+    expect((await session!.send([{ wait: 5 }, { get: '.:position:x' }])).steps).toEqual(['attendu 5 image(s)', '.:position:x = 5.0']);
+    expect((await session!.send([{ set: '.:position:x', value: 0 }, { wait: 2 }, { get: '.:position:x' }])).steps[2]).toBe('.:position:x = 2.0');
+    await session!.stop();
+    expect(session!.alive).toBe(false);
+    expect((await session!.send([{ wait: 1 }])).ok).toBe(false);
+  });
+
+  it('lance un test GDScript et remonte ses échecs', async () => {
+    const { dir, godot } = await playable();
+    put(dir, 'tests/ok.gd', 'extends SceneTree\nfunc _initialize() -> void:\n\tprint("rien à redire")\n\tquit()\n');
+    put(dir, 'tests/rate.gd', 'extends SceneTree\nfunc _initialize() -> void:\n\tprint("TEST FAILED: le saut ne monte pas")\n\tquit(1)\n');
+    expect((await godot.test('tests/ok.gd')).errors).toEqual([]);
+    const failed = await godot.test('tests/rate.gd');
+    expect(failed.ok).toBe(false);
+    expect(failed.errors).toContain('TEST FAILED: le saut ne monte pas');
+  });
+
+  it('exécute une scène précise', async () => {
+    const { dir, godot } = await playable();
+    put(dir, 'scenes/niveau.tscn', '[gd_scene format=3]\n\n[node name="Niveau" type="Node2D"]\n');
+    expect((await godot.runFrames(10, 'scenes/niveau.tscn')).errors).toEqual([]);
+  });
+});
+
 describe('Blender', () => {
   it('exporte un glTF texturé que Godot importe', async () => {
     const { dir } = await newProject();
@@ -142,6 +232,35 @@ describe('Blender', () => {
     const nothing = await blender.image('assets/source/images/rien.py', 'assets/textures/rien.png', '.godot/gamemaker/image.png');
     expect(nothing.ok).toBe(false);
     expect(nothing.log).toContain('save(pixels)');
+  });
+
+  it('donne les statistiques d’un modèle, le rend sous plusieurs vues et le retouche', async () => {
+    const { dir } = await newProject();
+    const blender = new Blender(tools.blender, dir);
+    put(dir, 'assets/source/socle.py', 'import bpy\nbpy.ops.mesh.primitive_cube_add(size=2, location=(0, 0, 1))\nbpy.ops.mesh.primitive_uv_sphere_add(radius=0.5, location=(0, 0, 2.5))\n');
+    expect((await blender.build('assets/source/socle.py', 'assets/models/socle.gltf')).errors).toEqual([]);
+
+    const inspected = await blender.inspect('assets/models/socle.gltf');
+    expect(inspected.errors, inspected.log).toEqual([]);
+    expect(inspected.stats!.size).toEqual([2, 2, 3]);
+    expect(inspected.stats!.objects.map((o) => o.name).sort()).toEqual(['Cube', 'Sphere']);
+    const cube = inspected.stats!.objects.find((o) => o.name === 'Cube')!;
+    expect(cube.triangles).toBe(12);
+    expect(formatStats(inspected.stats!)).toContain('Taille (X, Y, Z ; Z vers le haut) : (2, 2, 3)');
+
+    const sheet = await blender.preview('assets/models/socle.gltf', '.godot/gamemaker/preview.png', ['front', 'left', 'top']);
+    expect(sheet.errors, sheet.log).toEqual([]);
+    expect(sheet.stats!.triangles).toBe(inspected.stats!.triangles);
+    const png = readFileSync(path.join(dir, '.godot/gamemaker/preview.png'));
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([3 * 384, 384]);
+    expect((await blender.preview('assets/models/socle.gltf', '.godot/gamemaker/x.png', ['dessous' as never])).ok).toBe(false);
+
+    put(dir, 'assets/source/sans_boule.py', 'import bpy\nfor o in list(bpy.data.objects):\n    if o.name.startswith("Sphere"):\n        bpy.data.objects.remove(o)\n');
+    const edited = await blender.edit('assets/models/socle.gltf', 'assets/source/sans_boule.py', 'assets/models/socle_seul.gltf');
+    expect(edited.errors, edited.log).toEqual([]);
+    expect((await blender.inspect('assets/models/socle_seul.gltf')).stats!.objects.map((o) => o.name)).toEqual(['Cube']);
+    expect((await blender.inspect('assets/models/socle.gltf')).stats!.objects).toHaveLength(2);
+    expect((await new Godot(tools.godot, dir).check()).errors).toEqual([]);
   });
 
   it('signale un script qui échoue', async () => {

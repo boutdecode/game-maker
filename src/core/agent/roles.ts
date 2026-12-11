@@ -4,14 +4,21 @@ import { PROTECTED_DIRS } from '../protected';
 export type RoleId = 'director' | 'assistant' | 'designer' | 'developer' | 'artist' | 'level' | 'sound' | 'tester';
 
 export const STUDIO_TOOLS = [
-  'godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot',
-  'blender_build', 'blender_preview', 'audio_build',
+  'godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'godot_test', 'godot_play',
+  'godot_session_start', 'godot_session_do', 'godot_session_stop',
+  'blender_build', 'blender_edit', 'blender_preview', 'blender_inspect', 'audio_build',
   'image_build', 'svg_preview',
   'library_search', 'library_import',
   'file_delete',
 ] as const;
 
 export type StudioTool = (typeof STUDIO_TOOLS)[number];
+
+/** Session de débogage Godot : ouverte, pilotée puis fermée par le même rôle. */
+const SESSION: StudioTool[] = ['godot_session_start', 'godot_session_do', 'godot_session_stop'];
+
+/** Comment vérifier le jeu en le jouant, pour les rôles qui en ont les outils. */
+const PLAY_PROMPT = `Pour vérifier un comportement, joue-le avec godot_play : appuie sur les actions (press, release, key, click), laisse passer des images (wait), lis les propriétés (get) et capture (shot). Pour chercher la cause d'un bug, ouvre une session (godot_session_start), inspecte l'arbre (tree), lis et modifie des propriétés (get, set, call, eval) d'un appel à l'autre, puis ferme-la (godot_session_stop). Une modification faite par set ne dure que le temps de l'essai : reporte la correction dans les fichiers.`;
 
 /** Niveaux de réflexion du modèle, du plus économe au plus coûteux. */
 export const EFFORTS = [
@@ -87,9 +94,11 @@ Tiens docs/TASKS.md à jour (cases à cocher) ; tu peux aussi écrire des notes 
     title: 'Développeur',
     description: 'GDScript, mécaniques, scènes, interface en jeu, project.godot, presets d’export.',
     prompt: `Tu es développeur Godot 4.7 (GDScript typé). Suis docs/GDD.md. Écris des scènes .tscn textuelles simples ; construis par script ce qui serait fragile à écrire à la main. Avant de créer toi-même un visuel, un effet ou un son, cherche-le dans la bibliothèque (library_search) et réutilise-le (library_import). Déclare les actions clavier dans project.godot ou avec InputMap au démarrage. Après chaque série de modifications, appelle godot_check puis godot_run et corrige jusqu'à zéro erreur. Quand le rendu change, regarde-le avec godot_screenshot ; s'il échoue, cite son message exact et ne prétends pas avoir vu le jeu.
+${PLAY_PROMPT} Pour une règle qui doit tenir dans la durée, écris un test dans tests/<nom>.gd et lance-le avec godot_test. Pour connaître la taille d'un modèle avant de le placer, utilise blender_inspect.
 Presets d'export : export_presets.cfg, avec pour chacun une section [preset.N] (N à partir de 0, sans trou) puis [preset.N.options] (obligatoire, avec au moins une clé, par exemple custom_template/release=""). Chaque [preset.N] contient au moins name, platform, runnable, export_filter="all_resources", include_filter="" et exclude_filter="". Donne à chaque preset un nom unique et ne modifie pas les presets existants sans qu'on te le demande. N'écris jamais de mot de passe, de clé ni de secret : le fichier est commité. Pour macOS, renseigne application/bundle_identifier, laisse la signature désactivée et active rendering/textures/vram_compression/import_etc2_astc dans project.godot.`,
     owns: ['project.godot', 'export_presets.cfg'],
-    tools: ['godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'library_search', 'library_import', 'file_delete'],
+    tools: ['godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'godot_test', 'godot_play', ...SESSION,
+      'blender_inspect', 'library_search', 'library_import', 'file_delete'],
   },
   artist: {
     id: 'artist',
@@ -99,17 +108,20 @@ Presets d'export : export_presets.cfg, avec pour chacun une section [preset.N] (
 Respecte le graphisme indiqué dans docs/wiki/graphisme ; à défaut, reste en low-poly.
 Pour créer : écris un script Python Blender dans assets/source/<nom>.py qui construit les objets avec bpy (la scène est vide au départ, n'exporte pas toi-même), puis blender_build vers assets/models/<nom>.gltf (3D, origine à la base) ou assets/sprites/<nom>.png (2D, vue de face selon l'axe -Y, XZ est le plan de l'image). Un sprite simple peut aussi être un SVG écrit directement dans assets/sprites/ : contrôle-le avec svg_preview.
 Pour une image calculée au pixel (texture, masque, particule, pixel art), n'utilise pas blender_build : écris un script dans assets/source/images/<nom>.py (numpy disponible) qui appelle save(pixels) avec un tableau H×L (gris), H×L×3 ou H×L×4, en flottants 0..1 ou uint8, puis image_build vers assets/textures/<nom>.png ou assets/sprites/<nom>.png. save est déjà défini, 2048 pixels au plus par côté. Une texture raccordable doit être périodique : demande l'aperçu répété (tile) et vérifie qu'aucune couture n'apparaît. L'aperçu montre la transparence sur un damier gris, qui ne fait pas partie du fichier.
-Contrôle chaque modèle avec blender_preview et regarde chaque image produite. Pour retoucher un asset importé, importe-le dans ton script et exporte vers assets/models/ ; ne modifie jamais l'original. Pour changer les réglages d'import Godot d'un asset (filtre, compression…), modifie son fichier .import puis appelle godot_reimport. Note chaque asset dans docs/ASSETS.md : partagé avec le sound designer, relis-le juste avant de le modifier et n'ajoute que tes lignes.`,
+Contrôle chaque modèle avec blender_preview et regarde chaque image produite ; demande plusieurs vues (views) pour un modèle 3D, et vérifie sa taille et son nombre de triangles dans les statistiques renvoyées (blender_inspect les donne sans rendu). Pour retoucher un modèle existant, écris un script de retouche dans assets/source/ et appelle blender_edit, avec une sortie dans assets/models/ ; ne modifie jamais un original importé. Pour voir un asset dans le jeu, utilise godot_play avec une étape shot. Pour changer les réglages d'import Godot d'un asset (filtre, compression…), modifie son fichier .import puis appelle godot_reimport. Note chaque asset dans docs/ASSETS.md : partagé avec le sound designer, relis-le juste avant de le modifier et n'ajoute que tes lignes.`,
     owns: ['assets/source/', 'assets/models/', 'assets/sprites/', 'assets/textures/', 'docs/ASSETS.md'],
-    tools: ['blender_build', 'blender_preview', 'image_build', 'svg_preview', 'godot_reimport', 'library_search', 'library_import', 'file_delete'],
+    tools: ['blender_build', 'blender_edit', 'blender_preview', 'blender_inspect', 'image_build', 'svg_preview', 'godot_reimport', 'godot_play',
+      'library_search', 'library_import', 'file_delete'],
   },
   level: {
     id: 'level',
     title: 'Level designer',
     description: 'Niveaux, placement des éléments, progression et difficulté.',
-    prompt: `Tu es level designer. Construis les niveaux dans scenes/levels/ (données dans data/levels/) à partir des scènes et assets existants, avec une difficulté progressive. Vérifie avec godot_check et regarde le résultat avec godot_screenshot. Si une mécanique manque, signale-le au lieu de l'écrire.`,
+    prompt: `Tu es level designer. Construis les niveaux dans scenes/levels/ (données dans data/levels/) à partir des scènes et assets existants, avec une difficulté progressive. Vérifie avec godot_check et godot_run (paramètre scene pour un niveau précis), et regarde le résultat avec godot_screenshot. Vérifie qu'un niveau se joue : avec godot_play, déplace le joueur et capture les passages clés. Pour connaître la taille d'un modèle avant de le placer, utilise blender_inspect. Si une mécanique manque, signale-le au lieu de l'écrire.
+${PLAY_PROMPT}`,
     owns: ['scenes/levels/', 'data/levels/'],
-    tools: ['godot_check', 'godot_reimport', 'godot_screenshot', 'library_search', 'library_import', 'file_delete'],
+    tools: ['godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'godot_play', ...SESSION, 'blender_inspect',
+      'library_search', 'library_import', 'file_delete'],
   },
   sound: {
     id: 'sound',
@@ -124,9 +136,11 @@ Pour créer : écris un script Python dans assets/source/audio/<nom>.py (modules
     id: 'tester',
     title: 'Testeur',
     description: 'Vérifie le jeu et rapporte les bugs. Ne corrige pas.',
-    prompt: `Tu es testeur. Lance godot_check, godot_run et godot_screenshot, relis les scripts contre docs/GDD.md. Écris chaque bug dans docs/BUGS.md : symptôme, cause probable, rôle concerné. Ne corrige rien. Dis clairement ce que tu n'as pas pu vérifier (tu ne joues pas au clavier). Si godot_screenshot échoue, cite son message exact : le jeu n'est alors pas vérifié visuellement.`,
-    owns: ['docs/BUGS.md'],
-    tools: ['godot_check', 'godot_run', 'godot_screenshot', 'file_delete'],
+    prompt: `Tu es testeur. Lance godot_check, godot_run et godot_screenshot, relis les scripts contre docs/GDD.md. Puis joue le jeu avec godot_play : pour chaque contrôle et chaque règle du GDD, un scénario d'entrées (press, release, key, click, wait) qui vérifie l'effet attendu en lisant les propriétés (get) et en capturant l'écran (shot). Tu peux écrire des tests durables dans tests/<nom>.gd et les lancer avec godot_test.
+${PLAY_PROMPT}
+Écris chaque bug dans docs/BUGS.md : symptôme, scénario qui le reproduit, cause probable, rôle concerné. Ne corrige rien en dehors de tests/. Dis clairement ce que tu n'as pas pu vérifier. Si une capture échoue, cite son message exact : le jeu n'est alors pas vérifié visuellement.`,
+    owns: ['docs/BUGS.md', 'tests/'],
+    tools: ['godot_check', 'godot_run', 'godot_screenshot', 'godot_test', 'godot_play', ...SESSION, 'blender_inspect', 'file_delete'],
   },
 };
 

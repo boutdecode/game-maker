@@ -3,9 +3,9 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { z } from 'zod';
 import type { CaptureKind } from '../captures';
 import { resolveInside } from '../paths';
-import { Blender } from '../tools/blender';
+import { Blender, formatStats, VIEWS, type ModelReport } from '../tools/blender';
 import { deleteFiles } from '../tools/files';
-import { Godot, type RunReport } from '../tools/godot';
+import { Godot, type GodotSession, type PlayReport, type RunReport, type Step } from '../tools/godot';
 import type { ToolPaths } from '../tools/locate';
 import type { AssetLibrary } from '../library/library';
 
@@ -35,7 +35,45 @@ export interface StudioOptions {
   summarize?: (summary: Summary) => void;
   /** Appelé pour chaque image produite, avant qu'elle ne soit écrasée par la suivante, avec l'outil qui l'a faite. */
   capture?: (source: string, kind: CaptureKind, label: string, tool: string) => void;
+  /** Reçoit le nettoyage à faire à la fin de la demande (session Godot restée ouverte). */
+  onDispose?: (dispose: () => Promise<void>) => void;
 }
+
+/** Une session oubliée par l'agent s'arrête d'elle-même. */
+const SESSION_IDLE_MS = 10 * 60_000;
+const MAX_SHOTS = 8;
+
+const value = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+const nodeProperty = z.string().min(1).describe('« Chemin/Noeud:propriete » relatif à la scène jouée (« .:position », « Player:velocity:x »), ou absolu (« /root/Autoload:score »)');
+
+/** Étapes de `play.gd`. Le jeu est en pause entre les étapes : seuls wait et les entrées le font avancer. */
+const STEP = z.union([
+  z.object({ wait: z.number().int().min(1).max(3600).describe('Laisse tourner le jeu N images (60 par seconde)') }).strict(),
+  z.object({ press: z.string().min(1).describe('Appuie sur une action de l’InputMap et la garde enfoncée (1 image)') }).strict(),
+  z.object({ release: z.string().min(1).describe('Relâche une action (1 image)') }).strict(),
+  z.object({
+    key: z.string().min(1).describe('Touche clavier : « Space », « A », « Left », « Escape »…'),
+    down: z.boolean().optional().describe('true : appuie, false : relâche ; absent : appui bref (2 images)'),
+  }).strict(),
+  z.object({
+    click: z.tuple([z.number(), z.number()]).describe('Position [x, y] en pixels dans la fenêtre'),
+    button: z.number().int().min(1).max(9).optional().describe('1 gauche (défaut), 2 droit, 3 milieu'),
+    down: z.boolean().optional(),
+  }).strict(),
+  z.object({ get: nodeProperty }).strict(),
+  z.object({ set: nodeProperty, value: value.describe('Valeur Godot en texte (« Vector2(3, 4) », « Color(1, 0, 0) ») ou JSON') }).strict(),
+  z.object({ call: z.string().min(1).describe('« Chemin/Noeud:methode »'), args: z.array(value).max(10).default([]) }).strict(),
+  z.object({ eval: z.string().min(1).describe('Expression Godot évaluée sur la racine de la scène, ex. « get_child_count() »') }).strict(),
+  z.object({
+    tree: z.string().default('.').describe('Nœud dont afficher l’arbre (types, scripts, positions)'),
+    depth: z.number().int().min(0).max(10).default(3),
+  }).strict(),
+  z.object({ shot: z.string().min(1).describe('Capture l’écran, avec ce libellé') }).strict(),
+]);
+const STEPS = z.array(STEP).min(1).max(200)
+  .refine((steps) => steps.filter((step) => 'shot' in step).length <= MAX_SHOTS, `${MAX_SHOTS} captures au plus`);
+const SCENE = z.string().regex(/^(res:\/\/)?(?!.*\.\.)[\w\-./ ]+\.t?scn$/, 'attendu : une scène .tscn du projet').optional()
+  .describe('Scène à lancer ; la scène principale par défaut');
 
 // Godot (cache d'import, images à chemin fixe) et Blender ne servent qu'une demande à la fois.
 let queue: Promise<unknown> = Promise.resolve();
@@ -48,7 +86,7 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
 /** Une erreur en entraîne souvent des dizaines d'autres : les premières suffisent. */
 const MAX_ERRORS = 30;
 
-export function studioServer(projectDir: string, paths: ToolPaths, { library, planning, summarize, capture }: StudioOptions = {}) {
+export function studioServer(projectDir: string, paths: ToolPaths, { library, planning, summarize, capture, onDispose }: StudioOptions = {}) {
   const godot = new Godot(paths.godot, projectDir);
   const blender = new Blender(paths.blender, projectDir);
 
@@ -59,21 +97,66 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
   const forget = (file: string) => rmSync(resolveInside(projectDir, file), { force: true });
 
   interface Shot { tool: string; image?: string; kind: CaptureKind; label: string }
-  const report = (result: RunReport, shot?: Shot) => {
-    const rest = result.errors.length - MAX_ERRORS;
-    const errors = [...result.errors.slice(0, MAX_ERRORS), ...(rest > 0 ? [`… et ${rest} erreur(s) de plus.`] : [])];
+  const errorText = (errors: string[]) => {
+    const rest = errors.length - MAX_ERRORS;
+    return [...errors.slice(0, MAX_ERRORS), ...(rest > 0 ? [`… et ${rest} erreur(s) de plus.`] : [])].join('\n');
+  };
+  const report = (result: RunReport, shots: Shot[] = [], header = '') => {
     const content: Content[] = [{
       type: 'text',
-      text: result.ok ? `OK\n${result.log.slice(-2000)}` : `${errors.join('\n')}\n--- journal ---\n${result.log.slice(-3000)}`,
+      text: header + (result.ok ? `OK\n${result.log.slice(-2000)}` : `${errorText(result.errors)}\n--- journal ---\n${result.log.slice(-3000)}`),
     }];
     // Même avec des erreurs de script, l'image obtenue reste utile à regarder.
-    if (shot?.image && exists(shot.image)) {
-      const { tool, image, kind, label } = shot;
+    for (const { tool, image, kind, label } of shots) {
+      if (!image || !exists(image)) continue;
       content.push({ type: 'image', data: readFileSync(resolveInside(projectDir, image)).toString('base64'), mimeType: 'image/png' });
       capture?.(image, kind, result.ok ? label : `${label} (avec erreurs)`, tool);
     }
     return { content, isError: !result.ok };
   };
+  const modelReport = (result: ModelReport, shot?: Shot) =>
+    report(result, shot ? [shot] : [], result.stats ? `${formatStats(result.stats)}\n\n` : '');
+  /** Compte rendu d'un scénario : une ligne par étape, les erreurs, puis les captures. */
+  const played = (result: PlayReport, tool: string) => {
+    const steps = result.steps.map((line, index) => `${index + 1}. ${line}`).join('\n');
+    const text = [
+      result.ok ? 'OK' : 'ÉCHEC',
+      steps && `Étapes :\n${steps}`,
+      result.errors.length ? `Erreurs :\n${errorText(result.errors)}` : '',
+      result.ok ? '' : `--- journal ---\n${result.log.slice(-1500)}`,
+    ].filter(Boolean).join('\n\n');
+    const content: Content[] = [{ type: 'text', text }];
+    for (const shot of result.shots) {
+      if (!exists(shot.file)) continue;
+      content.push({ type: 'image', data: readFileSync(resolveInside(projectDir, shot.file)).toString('base64'), mimeType: 'image/png' });
+      capture?.(shot.file, 'game', shot.label, tool);
+    }
+    return { content, isError: !result.ok };
+  };
+  /** Une erreur d'argument (scène introuvable…) devient une réponse d'erreur, pas une exception. */
+  const guarded = <A>(run: (args: A) => Promise<ReturnType<typeof say> | { content: Content[]; isError: boolean }>) =>
+    async (args: A) => {
+      try {
+        return await run(args);
+      } catch (error) {
+        return say((error as Error).message, true);
+      }
+    };
+
+  let session: GodotSession | undefined;
+  let idle: NodeJS.Timeout | undefined;
+  const stopSession = async () => {
+    clearTimeout(idle);
+    const current = session;
+    session = undefined;
+    await current?.stop();
+  };
+  const touchSession = () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => void stopSession(), SESSION_IDLE_MS);
+    idle.unref?.();
+  };
+  onDispose?.(stopSession);
 
   // Une sortie ne doit pas déborder du dossier prévu pour son type.
   const under = (prefix: string, extensions: string) =>
@@ -126,16 +209,49 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
           const lines = [deleted.length ? `Supprimé :\n${deleted.join('\n')}` : 'Rien supprimé.', ...errors];
           return say(lines.join('\n'), errors.length > 0);
         }),
-      tool('godot_run', 'Exécute le jeu sans affichage pendant N images et renvoie les erreurs et le journal.',
-        { frames: z.number().int().min(1).max(3600).default(300) },
-        ({ frames }) => inTurn(async () => report(await godot.runFrames(frames)))),
-      tool('godot_screenshot', 'Capture une image du jeu après N images (30 par seconde). Si aucun écran virtuel n\'est disponible, renvoie une erreur : cite-la telle quelle dans ton rapport.',
-        { frames: z.number().int().min(1).max(600).default(60) },
-        ({ frames }) => inTurn(async () => {
+      tool('godot_run', 'Exécute une scène (la principale par défaut) sans affichage pendant N images et renvoie les erreurs et le journal.',
+        { frames: z.number().int().min(1).max(3600).default(300), scene: SCENE },
+        guarded(({ frames, scene }) => inTurn(async () => report(await godot.runFrames(frames, scene))))),
+      tool('godot_screenshot', 'Capture une image d’une scène (la principale par défaut) après N images (30 par seconde). Si aucun écran virtuel n\'est disponible, renvoie une erreur : cite-la telle quelle dans ton rapport.',
+        { frames: z.number().int().min(1).max(600).default(60), scene: SCENE },
+        guarded(({ frames, scene }) => inTurn(async () => {
           const output = '.godot/gamemaker/screenshot.png';
           forget(output);
-          return report(await godot.screenshot(output, frames), { tool: 'godot_screenshot', image: output, kind: 'game', label: `Jeu après ${frames} images` });
-        })),
+          return report(await godot.screenshot(output, frames, scene), [{ tool: 'godot_screenshot', image: output, kind: 'game', label: `${scene ?? 'Jeu'} après ${frames} images` }]);
+        }))),
+      tool('godot_test', 'Lance un script de test GDScript sans affichage : « extends SceneTree », il charge ce qu\'il teste, affiche « TEST FAILED: <raison> » pour chaque échec et appelle quit(). '
+        + 'Les autoloads du projet sont disponibles à partir de la première image (await process_frame).',
+        { script: z.string().regex(/^tests\/(?!.*\.\.)[\w\-./ ]+\.gd$/, 'attendu : tests/….gd') },
+        ({ script }) => inTurn(async () => report(await godot.test(script)))),
+      tool('godot_play', 'Joue une scène (la principale par défaut) selon un scénario d\'étapes : entrées clavier, souris et actions, lecture et modification de propriétés, appels de méthodes, arbre de scène, captures. '
+        + 'Le jeu est en pause entre les étapes : seuls wait (N images) et les entrées (1 image chacune) le font avancer, le résultat est donc reproductible. Renvoie le résultat de chaque étape et les captures.',
+        { scene: SCENE, steps: STEPS },
+        guarded(({ scene, steps }) => inTurn(async () => played(await godot.play(steps as Step[], scene), 'godot_play')))),
+      tool('godot_session_start', 'Ouvre une scène (la principale par défaut) et la garde en pause pour la déboguer pas à pas avec godot_session_do. Remplace la session déjà ouverte. '
+        + 'Ferme-la avec godot_session_stop dès que tu as fini ; elle s\'arrête seule après 10 minutes sans commande. Les fichiers modifiés ne sont pris en compte qu\'en rouvrant la session.',
+        { scene: SCENE },
+        guarded(({ scene }) => inTurn(async () => {
+          await stopSession();
+          const started = await godot.startSession(scene);
+          session = started.session;
+          if (session) touchSession();
+          return played(started.report, 'godot_session_start');
+        }))),
+      tool('godot_session_do', 'Envoie des étapes à la session ouverte (mêmes étapes que godot_play) et renvoie leurs résultats et captures. L\'état du jeu est conservé d\'un appel à l\'autre.',
+        { steps: STEPS },
+        async ({ steps }) => {
+          if (!session?.alive) return say('Aucune session ouverte : appelle godot_session_start.', true);
+          touchSession();
+          const result = await session.send(steps as Step[]);
+          if (!session.alive) await stopSession();
+          return played(result, 'godot_session_do');
+        }),
+      tool('godot_session_stop', 'Ferme la session Godot ouverte.', {},
+        async () => {
+          const open = session?.alive;
+          await stopSession();
+          return say(open ? 'Session fermée.' : 'Aucune session ouverte.');
+        }),
       tool('blender_build', 'Exécute un script bpy et exporte en .gltf (modèle) ou .png (sprite, renvoyé en image).',
         {
           script: under('assets/source/', 'py'),
@@ -145,15 +261,32 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
         ({ script, output, size }) => inTurn(async () => {
           const image = output.endsWith('.png') ? output : undefined;
           if (image) forget(image);
-          return report(await blender.build(script, output, size), { tool: 'blender_build', image, kind: 'sprite', label: output });
+          return report(await blender.build(script, output, size), [{ tool: 'blender_build', image, kind: 'sprite', label: output }]);
         })),
-      tool('blender_preview', 'Rend une image d’un modèle (.gltf, .glb, .fbx, .blend) du projet.',
-        { model: z.string() },
-        ({ model }) => inTurn(async () => {
+      tool('blender_edit', 'Retouche un modèle existant (.gltf, .glb, .fbx, .blend) : le charge dans une scène vide, exécute ton script bpy (les objets du modèle sont déjà là), puis exporte vers une sortie .gltf ou .png. Le modèle d\'origine n\'est pas modifié, sauf si la sortie est ce même fichier.',
+        {
+          model: z.string().min(1),
+          script: under('assets/source/', 'py'),
+          output: under('assets/(models|sprites)/', 'gltf|png'),
+          size: z.number().int().min(16).max(2048).default(256),
+        },
+        ({ model, script, output, size }) => inTurn(async () => {
+          const image = output.endsWith('.png') ? output : undefined;
+          if (image) forget(image);
+          return report(await blender.edit(model, script, output, size), [{ tool: 'blender_edit', image, kind: 'sprite', label: output }]);
+        })),
+      tool('blender_preview', 'Rend une image d’un modèle (.gltf, .glb, .fbx, .blend) du projet, avec ses statistiques (taille, triangles, matériaux, animations). '
+        + 'Sans vue, une image de trois quarts ; avec des vues, une planche rangée de gauche à droite puis de haut en bas, dans l’ordre donné. L’avant du modèle regarde -Y.',
+        { model: z.string(), views: z.array(z.enum(VIEWS)).max(6).default([]) },
+        ({ model, views }) => inTurn(async () => {
           const output = '.godot/gamemaker/preview.png';
           forget(output);
-          return report(await blender.preview(model, output), { tool: 'blender_preview', image: output, kind: 'model', label: model });
+          const label = views.length ? `${model} (${views.join(', ')})` : model;
+          return modelReport(await blender.preview(model, output, views), { tool: 'blender_preview', image: output, kind: 'model', label });
         })),
+      tool('blender_inspect', 'Statistiques d’un modèle (.gltf, .glb, .fbx, .blend) sans rendu : taille et emprise (Z vers le haut), triangles, objets, matériaux, textures, os, animations.',
+        { model: z.string() },
+        ({ model }) => inTurn(async () => modelReport(await blender.inspect(model)))),
       tool('image_build', 'Exécute un script numpy qui calcule un PNG avec save(pixels), et renvoie son aperçu.',
         {
           script: under('assets/source/images/', 'py'),
@@ -163,14 +296,14 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
         ({ script, output, tile }) => inTurn(async () => {
           const preview = '.godot/gamemaker/image.png';
           forget(preview);
-          return report(await blender.image(script, output, preview, tile), { tool: 'image_build', image: preview, kind: 'image', label: output });
+          return report(await blender.image(script, output, preview, tile), [{ tool: 'image_build', image: preview, kind: 'image', label: output }]);
         })),
       tool('svg_preview', 'Rend un SVG du projet en image pour le contrôler.',
         { file: z.string().regex(/\.svg$/i, 'attendu : un fichier .svg'), size: z.number().int().min(16).max(1024).default(512) },
         ({ file, size }) => inTurn(async () => {
           const output = '.godot/gamemaker/image.png';
           forget(output);
-          return report(await godot.svg(file, output, size), { tool: 'svg_preview', image: output, kind: 'image', label: file });
+          return report(await godot.svg(file, output, size), [{ tool: 'svg_preview', image: output, kind: 'image', label: file }]);
         })),
       tool('audio_build', 'Exécute un script de synthèse qui écrit un WAV.',
         { script: under('assets/source/audio/', 'py'), output: under('assets/audio/', 'wav') },

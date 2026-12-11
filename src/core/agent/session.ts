@@ -197,7 +197,7 @@ function reserve({ ticket, project }: Request, tool: string, input: unknown): st
   const args = (input ?? {}) as Record<string, unknown>;
   const targets = tool === 'Write' || tool === 'Edit' ? [args.file_path]
     : tool === 'NotebookEdit' ? [args.notebook_path]
-    : ['blender_build', 'image_build', 'audio_build'].some((name) => tool === STUDIO_PREFIX + name) ? [args.output]
+    : ['blender_build', 'blender_edit', 'image_build', 'audio_build'].some((name) => tool === STUDIO_PREFIX + name) ? [args.output]
       : tool === `${STUDIO_PREFIX}file_delete` && Array.isArray(args.paths) ? args.paths
         : [];
   if (!ticket) return null;
@@ -303,7 +303,8 @@ function providerEnv(request: Request, route: ReturnType<typeof routing>, model:
   return { ANTHROPIC_BASE_URL: request.router };
 }
 
-export function buildOptions(request: Request, summarize?: (summary: Summary) => void): Options {
+/** `dispose` reçoit le nettoyage à faire à la fin de la demande (session Godot restée ouverte). */
+export function buildOptions(request: Request, summarize?: (summary: Summary) => void, dispose?: (cleanup: () => Promise<void>) => void): Options {
   const { project, role: mainRole } = request;
   const role: Role = ROLES[mainRole];
   const planning = isPlanning(request);
@@ -378,6 +379,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
           const capture = saveCapture(project.dir, source, { kind, label, role: author });
           request.onEvent({ type: 'capture', role: author, capture });
         },
+        onDispose: dispose,
       }),
     },
     strictMcpConfig: true,
@@ -496,11 +498,12 @@ export async function runRequest(request: Request): Promise<void> {
   const budget = route === 'claude' ? undefined : request.maxBudgetUsd;
   let overBudget = false;
   let router: Router | undefined;
+  const cleanups: (() => Promise<void>)[] = [];
   try {
     // L'utilisateur a pu interrompre pendant la sauvegarde.
     if (abort.signal.aborted) throw new Error('Demande interrompue.');
     if (route === 'mixed') router = await startRouter(request.ollama?.url ?? DEFAULT_OLLAMA_URL);
-    const options = buildOptions({ ...request, abort, router: router?.url }, (value) => { summary = value; });
+    const options = buildOptions({ ...request, abort, router: router?.url }, (value) => { summary = value; }, (cleanup) => cleanups.push(cleanup));
     for await (const message of query({ prompt, options })) {
       translate(message);
       if (message.type === 'assistant') {
@@ -544,6 +547,7 @@ export async function runRequest(request: Request): Promise<void> {
       onEvent({ type: 'done', ok: false, costUsd, error: error_ });
     }
   } finally {
+    await Promise.allSettled(cleanups.map((cleanup) => cleanup()));
     await router?.close();
     if (label) {
       const fallback = (approved === undefined ? undefined : planTitle(approved)) ?? label;
