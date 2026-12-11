@@ -10,7 +10,13 @@ describe('serveur web', () => {
   const project = temp('gm-project-');
   const uploads = path.join(temp('gm-uploads-'), 'uploads');
   const calls: unknown[][] = [];
+  const inputs: unknown[][] = [];
+  let streaming = false;
   const studio: WebStudio = {
+    gameStream: () => (streaming ? {
+      video: (response) => { response.writeHead(200, { 'content-type': 'multipart/x-mixed-replace; boundary=b' }); response.end('--b'); },
+      send: (events) => { inputs.push(events); },
+    } : null),
     projectRoot: () => project,
     libraryRoot: async () => null,
     renameChat: async (...args: unknown[]) => { calls.push(args); },
@@ -89,5 +95,26 @@ describe('serveur web', () => {
     expect(path.basename(result)).toBe('caisse.fbx');
     expect(result.startsWith(uploads)).toBe(true);
     expect(readFileSync(result, 'utf8')).toBe('données');
+  });
+
+  it('ne diffuse rien sans partie', async () => {
+    streaming = false;
+    expect((await fetch(`${base}/stream/video`)).status).toBe(404);
+    expect((await fetch(`${base}/stream/input`, { method: 'POST', body: '[]' })).status).toBe(404);
+  });
+
+  it('diffuse la partie et lui transmet les entrées', async () => {
+    streaming = true;
+    const video = await fetch(`${base}/stream/video`);
+    expect(video.headers.get('content-type')).toContain('multipart/x-mixed-replace');
+    await video.text();
+    const send = (body: unknown) => fetch(`${base}/stream/input`, { method: 'POST', body: JSON.stringify(body) });
+    expect((await send([{ t: 'key', key: 'Left', code: 'Left', pressed: true }, { t: 'move', x: 10.4, y: 20 }])).status).toBe(200);
+    expect(inputs).toEqual([[{ t: 'key', key: 'Left', code: 'Left', text: '', pressed: true }, { t: 'move', x: 10, y: 20 }]]);
+    expect((await send({ t: 'move', x: 5000, y: 0 })).status).toBe(400);
+    expect((await send([{ t: 'key', key: 'Left\n{"t":"x"}', pressed: true }])).status).toBe(400);
+    expect((await fetch(`${base}/stream/input`, { method: 'POST', body: '{' })).status).toBe(400);
+    expect(inputs).toHaveLength(1);
+    streaming = false;
   });
 });

@@ -1,0 +1,112 @@
+## Joue le jeu dans un écran virtuel diffusé au navigateur (mode web), et y injecte ses entrées.
+## Arguments après « -- » : <port> <jeton>
+## Se connecte au studio sur 127.0.0.1:<port>, s'annonce avec le jeton, puis lit une ligne JSON par événement :
+## {"t":"key","key":"Left","code":"ArrowLeft","pressed":true}, {"t":"move","x":10,"y":20},
+## {"t":"button","button":1,"pressed":true,"x":10,"y":20}, {"t":"wheel","dy":1,"x":10,"y":20}.
+extends SceneTree
+
+var peer := StreamPeerTCP.new()
+var port := 0
+var token := ""
+var started := false
+var announced := false
+var pending := ""
+var buttons := 0
+
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	port = int(args[0]) if args.size() > 0 else 0
+	token = args[1] if args.size() > 1 else ""
+	if port <= 0:
+		printerr("ERROR: stream.gd : port manquant.")
+		quit(2)
+		return
+	peer.connect_to_host("127.0.0.1", port)
+
+
+func _process(_delta: float) -> bool:
+	if not started:
+		# À la première image, les autoloads du projet sont déjà dans l'arbre.
+		started = true
+		var scene := str(ProjectSettings.get_setting("application/run/main_scene", ""))
+		if scene == "" or change_scene_to_file(scene) != OK:
+			printerr("ERROR: scène principale introuvable ou invalide : ", scene)
+			quit(1)
+		return false
+	peer.poll()
+	var status := peer.get_status()
+	if status == StreamPeerTCP.STATUS_ERROR or (status == StreamPeerTCP.STATUS_NONE and announced):
+		# Le studio est parti : la partie n'a plus de spectateur ni de manette.
+		quit(0)
+		return false
+	if status != StreamPeerTCP.STATUS_CONNECTED:
+		return false
+	if not announced:
+		announced = true
+		peer.put_data((token + "\n").to_utf8_buffer())
+	var available := peer.get_available_bytes()
+	if available > 0:
+		var chunk := peer.get_data(available)
+		if chunk[0] == OK:
+			pending += (chunk[1] as PackedByteArray).get_string_from_utf8()
+	var end := pending.find("\n")
+	while end >= 0:
+		var line := pending.substr(0, end)
+		pending = pending.substr(end + 1)
+		var event = JSON.parse_string(line)
+		if event is Dictionary:
+			_inject(event)
+		end = pending.find("\n")
+	return false
+
+
+func _inject(event: Dictionary) -> void:
+	match str(event.get("t", "")):
+		"key":
+			var key := InputEventKey.new()
+			var name := str(event.get("key", ""))
+			var keycode := OS.find_keycode_from_string(name)
+			if keycode == KEY_NONE:
+				return
+			key.keycode = keycode
+			key.physical_keycode = OS.find_keycode_from_string(str(event.get("code", name)))
+			if key.physical_keycode == KEY_NONE:
+				key.physical_keycode = keycode
+			key.key_label = keycode
+			key.pressed = bool(event.get("pressed", false))
+			var text := str(event.get("text", ""))
+			if key.pressed and text.length() == 1:
+				key.unicode = text.unicode_at(0)
+			Input.parse_input_event(key)
+		"move":
+			# Le pointeur du serveur X bouge pour de vrai : Godot en reçoit le mouvement comme d'une souris.
+			Input.warp_mouse(_position(event))
+		"button":
+			var index := int(event.get("button", 1))
+			if index < MOUSE_BUTTON_LEFT or index > MOUSE_BUTTON_XBUTTON2:
+				return
+			var pressed := bool(event.get("pressed", false))
+			var mask := 1 << (index - 1)
+			buttons = (buttons | mask) if pressed else (buttons & ~mask)
+			_click(index, pressed, _position(event))
+		"wheel":
+			var at := _position(event)
+			var up := float(event.get("dy", 0)) < 0
+			var index := MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
+			_click(index, true, at)
+			_click(index, false, at)
+
+
+func _click(index: int, pressed: bool, at: Vector2) -> void:
+	var button := InputEventMouseButton.new()
+	button.button_index = index
+	button.pressed = pressed
+	button.position = at
+	button.global_position = at
+	button.button_mask = buttons
+	Input.parse_input_event(button)
+
+
+func _position(event: Dictionary) -> Vector2:
+	return Vector2(float(event.get("x", 0)), float(event.get("y", 0)))

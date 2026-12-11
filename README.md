@@ -54,7 +54,9 @@ npm run web                       # depuis les sources (compile d'abord)
 npm run web -- --port=8080 --host=192.168.1.10
 ```
 
-Sans fenêtre : l'interface est servie sur le réseau (port 7300 par défaut, toutes les interfaces) et les adresses à ouvrir dans un navigateur s'affichent au lancement. Ctrl+C arrête le serveur. Les dossiers se saisissent comme des chemins de la machine qui fait tourner Game Maker ; les assets glissés ou importés y sont envoyés. « Jouer » et « Ouvrir dans Godot / Blender » s'ouvrent sur l'écran de cette machine.
+Sans fenêtre : l'interface est servie sur le réseau (port 7300 par défaut, toutes les interfaces) et les adresses à ouvrir dans un navigateur s'affichent au lancement. Ctrl+C arrête le serveur. Les dossiers se saisissent comme des chemins de la machine qui fait tourner Game Maker ; les assets glissés ou importés y sont envoyés. « Ouvrir dans Godot / Blender » s'ouvre sur l'écran de cette machine.
+
+« Jouer » diffuse le jeu dans le navigateur. Godot tourne sur le serveur dans un écran virtuel de 1280×720, et son image arrive en MJPEG dans un panneau flottant, redimensionnable et passable en plein écran. Cliquez dans l'image pour lui envoyer le clavier et la souris. Il faut `Xvfb` et `ffmpeg` sur le serveur (`sudo apt install xvfb ffmpeg`, ou les chemins dans `GAME_MAKER_XVFB` et `GAME_MAKER_FFMPEG`). Limites : pas de son, rendu OpenGL logiciel s'il n'y a pas de GPU accessible, souris capturée (`MOUSE_MODE_CAPTURED`) mal gérée, et quelques images de latence.
 
 **Aucun mot de passe** : toute machine qui atteint le port peut piloter les agents, lire et modifier vos projets. À réserver à un réseau de confiance (ou restreindre avec `--host`).
 

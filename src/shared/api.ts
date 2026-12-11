@@ -65,6 +65,8 @@ export interface Activity {
   /** Une entrée par onglet au travail. */
   runs: { chat: string; role: RoleId; /** Début de la demande, en ms depuis l'époque. */ startedAt: number }[];
   playing: boolean;
+  /** La partie est diffusée au navigateur (mode web), sur /stream/video. */
+  streaming: boolean;
   checking: boolean;
   building: boolean;
   /** Avancement, en pour cent, du téléchargement des modèles d'exportation. */

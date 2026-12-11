@@ -25,6 +25,11 @@ code, pre, textarea { font-family: ui-monospace, monospace; font-size: 12.5px; }
 .spacer { flex: 1; }
 
 .error { position: fixed; z-index: 20; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; max-width: 80vw; background: #3a2126; border: 1px solid var(--bad); border-radius: 8px; padding: 10px 14px; white-space: pre-wrap; }
+.game-view { position: fixed; z-index: 9; right: 16px; bottom: 16px; width: min(720px, 60vw); min-width: 320px; max-width: 96vw; resize: both; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 32px #0008; }
+.game-screen { flex: 1; min-height: 0; aspect-ratio: 16 / 9; background: #000; display: grid; cursor: crosshair; }
+.game-screen:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.game-screen img { width: 100%; height: 100%; object-fit: contain; user-select: none; pointer-events: none; }
+.game-screen:fullscreen { aspect-ratio: auto; }
 .overlay { position: fixed; inset: 0; z-index: 10; background: #0009; display: grid; place-items: center; }
 .dialog { width: min(640px, 92vw); max-height: 90vh; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: grid; gap: 14px; }
 .dialog.settings { width: min(1280px, 96vw); }

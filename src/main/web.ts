@@ -4,12 +4,16 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { resolveInside } from '../core/paths';
+import { parseInput, type StreamInput } from '../core/tools/stream';
 import { STUDIO_METHODS, type StudioApi, type StudioEvent } from '../shared/api';
 import { assetFile, typeOf } from './assets';
 import type { Studio } from './studio';
 
 /** Le service tel que le serveur web s'en sert. */
-export type WebStudio = Pick<Studio, 'projectRoot' | 'libraryRoot'> & Partial<StudioApi>;
+export type WebStudio = Pick<Studio, 'projectRoot' | 'libraryRoot'> & Partial<StudioApi> & {
+  /** La partie diffusée en cours (voir src/core/tools/stream.ts). */
+  gameStream?(): { video(response: ServerResponse): void; send(events: StreamInput[]): void } | null;
+};
 
 export interface WebOptions {
   studio: WebStudio;
@@ -33,13 +37,16 @@ const STATIC_TYPES: Record<string, string> = {
 
 /** Taille maximale d'un appel (les fichiers envoyés passent par /api/upload). */
 const MAX_BODY = 32 * 1024 * 1024;
+/** Taille maximale d'un envoi d'entrées du jeu. */
+const MAX_INPUT = 64 * 1024;
+const MAX_EVENTS = 256;
 
-async function readJson(request: IncomingMessage): Promise<unknown> {
+async function readJson(request: IncomingMessage, max = MAX_BODY): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > MAX_BODY) throw new Error('Requête trop volumineuse.');
+    if (size > max) throw new Error('Requête trop volumineuse.');
     chunks.push(chunk);
   }
   return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : [];
@@ -103,6 +110,26 @@ export function createWebServer({ studio, rendererDir, uploadsDir }: WebOptions)
     });
   };
 
+  const play = async (request: IncomingMessage, response: ServerResponse, pathname: string) => {
+    const stream = studio.gameStream?.();
+    if (!stream) return json(response, 404, { error: 'Aucune partie diffusée.' });
+    if (pathname === '/stream/video') {
+      if (request.method !== 'GET') return json(response, 405, null);
+      return stream.video(response);
+    }
+    if (request.method !== 'POST') return json(response, 405, null);
+    let body: unknown;
+    try {
+      body = await readJson(request, MAX_INPUT);
+    } catch (error) {
+      return json(response, 400, { error: message(error) });
+    }
+    const events = (Array.isArray(body) ? body : [body]).map(parseInput);
+    if (events.length > MAX_EVENTS || events.some((event) => !event)) return json(response, 400, { error: 'Entrée invalide.' });
+    stream.send(events as StreamInput[]);
+    json(response, 200, { result: null });
+  };
+
   const asset = async (response: ServerResponse, pathname: string) => {
     const [, , host = '', ...rest] = pathname.split('/');
     try {
@@ -133,6 +160,7 @@ export function createWebServer({ studio, rendererDir, uploadsDir }: WebOptions)
     const { pathname } = url;
     const handle = async () => {
       if (request.method === 'POST' && pathname === '/api/upload') return upload(request, response, url);
+      if (pathname === '/stream/video' || pathname === '/stream/input') return play(request, response, pathname);
       if (request.method === 'POST' && pathname.startsWith('/api/')) return call(pathname.slice('/api/'.length), request, response);
       if (request.method !== 'GET' && request.method !== 'HEAD') return json(response, 405, null);
       if (pathname === '/api/events') return events(request, response);

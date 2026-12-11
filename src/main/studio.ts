@@ -23,6 +23,7 @@ import { ProjectRegistry } from '../core/project/registry';
 import { godotVersion, hasTemplate, installTemplates, outputFile, parsePresets, PLATFORMS, type Preset } from '../core/tools/export';
 import { findXvfb, Godot, parseErrors } from '../core/tools/godot';
 import { locateTools } from '../core/tools/locate';
+import { GameStream } from '../core/tools/stream';
 import type {
   Activity, AssetType, BuildInfo, BuildResult, ChatItem, ChatTab, Folder, GameKind, Idea, IdeaDraft, IdeaStatus, LibraryFolder, LibrarySearch, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
 } from '../shared/api';
@@ -41,6 +42,8 @@ export class Studio implements StudioApi {
   private readonly runs = new Map<string, { projectId: string; role: RoleId; abort: AbortController; done: Promise<void>; startedAt: number }>();
   private readonly coordinator = new Coordinator();
   private game: ChildProcess | null = null;
+  /** Diffusion de la partie en cours au navigateur, en mode web. */
+  private stream: GameStream | null = null;
   /** Parties arrêtées par le studio lui-même : leurs logs ne sont pas analysés. */
   private readonly abandoned = new WeakSet<ChildProcess>();
   private checking = false;
@@ -48,7 +51,12 @@ export class Studio implements StudioApi {
   private installing: { abort: AbortController; percent: number } | null = null;
   private readonly autosaveTimer: NodeJS.Timeout;
 
-  constructor(private readonly dataDir: string, private readonly emit: (event: StudioEvent) => void) {
+  constructor(
+    private readonly dataDir: string,
+    private readonly emit: (event: StudioEvent) => void,
+    /** Mode web : la partie tourne dans un écran virtuel diffusé au navigateur plutôt que dans une fenêtre. */
+    private readonly options: { streamGame?: boolean } = {},
+  ) {
     this.registry = new ProjectRegistry(dataDir);
     this.autosaveTimer = setInterval(() => void this.autosave(), AUTOSAVE_MS).unref();
   }
@@ -161,6 +169,7 @@ export class Studio implements StudioApi {
       busy: this.runs.values().next().value?.projectId ?? null,
       runs: [...this.runs].map(([chat, { role, startedAt }]) => ({ chat, role, startedAt })),
       playing: this.game !== null,
+      streaming: this.stream !== null,
       checking: this.checking,
       building: this.building !== null,
       installing: this.installing?.percent ?? null,
@@ -715,10 +724,17 @@ export class Studio implements StudioApi {
     const project = this.project();
     if (this.game) return;
     const { godot } = await this.toolPaths();
+    const stream = this.options.streamGame ? await GameStream.start(godot, project.dir, debug) : null;
+    // Un second clic pendant le lancement de l'écran virtuel ne doit pas lancer deux parties.
+    if (this.game) {
+      stream?.process.kill();
+      stream?.close();
+      return;
+    }
     const log = debug ? openLog(project.dir) : undefined;
-    const args = [...(debug ? ['--verbose'] : []), '--path', project.dir];
-    const game = spawn(godot, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const game = stream?.process ?? spawn(godot, [...(debug ? ['--verbose'] : []), '--path', project.dir], { stdio: ['ignore', 'pipe', 'pipe'] });
     this.game = game;
+    this.stream = stream;
     const forward = (chunk: Buffer) => {
       const text = stripVTControlCharacters(chunk.toString());
       if (!this.abandoned.has(game)) log?.write(text);
@@ -729,6 +745,8 @@ export class Studio implements StudioApi {
     const ended = (message: string) => {
       if (this.game !== game) return;
       this.game = null;
+      this.stream?.close();
+      this.stream = null;
       this.log(project, message);
       void this.publishActivity();
     };
@@ -754,6 +772,11 @@ export class Studio implements StudioApi {
     await this.renameChat(chat, `🐞 Débug ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`);
     await this.send(chat, 'developer', prompt);
     this.emit({ type: 'open-chat', projectId: project.id, chat, role: 'developer' });
+  }
+
+  /** La partie diffusée en cours, s'il y en a une. */
+  gameStream(): GameStream | null {
+    return this.stream;
   }
 
   async stopGame(): Promise<void> {

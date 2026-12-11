@@ -5,6 +5,7 @@ import { Captures } from './Captures';
 import { Chat } from './Chat';
 import { Quota } from './Quota';
 import { Editor } from './Editor';
+import { GameView } from './GameView';
 import { Tree } from './Files';
 import { Commit, History } from './History';
 import { Ideas } from './Ideas';
@@ -326,6 +327,8 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
         <Build activity={activity} version={version} tabBusy={tabBusy} onCreate={(request) => create('developer', request)}
           onClose={() => setBuilding(false)} onError={onError} />
       )}
+
+      {window.gm.web && activity.streaming && <GameView onStop={run(() => window.gm.stopGame())} />}
 
       {brainstorming && (
         <Ideas ideas={ideas} activity={activity}

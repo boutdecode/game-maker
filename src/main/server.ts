@@ -28,7 +28,7 @@ const uploadsDir = path.join(dataDir, 'uploads');
 rmSync(uploadsDir, { recursive: true, force: true });
 
 let web: ReturnType<typeof createWebServer> | null = null;
-const studio = new Studio(dataDir, (event) => web?.broadcast(event));
+const studio = new Studio(dataDir, (event) => web?.broadcast(event), { streamGame: true });
 web = createWebServer({ studio, rendererDir, uploadsDir });
 
 web.server.on('error', (error) => {
