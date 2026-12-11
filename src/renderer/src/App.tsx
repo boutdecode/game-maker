@@ -5,7 +5,7 @@ import { Settings } from './Settings';
 import { message } from './util';
 import { Workspace } from './Workspace';
 
-const IDLE: Activity = { busy: null, runs: [], playing: false, streaming: false, checking: false, building: false, installing: null };
+const IDLE: Activity = { busy: null, runs: [], playing: false, streaming: false, mouseCaptured: false, checking: false, building: false, installing: null };
 
 export function App() {
   const [opened, setOpened] = useState<Opened | null>(null);

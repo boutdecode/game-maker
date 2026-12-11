@@ -170,6 +170,7 @@ export class Studio implements StudioApi {
       runs: [...this.runs].map(([chat, { role, startedAt }]) => ({ chat, role, startedAt })),
       playing: this.game !== null,
       streaming: this.stream !== null,
+      mouseCaptured: this.stream?.captured ?? false,
       checking: this.checking,
       building: this.building !== null,
       installing: this.installing?.percent ?? null,
@@ -735,6 +736,7 @@ export class Studio implements StudioApi {
     const game = stream?.process ?? spawn(godot, [...(debug ? ['--verbose'] : []), '--path', project.dir], { stdio: ['ignore', 'pipe', 'pipe'] });
     this.game = game;
     this.stream = stream;
+    if (stream) stream.onCapture = () => void this.publishActivity();
     const forward = (chunk: Buffer) => {
       const text = stripVTControlCharacters(chunk.toString());
       if (!this.abandoned.has(game)) log?.write(text);

@@ -1,8 +1,9 @@
 ## Joue le jeu dans un écran virtuel diffusé au navigateur (mode web), et y injecte ses entrées.
 ## Arguments après « -- » : <port> <jeton>
 ## Se connecte au studio sur 127.0.0.1:<port>, s'annonce avec le jeton, puis lit une ligne JSON par événement :
-## {"t":"key","key":"Left","code":"ArrowLeft","pressed":true}, {"t":"move","x":10,"y":20},
+## {"t":"key","key":"Left","code":"ArrowLeft","pressed":true}, {"t":"move","x":10,"y":20,"dx":3,"dy":-1},
 ## {"t":"button","button":1,"pressed":true,"x":10,"y":20}, {"t":"wheel","dy":1,"x":10,"y":20}.
+## Envoie au studio {"t":"mouse","captured":true} quand le jeu capture la souris, false quand il la relâche.
 extends SceneTree
 
 var peer := StreamPeerTCP.new()
@@ -12,6 +13,8 @@ var started := false
 var announced := false
 var pending := ""
 var buttons := 0
+## Dernier état de capture de la souris signalé au studio.
+var captured := false
 
 
 func _initialize() -> void:
@@ -45,6 +48,7 @@ func _process(_delta: float) -> bool:
 	if not announced:
 		announced = true
 		peer.put_data((token + "\n").to_utf8_buffer())
+	_report_capture()
 	var available := peer.get_available_bytes()
 	if available > 0:
 		var chunk := peer.get_data(available)
@@ -80,8 +84,12 @@ func _inject(event: Dictionary) -> void:
 				key.unicode = text.unicode_at(0)
 			Input.parse_input_event(key)
 		"move":
-			# Le pointeur du serveur X bouge pour de vrai : Godot en reçoit le mouvement comme d'une souris.
-			Input.warp_mouse(_position(event))
+			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				# Souris capturée : warp_mouse ne fait rien, seul le déplacement relatif a un sens.
+				_move(Vector2(float(event.get("dx", 0)), float(event.get("dy", 0))))
+			else:
+				# Le pointeur du serveur X bouge pour de vrai : Godot en reçoit le mouvement comme d'une souris.
+				Input.warp_mouse(_position(event))
 		"button":
 			var index := int(event.get("button", 1))
 			if index < MOUSE_BUTTON_LEFT or index > MOUSE_BUTTON_XBUTTON2:
@@ -96,6 +104,30 @@ func _inject(event: Dictionary) -> void:
 			var index := MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
 			_click(index, true, at)
 			_click(index, false, at)
+
+
+## Signale au studio que le jeu a capturé ou relâché la souris.
+func _report_capture() -> void:
+	var now := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if now == captured:
+		return
+	captured = now
+	peer.put_data((JSON.stringify({"t": "mouse", "captured": now}) + "\n").to_utf8_buffer())
+
+
+## Mouvement relatif d'une souris capturée, au centre de la fenêtre comme le fait Godot.
+func _move(relative: Vector2) -> void:
+	if relative == Vector2.ZERO:
+		return
+	var center := Vector2(root.size) / 2
+	var motion := InputEventMouseMotion.new()
+	motion.position = center
+	motion.global_position = center
+	motion.relative = relative
+	# Godot 4.3+ : déplacement avant mise à l'échelle du contenu.
+	motion.set("screen_relative", relative)
+	motion.button_mask = buttons
+	Input.parse_input_event(motion)
 
 
 func _click(index: int, pressed: bool, at: Vector2) -> void:

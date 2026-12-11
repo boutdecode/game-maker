@@ -67,6 +67,8 @@ export interface Activity {
   playing: boolean;
   /** La partie est diffusée au navigateur (mode web), sur /stream/video. */
   streaming: boolean;
+  /** La partie diffusée a capturé la souris : le navigateur verrouille son pointeur. */
+  mouseCaptured: boolean;
   checking: boolean;
   building: boolean;
   /** Avancement, en pour cent, du téléchargement des modèles d'exportation. */

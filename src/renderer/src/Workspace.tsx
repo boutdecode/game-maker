@@ -328,7 +328,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
           onClose={() => setBuilding(false)} onError={onError} />
       )}
 
-      {window.gm.web && activity.streaming && <GameView onStop={run(() => window.gm.stopGame())} />}
+      {window.gm.web && activity.streaming && <GameView captured={activity.mouseCaptured} onStop={run(() => window.gm.stopGame())} />}
 
       {brainstorming && (
         <Ideas ideas={ideas} activity={activity}

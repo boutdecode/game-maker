@@ -7,6 +7,8 @@ describe('entrées de la partie diffusée', () => {
     expect(parseInput({ t: 'key', key: 'Kp 1', pressed: false })).toEqual({ t: 'key', key: 'Kp 1', code: 'Kp 1', text: '', pressed: false });
     expect(parseInput({ t: 'button', button: 2, pressed: true, x: 0, y: 720 })).toEqual({ t: 'button', button: 2, pressed: true, x: 0, y: 720 });
     expect(parseInput({ t: 'wheel', dy: -120, x: 1.6, y: 2 })).toEqual({ t: 'wheel', dy: -1, x: 2, y: 2 });
+    expect(parseInput({ t: 'move', x: 10, y: 20, dx: -3.456, dy: 1e9 })).toEqual({ t: 'move', x: 10, y: 20, dx: -3.46, dy: 720 });
+    expect(parseInput({ t: 'move', x: 10, y: 20, dx: 'a' })).toEqual({ t: 'move', x: 10, y: 20, dx: 0, dy: 0 });
   });
 
   it('refuse les entrées mal formées', () => {

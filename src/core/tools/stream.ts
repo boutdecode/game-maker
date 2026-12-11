@@ -18,13 +18,16 @@ const BOUNDARY = 'gmframe';
 /** Une entrée du navigateur, telle que `stream.gd` la rejoue. */
 export type StreamInput =
   | { t: 'key'; key: string; code: string; text: string; pressed: boolean }
-  | { t: 'move'; x: number; y: number }
+  /** `dx`, `dy` : déplacement relatif, seul utile quand le jeu a capturé la souris. */
+  | { t: 'move'; x: number; y: number; dx: number; dy: number }
   | { t: 'button'; button: number; pressed: boolean; x: number; y: number }
   | { t: 'wheel'; dy: number; x: number; y: number };
 
 const NAME = /^[A-Za-z0-9 _+-]{1,32}$/;
 const coordinate = (value: unknown, max: number) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max;
 const inside = (event: Record<string, unknown>) => coordinate(event.x, STREAM_WIDTH) && coordinate(event.y, STREAM_HEIGHT);
+/** Déplacement relatif borné à la taille de l'écran ; 0 s'il est absent ou invalide. */
+const delta = (value: unknown, max: number) => typeof value === 'number' && Number.isFinite(value) ? Math.max(-max, Math.min(max, Math.round(value * 100) / 100)) : 0;
 
 /** L'entrée validée, ou null si elle est mal formée. */
 export function parseInput(value: unknown): StreamInput | null {
@@ -39,7 +42,8 @@ export function parseInput(value: unknown): StreamInput | null {
         text: typeof event.text === 'string' && [...event.text].length === 1 ? event.text : '',
       };
     case 'move':
-      return inside(event) ? { t: 'move', x: Math.round(event.x as number), y: Math.round(event.y as number) } : null;
+      if (!inside(event)) return null;
+      return { t: 'move', x: Math.round(event.x as number), y: Math.round(event.y as number), dx: delta(event.dx, STREAM_WIDTH), dy: delta(event.dy, STREAM_HEIGHT) };
     case 'button':
       if (!inside(event) || typeof event.pressed !== 'boolean' || !Number.isInteger(event.button)) return null;
       if ((event.button as number) < 1 || (event.button as number) > 9) return null;
@@ -88,6 +92,10 @@ export class GameStream {
   private input: Socket | null = null;
   private readonly viewers = new Set<ChildProcess>();
   private closed = false;
+  /** Le jeu a capturé la souris (MOUSE_MODE_CAPTURED) : le navigateur doit verrouiller son pointeur. */
+  captured = false;
+  /** Appelé quand `captured` change. */
+  onCapture?: () => void;
 
   private constructor(
     /** Le jeu : sa sortie et sa fin sont celles de la partie. */
@@ -160,9 +168,44 @@ export class GameStream {
       this.input = socket;
       socket.on('error', () => {});
       socket.on('close', () => { if (this.input === socket) this.input = null; });
+      this.listen(socket, text.slice(end + 1));
     };
     socket.on('data', onData);
     socket.on('error', () => {});
+  }
+
+  /** Lit les nouvelles du jeu, une ligne JSON chacune : pour l'instant, la capture de la souris. */
+  private listen(socket: Socket, rest: string): void {
+    let text = rest;
+    const read = () => {
+      let end = text.indexOf('\n');
+      while (end >= 0) {
+        const line = text.slice(0, end);
+        text = text.slice(end + 1);
+        this.receive(line);
+        end = text.indexOf('\n');
+      }
+      // Le jeu n'envoie que de courtes lignes : un reste trop long est du bruit.
+      if (text.length > 4096) text = '';
+    };
+    socket.on('data', (chunk: Buffer) => {
+      text += chunk.toString();
+      read();
+    });
+    read();
+  }
+
+  private receive(line: string): void {
+    let message: unknown;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return;
+    }
+    const { t, captured } = (message ?? {}) as Record<string, unknown>;
+    if (t !== 'mouse' || typeof captured !== 'boolean' || captured === this.captured) return;
+    this.captured = captured;
+    this.onCapture?.();
   }
 
   /** Transmet des entrées au jeu ; perdues s'il n'est pas encore connecté. */

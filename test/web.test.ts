@@ -110,7 +110,7 @@ describe('serveur web', () => {
     await video.text();
     const send = (body: unknown) => fetch(`${base}/stream/input`, { method: 'POST', body: JSON.stringify(body) });
     expect((await send([{ t: 'key', key: 'Left', code: 'Left', pressed: true }, { t: 'move', x: 10.4, y: 20 }])).status).toBe(200);
-    expect(inputs).toEqual([[{ t: 'key', key: 'Left', code: 'Left', text: '', pressed: true }, { t: 'move', x: 10, y: 20 }]]);
+    expect(inputs).toEqual([[{ t: 'key', key: 'Left', code: 'Left', text: '', pressed: true }, { t: 'move', x: 10, y: 20, dx: 0, dy: 0 }]]);
     expect((await send({ t: 'move', x: 5000, y: 0 })).status).toBe(400);
     expect((await send([{ t: 'key', key: 'Left\n{"t":"x"}', pressed: true }])).status).toBe(400);
     expect((await fetch(`${base}/stream/input`, { method: 'POST', body: '{' })).status).toBe(400);
