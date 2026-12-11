@@ -307,3 +307,11 @@ details .md { color: var(--text); padding-top: 4px; }
 .custom-agent .tool-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 14px; }
 .custom-agent .tool-groups > div { display: grid; gap: 2px; align-content: start; }
 .dialog .custom-agent .agent-model { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr) max-content; gap: 8px 14px; align-items: center; }
+.menu.context { position: fixed; right: auto; }
+.file.drop { background: var(--panel); outline: 1px dashed var(--accent); }
+.tree .rename { width: calc(100% - 12px); margin: 1px 6px; padding: 1px 4px; }
+
+.dialog.task { width: min(820px, 94vw); }
+.task-body { display: grid; gap: 8px; max-height: 60vh; overflow: auto; }
+.task-reasoning { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-size: 12.5px; font-style: italic; }
+.task-steps { display: grid; gap: 4px; }

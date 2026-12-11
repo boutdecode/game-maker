@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkToolUse, withoutModel } from '../src/core/agent/guard';
 import { agentId, agentsProblem, roster, type CustomAgent } from '../src/core/agent/roles';
-import { deleteFiles } from '../src/core/tools/files';
+import { deleteFiles, deletePaths, movePath } from '../src/core/tools/files';
 import { importTargets } from '../src/core/tools/godot';
 import { findTexture } from '../src/core/library/dependencies';
 import { AssetLibrary } from '../src/core/library/library';
@@ -483,6 +483,63 @@ describe('suppression de fichiers', () => {
     expect(existsSync(path.join(dir, 'assets/sprites/garde.png'))).toBe(true);
     expect(existsSync(path.join(dir, 'docs'))).toBe(true);
     expect(existsSync(path.join(dir, 'vide'))).toBe(true);
+  });
+
+  it('déplace un fichier avec ses compagnons et corrige les références', async () => {
+    const { dir } = await newProject();
+    put(dir, 'assets/a.png', 'x');
+    put(dir, 'assets/a.png.import', 'source_file="res://assets/a.png"');
+    put(dir, 'assets/a.png.uid', 'uid://x');
+    put(dir, 'assets/m.gltf', '{"uri":"m.bin"}');
+    put(dir, 'assets/m.bin', 'x');
+    put(dir, 'scenes/main.tscn', '[ext_resource path="res://assets/a.png"]\n[ext_resource path="res://assets/a.png.bak"]');
+
+    const move = movePath(dir, 'assets/a.png', 'sprites/b.png');
+    expect(move.moved).toEqual(['sprites/b.png', 'sprites/b.png.import', 'sprites/b.png.uid']);
+    expect(move.sources).toEqual(['sprites/b.png']);
+    expect(move.updated.sort()).toEqual(['scenes/main.tscn', 'sprites/b.png.import']);
+    expect(readFileSync(path.join(dir, 'scenes/main.tscn'), 'utf8')).toBe('[ext_resource path="res://sprites/b.png"]\n[ext_resource path="res://assets/a.png.bak"]');
+    expect(existsSync(path.join(dir, 'assets/a.png.import'))).toBe(false);
+
+    // Le .bin garde son nom : le glTF le désigne ainsi.
+    movePath(dir, 'assets/m.gltf', 'models/n.gltf');
+    expect(existsSync(path.join(dir, 'models/m.bin'))).toBe(true);
+    expect(existsSync(path.join(dir, 'assets/m.gltf'))).toBe(false);
+  });
+
+  it('déplace un dossier et refuse les cas dangereux', async () => {
+    const { dir } = await newProject();
+    put(dir, 'a/x.png', 'x');
+    put(dir, 'a/x.png.import', 'x');
+    put(dir, 'a/sub/y.gd', 'x');
+    put(dir, 's.tscn', 'load("res://a/x.png") load("res://a/sub/y.gd") load("res://ab/z")');
+    put(dir, 'autre.txt', 'x');
+    put(dir, 'assets/library/l.png', 'x');
+
+    const move = movePath(dir, 'a', 'b/c');
+    expect(move.sources.sort()).toEqual(['b/c/sub/y.gd', 'b/c/x.png']);
+    expect(readFileSync(path.join(dir, 's.tscn'), 'utf8')).toBe('load("res://b/c/x.png") load("res://b/c/sub/y.gd") load("res://ab/z")');
+    expect(() => movePath(dir, 'b', 'b/c/d')).toThrow(/lui-même/);
+    expect(() => movePath(dir, 'autre.txt', 's.tscn')).toThrow(/existe/i);
+    expect(() => movePath(dir, 'autre.txt', '../dehors')).toThrow();
+    expect(() => movePath(dir, 'assets/library/l.png', 'l.png')).toThrow(/protégé/);
+    expect(() => movePath(dir, 'autre.txt', 'assets/library/x.txt')).toThrow(/protégé/);
+  });
+
+  it('supprime un dossier avec son contenu, sans toucher aux dossiers protégés', async () => {
+    const { dir } = await newProject();
+    put(dir, 'tmp/a.png', 'x');
+    put(dir, 'tmp/a.png.import', 'x');
+    put(dir, 'tmp/vide/.keep', 'x');
+    mkdirSync(path.join(dir, 'rien'));
+    put(dir, 'assets/library/l.png', 'x');
+
+    const result = deletePaths(dir, ['tmp', 'rien', 'assets/library', '.']);
+    expect(result.deleted).toEqual(['tmp/a.png', 'tmp/a.png.import', 'tmp/vide/.keep']);
+    expect(result.errors).toHaveLength(2);
+    expect(existsSync(path.join(dir, 'tmp'))).toBe(false);
+    expect(existsSync(path.join(dir, 'rien'))).toBe(false);
+    expect(existsSync(path.join(dir, 'assets/library/l.png'))).toBe(true);
   });
 
   it('garde un dossier protégé même vidé', async () => {

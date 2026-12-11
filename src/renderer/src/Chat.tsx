@@ -31,6 +31,8 @@ interface Props {
   subscription: boolean;
   onQuota: () => void;
   onOpenFile: (file: string) => void;
+  /** Ouvre la modale du raisonnement en direct. */
+  onWatch: () => void;
   onError: (error: unknown) => void;
 }
 
@@ -44,7 +46,7 @@ const LONG_CONTEXT = 80_000;
 
 
 /** Temps écoulé depuis `since`, rafraîchi chaque seconde sans redessiner tout le chat. */
-function Elapsed({ since }: { since: number }) {
+export function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -83,7 +85,7 @@ function Tool({ item, result }: { item: Extract<ChatItem, { type: 'tool' }>; res
   );
 }
 
-function Item({ item, results, onOpenFile }: { item: ChatItem; results: Map<string, Result>; onOpenFile: (file: string) => void }) {
+export function Item({ item, results, onOpenFile }: { item: ChatItem; results: Map<string, Result>; onOpenFile: (file: string) => void }) {
   switch (item.type) {
     case 'capture': return <Thumbnail capture={item.capture} onOpen={onOpenFile} />;
     case 'user': return <div className="msg user">{item.text}</div>;
@@ -98,7 +100,7 @@ function Item({ item, results, onOpenFile }: { item: ChatItem; results: Map<stri
   }
 }
 
-export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, role, onRole, paths, activity, costUsd, live, estimating, subscription, onQuota, onOpenFile, onError }: Props) {
+export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, role, onRole, paths, activity, costUsd, live, estimating, subscription, onQuota, onOpenFile, onWatch, onError }: Props) {
   const team = useRoster();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   /** Effort choisi pour la prochaine demande ; vide : celui des réglages. */
@@ -222,7 +224,10 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
           <span><RoleName id={working.role} /> travaille…<span className="muted"> · <Elapsed since={working.startedAt} /></span>{live && (
             <span className="muted" title="Estimation en direct, sous-agents compris ; le coût réel s'affiche à la fin"> · {formatTokens(live.tokens)} tokens · ~{live.costUsd.toFixed(2)} $</span>
           )}</span>
-          <button onClick={() => void window.gm.stop(active).catch(onError)}>Interrompre</button>
+          <span className="row">
+            <button title="Voir la tâche en cours : raisonnement et étapes de l’agent" onClick={onWatch}>● Live</button>
+            <button onClick={() => void window.gm.stop(active).catch(onError)}>Interrompre</button>
+          </span>
         </div>
       )}
       <form onSubmit={(event) => { event.preventDefault(); void send(); }}>

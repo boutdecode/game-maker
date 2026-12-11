@@ -5,8 +5,10 @@ import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { claudeAuth, locateClaude } from '../core/agent/claude';
 import { DEFAULT_OLLAMA_URL, deleteOllamaModel, isOllamaModel, isOllamaUrl, listOllamaModels, ollamaInventory, ollamaName, OLLAMA_PREFIX, pullOllamaModel, type Progress } from '../core/agent/ollama';
-import { catalogModel, LLM_SUGGESTIONS, MULTIMODAL } from '../core/models/catalog';
+import { allModels, catalogModel, installedName, CUSTOM_PREFIX, customModelProblem, LLM_SUGGESTIONS, MULTIMODAL } from '../core/models/catalog';
 import { COMFY_FOLDERS, comfyModels, comfyStatus, DEFAULT_COMFYUI_URL, isHttpUrl, missingNodes, objectInfo, type ObjectInfo } from '../core/models/comfyui';
+import { engineCommand, waitReady, type Engine } from '../core/models/engines';
+import { start, type Running } from '../core/exec';
 import { downloadFile, ggufVariants, searchGguf } from '../core/models/huggingface';
 import { DEFAULT_PIPELINE, pipelineProblem, type PipelineConfig } from '../core/models/pipeline';
 import { DEFAULT_MODEL_REF, isValidRef, migrateModel, servedName, type ModelRef } from '../core/models/providers';
@@ -26,6 +28,7 @@ import { locked, trust, untrusted } from '../core/project/git';
 import { History, saveHistory, slugify } from '../core/project/history';
 import { ProjectRegistry } from '../core/project/registry';
 import { godotVersion, hasTemplate, installTemplates, outputFile, parsePresets, PLATFORMS, type Preset } from '../core/tools/export';
+import { deletePaths, movePath } from '../core/tools/files';
 import { findXvfb, Godot, parseErrors } from '../core/tools/godot';
 import { locateTools } from '../core/tools/locate';
 import { GameStream } from '../core/tools/stream';
@@ -55,6 +58,7 @@ export class Studio implements StudioApi {
   private building: { abort: AbortController } | null = null;
   private installing: { abort: AbortController; percent: number } | null = null;
   /** Téléchargements de modèles, en cours ou échoués (gardés pour montrer l'erreur). */
+  private readonly engines = new Map<Engine, Running>();
   private readonly downloads = new Map<string, { download: Download; abort: AbortController }>();
   private readonly autosaveTimer: NodeJS.Timeout;
 
@@ -91,14 +95,22 @@ export class Studio implements StudioApi {
     }
     if (settings.ollama?.url && !isOllamaUrl(settings.ollama.url)) throw new Error('Adresse d’Ollama invalide (http://hôte:port).');
     if (settings.comfyui?.url && !isHttpUrl(settings.comfyui.url)) throw new Error('Adresse de ComfyUI invalide (http://hôte:port).');
+    if (settings.comfyui?.dir && !existsSync(path.join(settings.comfyui.dir, 'main.py'))) throw new Error('Dossier de ComfyUI invalide : main.py introuvable.');
     if (settings.comfyui?.modelsDir && !existsSync(settings.comfyui.modelsDir)) throw new Error('Dossier models/ de ComfyUI introuvable.');
     if (settings.huggingface?.token !== undefined && !/^[\w-]*$/.test(settings.huggingface.token)) throw new Error('Jeton Hugging Face invalide.');
     if (settings.pipeline) {
-      const problem = pipelineProblem(settings.pipeline);
+      const problem = pipelineProblem(settings.pipeline, settings.customModels);
       if (problem) throw new Error(problem);
       const custom = Object.values(settings.pipeline.workflows ?? {}).filter((file): file is string => Boolean(file));
       const absent = custom.find((file) => !existsSync(file));
       if (absent) throw new Error(`Workflow ComfyUI introuvable : ${absent}`);
+    }
+    const seen = new Set<string>();
+    for (const model of settings.customModels ?? []) {
+      if (!model.id.startsWith(CUSTOM_PREFIX) || seen.has(model.id) || MULTIMODAL.some((builtin) => builtin.id === model.id)) throw new Error(`Identifiant de modèle invalide ou en double : ${model.id}`);
+      seen.add(model.id);
+      const problem = customModelProblem(model, this.readableWorkflow(model.workflow));
+      if (problem) throw new Error(`${model.label || model.id} : ${problem}`);
     }
     if (settings.libraryDir && !existsSync(settings.libraryDir)) throw new Error('Dossier bibliothèque introuvable.');
     const agents = settings.agents ?? [];
@@ -127,10 +139,27 @@ export class Studio implements StudioApi {
     };
   }
 
+  /** Chaque modèle local de la demande lit les images : sinon les outils ne renvoient que du texte. */
+  private async canSeeImages(settings: Settings, models: Record<string, string>, url: string): Promise<boolean> {
+    const local = [...new Set(Object.values(models).filter(isOllamaModel).map(ollamaName))];
+    if (local.length === 0) return true;
+    const inventory = await ollamaInventory(url).catch(() => []);
+    return local.every((name) => inventory.find((model) => model.name === name)?.vision === true);
+  }
+
+  private readableWorkflow(file: string): boolean {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+      return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
+    } catch {
+      return false;
+    }
+  }
+
   /** Workflow graphique à donner aux demandes, s'il est activé. */
   private pipelineConfig(settings: Settings): PipelineConfig | undefined {
     const pipeline = { ...DEFAULT_PIPELINE, ...settings.pipeline };
-    return pipeline.enabled ? { ...pipeline, comfyUrl: settings.comfyui?.url || DEFAULT_COMFYUI_URL } : undefined;
+    return pipeline.enabled ? { ...pipeline, comfyUrl: settings.comfyui?.url || DEFAULT_COMFYUI_URL, customModels: settings.customModels } : undefined;
   }
 
   // --- Modèles ----------------------------------------------------------
@@ -153,11 +182,11 @@ export class Studio implements StudioApi {
     ]);
     const local = this.localModels(settings.comfyui?.modelsDir);
     return {
-      ollama: { url: ollamaUrl, ...ollama },
-      comfyui: { url: comfyUrl, error: 'error' in comfy ? comfy.error : undefined, devices: comfy.devices, models: comfy.models, modelsDir: settings.comfyui?.modelsDir },
-      catalog: MULTIMODAL.map((model) => ({
+      ollama: { url: ollamaUrl, ...ollama, managed: this.engines.has('ollama') },
+      comfyui: { url: comfyUrl, error: 'error' in comfy ? comfy.error : undefined, devices: comfy.devices, models: comfy.models, modelsDir: settings.comfyui?.modelsDir, managed: this.engines.has('comfyui') },
+      catalog: allModels(settings.customModels).map((model) => ({
         ...model,
-        installed: model.files.every((file) => comfy.models[file.folder]?.includes(file.file) || local.has(`${file.folder}/${file.file}`)),
+        installed: model.files.every((file) => comfy.models[file.folder]?.includes(installedName(file)) || local.has(`${file.folder}/${installedName(file)}`)),
         missingNodes: comfy.info ? missingNodes(model.nodes, comfy.info) : [],
       })),
       suggestions: LLM_SUGGESTIONS,
@@ -224,9 +253,9 @@ export class Studio implements StudioApi {
   }
 
   async downloadCatalog(id: string): Promise<void> {
-    const model = catalogModel(id);
-    if (!model) throw new Error(`Modèle inconnu : ${id}`);
     const settings = await this.getSettings();
+    const model = catalogModel(id, settings.customModels);
+    if (!model) throw new Error(`Modèle inconnu : ${id}`);
     if (model.files.length === 0) {
       throw new Error(`${model.label} télécharge ses poids lui-même au premier usage : installez l’extension ${model.extension?.name ?? ''} dans ComfyUI.`);
     }
@@ -236,12 +265,39 @@ export class Studio implements StudioApi {
     const token = settings.huggingface?.token;
     this.track(`catalog:${id}`, model.label, async (progress, signal) => {
       for (const [index, file] of model.files.entries()) {
-        await downloadFile(file.repo, file.file, path.join(modelsDir, file.folder, path.basename(file.file)), {
+        await downloadFile(file.repo, file.file, path.join(modelsDir, file.folder, installedName(file)), {
           token, signal,
           onProgress: (fraction, status) => progress(fraction === null ? null : (index + fraction) / model.files.length, status),
         });
       }
     });
+  }
+
+  /** Démarre un moteur local ; sans effet s'il répond déjà. */
+  async startEngine(engine: Engine): Promise<void> {
+    if (this.engines.has(engine)) throw new Error('Ce moteur est déjà en cours de démarrage.');
+    const settings = await this.getSettings();
+    const url = engine === 'ollama' ? settings.ollama?.url || DEFAULT_OLLAMA_URL : settings.comfyui?.url || DEFAULT_COMFYUI_URL;
+    const probe = () => (engine === 'ollama' ? listOllamaModels(url, 1500) : comfyStatus(url));
+    if (await probe().then(() => true, () => false)) return;
+    const { command, args, cwd, env } = engineCommand(engine, url, { comfyDir: settings.comfyui?.dir, env: process.env });
+    // Pas de limite : le serveur doit vivre jusqu'à son arrêt.
+    const running = start(command, args, { cwd, env, timeoutMs: 2 ** 31 - 1 });
+    this.engines.set(engine, running);
+    void running.done.catch(() => undefined).finally(() => { if (this.engines.get(engine) === running) this.engines.delete(engine); });
+    try {
+      await waitReady(running, probe, engine === 'ollama' ? 'Ollama' : 'ComfyUI', engine === 'ollama' ? 15_000 : 90_000);
+    } catch (error) {
+      running.kill();
+      this.engines.delete(engine);
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`${command} introuvable : installez-le ou ajoutez-le au PATH.`, { cause: error });
+      throw error;
+    }
+  }
+
+  async stopEngine(engine: Engine): Promise<void> {
+    this.engines.get(engine)?.kill();
+    this.engines.delete(engine);
   }
 
   async cancelDownload(id: string): Promise<void> {
@@ -550,6 +606,42 @@ export class Studio implements StudioApi {
     await this.commit(project, `chore: édition de ${rel}`, rel);
   }
 
+  /** Renomme ou déplace un fichier ou un dossier, puis fait refaire l'import et la vérification à Godot. */
+  async movePath(from: string, to: string): Promise<void> {
+    const project = this.editable();
+    const { moved, updated, sources } = movePath(project.dir, from, to);
+    if (moved.length === 0) return;
+    if (updated.length) this.log(project, `Références mises à jour : ${updated.join(', ')}`);
+    this.emit({ type: 'files', projectId: project.id });
+    await this.commit(project, `chore: déplacement de ${from} vers ${to}`);
+    this.verifyAfterChange(project, sources);
+  }
+
+  /** Supprime des fichiers ou des dossiers du projet, puis fait refaire l'import et la vérification à Godot. */
+  async deletePaths(paths: string[]): Promise<void> {
+    const project = this.editable();
+    if (!Array.isArray(paths) || paths.some((item) => typeof item !== 'string')) throw new Error('Chemins invalides.');
+    const { deleted, errors } = deletePaths(project.dir, paths);
+    if (deleted.length) {
+      this.emit({ type: 'files', projectId: project.id });
+      await this.commit(project, `chore: suppression de ${paths.join(', ')}`);
+      this.verifyAfterChange(project, []);
+    }
+    if (errors.length) throw new Error(errors.join('\n'));
+  }
+
+  /** Le projet ouvert, si aucun agent n'est en train d'y écrire. */
+  private editable(): Project {
+    if (this.runs.size) throw new Error('Arrêtez l’agent avant de modifier les fichiers.');
+    return this.project();
+  }
+
+  /** Réimporte les fichiers déplacés puis vérifie le projet, sans bloquer l'interface. */
+  private verifyAfterChange(project: Project, reimport: string[]): void {
+    if (!existsSync(path.join(project.dir, 'project.godot'))) return;
+    void this.verify(project, reimport).catch((error: Error) => this.log(project, error.message));
+  }
+
   // --- Agents -----------------------------------------------------------
 
   private chatDir(project: Project, chat: string): string {
@@ -720,6 +812,7 @@ export class Studio implements StudioApi {
           ollama,
           efforts: Object.fromEntries(Object.keys(roster(settings.agents).roles).map((id) => [id, settings.efforts[id] || settings.effort])),
           pipeline: this.pipelineConfig(settings),
+          vision: await this.canSeeImages(settings, models, ollama.url),
           effort,
           maxBudgetUsd: settings.budgetUsd,
           abort,
@@ -731,6 +824,10 @@ export class Studio implements StudioApi {
           onEvent: (event) => {
             if (event.type === 'usage') {
               this.emit({ type: 'usage', projectId: project.id, chat, tokens: event.tokens, costUsd: event.costUsd });
+              return;
+            }
+            if (event.type === 'thinking') {
+              this.emit({ type: 'thinking', projectId: project.id, chat, role: event.role, text: event.text });
               return;
             }
             if (event.type === 'plan' && idea) updateIdea(project.dir, idea.id, { plan: event.plan });
@@ -960,12 +1057,18 @@ export class Studio implements StudioApi {
   }
 
   async check(): Promise<void> {
-    const project = this.project();
+    await this.verify(this.project(), []);
+  }
+
+  /** Import (forcé pour `reimport`) puis vérification des scripts, scènes et shaders. */
+  private async verify(project: Project, reimport: string[]): Promise<void> {
     if (this.checking) return;
     this.checking = true;
     await this.publishActivity();
     try {
-      const report = await new Godot((await this.toolPaths()).godot, project.dir).check();
+      const godot = new Godot((await this.toolPaths()).godot, project.dir);
+      if (reimport.length) await godot.reimport(reimport);
+      const report = await godot.check();
       this.log(project, report.ok ? 'Vérification : aucune erreur.' : report.errors.join('\n'));
     } finally {
       this.checking = false;
@@ -1219,6 +1322,7 @@ export class Studio implements StudioApi {
     this.abandonGame();
     await this.stopBuild();
     for (const { abort } of this.downloads.values()) abort.abort();
+    for (const running of this.engines.values()) running.kill();
     await this.autosave();
   }
 }

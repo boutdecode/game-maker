@@ -4,9 +4,9 @@
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { catalogModel, type ImageTo3d } from '../models/catalog';
+import { catalogModel, IMAGE_TO_3D, installedName, type ImageTo3d } from '../models/catalog';
 import { adaptWorkflow, fetchOutput, fillWorkflow, objectInfo, outputFiles, runWorkflow, uploadImage, type Workflow } from '../models/comfyui';
-import { SAMPLING, type PipelineConfig } from '../models/pipeline';
+import { samplingOf, type PipelineConfig } from '../models/pipeline';
 import { appRoot, resolveInside } from '../paths';
 import type { Blender } from './blender';
 
@@ -22,8 +22,7 @@ export interface Generated {
   notes: string[];
 }
 
-function loadWorkflow(custom: string | undefined, builtin: string): Workflow {
-  const file = custom || path.join(workflowsDir, builtin);
+function loadWorkflow(file: string): Workflow {
   try {
     return JSON.parse(readFileSync(file, 'utf8')) as Workflow;
   } catch (error) {
@@ -40,6 +39,13 @@ export class Generator {
     private readonly blender: Blender,
   ) {}
 
+  /** Workflow d'un modèle personnalisé, sinon celui fourni. */
+  private workflowOf(id: string, builtin: string): string {
+    const custom = this.config.customModels?.find((model) => model.id === id);
+    if (custom) return custom.workflow;
+    return path.join(workflowsDir, builtin);
+  }
+
   /** Remplit le workflow, l'accorde aux nœuds du serveur, l'exécute et rend ses fichiers. */
   private async run(template: Workflow, values: Record<string, string | number>, signal?: AbortSignal) {
     const url = this.config.comfyUrl;
@@ -54,11 +60,11 @@ export class Generator {
   async textToImage(prompt: string, output: string, options: { width: number; height: number; seed?: number }, signal?: AbortSignal): Promise<Generated> {
     const target = resolveInside(this.projectDir, output);
     const model = this.config.textToImage;
-    const checkpoint = this.config.checkpoint || catalogModel(model)?.files[0]?.file;
+    const checkpoint = this.config.checkpoint || (() => { const file = catalogModel(model, this.config.customModels)?.files[0]; return file && installedName(file); })();
     if (!checkpoint) throw new Error(`Aucun checkpoint pour ${model}.`);
-    const sampling = SAMPLING[model];
+    const sampling = samplingOf(model);
     const seed = options.seed ?? randomSeed();
-    const files = await this.run(loadWorkflow(this.config.workflows?.textToImage, 'text_to_image.json'), {
+    const files = await this.run(loadWorkflow(this.config.workflows?.textToImage || this.workflowOf(model, 'text_to_image.json')), {
       checkpoint, prompt, negative: sampling.negative, width: options.width, height: options.height,
       seed, steps: sampling.steps, cfg: sampling.cfg, sampler: sampling.sampler, scheduler: sampling.scheduler,
     }, signal);
@@ -72,9 +78,11 @@ export class Generator {
   async imageTo3d(image: string, output: string, options: { engine?: ImageTo3d; seed?: number }, signal?: AbortSignal): Promise<Generated> {
     const source = resolveInside(this.projectDir, image);
     const engine = options.engine ?? this.config.imageTo3d;
-    const custom = engine === this.config.imageTo3d ? this.config.workflows?.imageTo3d : undefined;
+    const custom = this.config.customModels?.some((model) => model.id === engine && model.step === 'image-to-3d');
+    if (!custom && !(IMAGE_TO_3D as readonly string[]).includes(engine)) throw new Error(`Moteur inconnu : ${engine}.`);
+    const override = engine === this.config.imageTo3d ? this.config.workflows?.imageTo3d : undefined;
     const uploaded = await uploadImage(this.config.comfyUrl, readFileSync(source), path.basename(source));
-    const files = await this.run(loadWorkflow(custom, `${engine}.json`), {
+    const files = await this.run(loadWorkflow(override || this.workflowOf(engine, `${engine}.json`)), {
       image: uploaded, seed: options.seed ?? randomSeed(),
     }, signal);
     const mesh = files.find((file) => MESH.test(file.filename));

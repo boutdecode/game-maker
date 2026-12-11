@@ -32,6 +32,8 @@ export interface OllamaModel {
   size: number;
   /** Sait appeler des outils : les agents ne travaillent qu'avec ces modèles. */
   tools: boolean;
+  /** Sait lire des images ; sans cela, une capture renvoyée à l'agent fait échouer la requête. */
+  vision: boolean;
   /** Famille, taille et quantisation, quand Ollama les donne : « qwen3 · 30.5B · Q4_K_M ». */
   detail: string;
 }
@@ -68,6 +70,8 @@ export async function ollamaInventory(url = DEFAULT_OLLAMA_URL, timeoutMs = 5000
     size: model.size ?? 0,
     // Une ancienne version d'Ollama ne déclare pas les capacités : on garde le modèle.
     tools: !model.capabilities || model.capabilities.includes('tools'),
+    // Capacités inconnues (ancien Ollama) : on suppose que non, le plus sûr.
+    vision: model.capabilities?.includes('vision') ?? false,
     detail: [model.details?.family, model.details?.parameter_size, model.details?.quantization_level].filter(Boolean).join(' · '),
   })).sort((a, b) => a.name.localeCompare(b.name));
 }

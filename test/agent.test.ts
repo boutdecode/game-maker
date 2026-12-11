@@ -102,6 +102,26 @@ describe('traduction des messages du SDK', () => {
   });
 });
 
+describe('raisonnement en direct', () => {
+  it('relaie les deltas de raisonnement, au rôle du sous-agent, et ignore le reste', async () => {
+    const { translator } = await import('../src/core/agent/session');
+    const events: AgentEvent[] = [];
+    const translate = translator('director', (event) => events.push(event));
+    const send = (message: unknown) => translate(message as Parameters<typeof translate>[0]);
+    const delta = (parent: string | null, delta: object) => ({ type: 'stream_event', parent_tool_use_id: parent, event: { type: 'content_block_delta', index: 0, delta } });
+    send({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'd1', name: 'Agent', input: { subagent_type: 'artist' } }] } });
+    send(delta(null, { type: 'thinking_delta', thinking: 'Je regarde' }));
+    send(delta('d1', { type: 'thinking_delta', thinking: ' le ciel' }));
+    send(delta(null, { type: 'text_delta', text: 'bonjour' }));
+    send(delta(null, { type: 'thinking_delta', thinking: '' }));
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } });
+    expect(events.slice(1)).toEqual([
+      { type: 'thinking', role: 'director', text: 'Je regarde' },
+      { type: 'thinking', role: 'artist', text: ' le ciel' },
+    ]);
+  });
+});
+
 describe('équipe d’agents', () => {
   it('pose des questions, propose un plan, et ne fait rien avant la validation', async () => {
     const { runRequest, readState } = await import('../src/core/agent/session');

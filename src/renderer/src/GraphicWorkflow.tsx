@@ -1,4 +1,4 @@
-import { IMAGE_TO_3D, MULTIMODAL, type ImageTo3d } from '../../core/models/catalog';
+import { allModels, IMAGE_TO_3D, type ImageTo3d, type PipelineStep } from '../../core/models/catalog';
 import { DEFAULT_PIPELINE, EXPORT_FORMATS, MAX_TRIANGLES, MIN_TRIANGLES, TEXT_TO_IMAGE, TEXTURE_SIZES, type ExportFormat, type TextToImage } from '../../core/models/pipeline';
 import type { ComfySettings, ModelsOverview, PipelineSettings, PsxOptions, Settings } from '../../shared/api';
 import { Pipeline } from './Pipeline';
@@ -43,6 +43,7 @@ export function GraphicWorkflow({ values, overview, refreshing, onChange, onSave
 
   const checkpoints = overview?.comfyui.models.checkpoints ?? [];
   const off = !pipeline.enabled;
+  const modelsOf = (step: PipelineStep) => allModels(values.customModels).filter((model) => model.step === step && (model.custom || (step === 'text-to-image' ? TEXT_TO_IMAGE : IMAGE_TO_3D).includes(model.id as never)));
 
   return (
     <div className="workflow">
@@ -66,6 +67,12 @@ export function GraphicWorkflow({ values, overview, refreshing, onChange, onSave
               <button type="button" disabled={refreshing} onClick={() => void onSave()}>{refreshing ? 'Lecture…' : 'Enregistrer et vérifier'}</button>
             </span>
           </label>
+          <label>Dossier de ComfyUI (celui de main.py, pour le démarrer depuis l’onglet Modèles)
+            <span className="row">
+              <input value={comfy.dir ?? ''} placeholder="Aucun : démarrage manuel" onChange={(e) => setComfy({ dir: e.target.value || undefined })} />
+              <button type="button" onClick={() => void window.gm.pickDirectory().then((dir) => dir && setComfy({ dir, ...(comfy.modelsDir ? {} : { modelsDir: `${dir}/models` }) }))}>Choisir…</button>
+            </span>
+          </label>
           <label>Dossier models/ de ComfyUI (pour y télécharger les poids depuis Game Maker)
             <span className="row">
               <input value={comfy.modelsDir ?? ''} placeholder="Aucun : téléchargement manuel" onChange={(e) => setComfy({ modelsDir: e.target.value || undefined })} />
@@ -80,11 +87,11 @@ export function GraphicWorkflow({ values, overview, refreshing, onChange, onSave
         </fieldset>
 
         <div className={off ? 'workflow-steps dimmed' : 'workflow-steps'}>
-          <Pipeline settings={pipeline} slots={{
+          <Pipeline settings={pipeline} customModels={values.customModels} slots={{
             text: (
               <>
                 <select aria-label="Modèle Text-to-Image" disabled={off} value={pipeline.textToImage} onChange={(e) => setPipeline({ textToImage: e.target.value as TextToImage })}>
-                  {TEXT_TO_IMAGE.map((id) => <option key={id} value={id}>{MULTIMODAL.find((model) => model.id === id)?.label ?? id}</option>)}
+                  {modelsOf('text-to-image').map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
                 </select>
                 <select aria-label="Checkpoint" disabled={off} value={pipeline.checkpoint ?? ''} onChange={(e) => setPipeline({ checkpoint: e.target.value || undefined })}>
                   <option value="">Checkpoint du catalogue</option>
@@ -102,9 +109,9 @@ export function GraphicWorkflow({ values, overview, refreshing, onChange, onSave
             mesh: (
               <>
                 <select aria-label="Moteur Image-to-3D" disabled={off} value={pipeline.imageTo3d} onChange={(e) => setPipeline({ imageTo3d: e.target.value as ImageTo3d })}>
-                  {IMAGE_TO_3D.map((id) => <option key={id} value={id}>{MULTIMODAL.find((model) => model.id === id)?.label ?? id}</option>)}
+                  {modelsOf('image-to-3d').map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
                 </select>
-                <span className="muted">{MULTIMODAL.find((model) => model.id === pipeline.imageTo3d)?.description}</span>
+                <span className="muted">{allModels(values.customModels).find((model) => model.id === pipeline.imageTo3d)?.description}</span>
                 <Readiness id={pipeline.imageTo3d} overview={overview} />
               </>
             ),

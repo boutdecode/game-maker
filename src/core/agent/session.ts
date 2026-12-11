@@ -60,7 +60,9 @@ export type AgentEvent =
   /** `durationMs` : durée de la demande ; `tokens` : tokens consommés, sous-agents compris. */
   | { type: 'done'; ok: boolean; costUsd: number; error?: string; context?: number; durationMs?: number; tokens?: number }
   /** Consommation de la demande en cours, sous-agents compris : `costUsd` est une estimation (voir pricing.ts). Non enregistré. */
-  | { type: 'usage'; tokens: number; costUsd: number };
+  | { type: 'usage'; tokens: number; costUsd: number }
+  /** Suite du raisonnement de l'agent, au fil de l'eau. Non enregistré. */
+  | { type: 'thinking'; role: RoleId; text: string };
 
 export interface Request {
   project: Project;
@@ -92,6 +94,8 @@ export interface Request {
   efforts?: Partial<Record<RoleId, Effort>>;
   /** Workflow graphique activé (ComfyUI) : le Graphiste et le chat direct en reçoivent les outils. */
   pipeline?: PipelineConfig;
+  /** Les modèles de la demande lisent les images ; faux : les outils ne renvoient que du texte. */
+  vision?: boolean;
   /** Effort choisi pour cette demande seulement : il remplace celui de chaque rôle. */
   effort?: Effort;
   maxBudgetUsd?: number;
@@ -376,6 +380,9 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     cwd: project.dir,
     model,
     effort: effortOf(request, mainRole),
+    // Le raisonnement résumé, diffusé au fil de l'eau pour la modale « Voir tâche en cours ».
+    thinking: { type: 'adaptive', display: 'summarized' },
+    includePartialMessages: true,
     // Sans réglages chargés (settingSources vide), seule cette surcouche s'applique.
     settings: { autoCompactWindow: request.compactWindow ?? COMPACT_WINDOW },
     // Le chat direct garde la consigne du CLI, complétée par le projet.
@@ -401,6 +408,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
         },
         onDispose: dispose,
         pipeline: generative ? request.pipeline : undefined,
+        images: request.vision !== false,
         signal: request.abort?.signal,
       }),
     },
@@ -448,6 +456,14 @@ export function translator(mainRole: RoleId, onEvent: (event: AgentEvent) => voi
   /** Outils montrés, dont on attend le résultat. */
   const shown = new Set<string>();
   return (message: SDKMessage) => {
+    if (message.type === 'stream_event') {
+      const { event } = message;
+      if (event.type === 'content_block_delta' && event.delta.type === 'thinking_delta' && event.delta.thinking) {
+        const parent = message.parent_tool_use_id;
+        onEvent({ type: 'thinking', role: (parent ? delegations.get(parent) : undefined) ?? mainRole, text: event.delta.thinking });
+      }
+      return;
+    }
     if (message.type !== 'assistant' && message.type !== 'user') return;
     const parent = message.parent_tool_use_id;
     const role = (parent ? delegations.get(parent) : undefined) ?? mainRole;

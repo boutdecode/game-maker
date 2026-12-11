@@ -4,6 +4,7 @@ import math
 import os
 import tempfile
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
@@ -95,6 +96,25 @@ def _frame(scene):
     return (low + high) / 2, max((high - low).length / 2, 0.01)
 
 
+def _quality(mesh, obj):
+    """Défauts repérables d'un maillage : arêtes non manifold, normales inversées, échelle non appliquée."""
+    found = {}
+    scale = [round(v, 4) for v in obj.matrix_world.to_scale()]
+    if any(abs(v - 1) > 1e-3 for v in scale):
+        found["scale"] = scale
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(mesh)
+        open_edges = sum(1 for e in bm.edges if not e.is_manifold)
+        if open_edges:
+            found["nonManifold"] = open_edges
+        elif bm.faces and bm.calc_volume(signed=True) < 0:
+            found["flipped"] = True
+    finally:
+        bm.free()
+    return found
+
+
 def stats(scene=None):
     """Ce qu'il faut savoir d'un modèle sans le regarder : tailles, géométrie, matériaux, animations."""
     scene = scene or bpy.context.scene
@@ -108,6 +128,7 @@ def stats(scene=None):
             mesh = obj.evaluated_get(depsgraph).to_mesh()
             mesh.calc_loop_triangles()
             entry["vertices"], entry["triangles"] = len(mesh.vertices), len(mesh.loop_triangles)
+            entry.update(_quality(mesh, obj))
             vertices += entry["vertices"]
             triangles += entry["triangles"]
             obj.evaluated_get(depsgraph).to_mesh_clear()

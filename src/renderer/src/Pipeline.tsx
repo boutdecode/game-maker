@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { MULTIMODAL } from '../../core/models/catalog';
+import { allModels } from '../../core/models/catalog';
+import type { CustomModel } from '../../core/models/catalog';
 import type { PipelineSettings } from '../../shared/api';
 
 export type StepId = 'prompt' | 'text' | 'reference' | 'mesh' | 'psx' | 'export';
@@ -11,7 +12,7 @@ export const STEP_OF_TOOL: Record<string, StepId> = {
   psx_process: 'psx',
 };
 
-const label = (id: string) => MULTIMODAL.find((model) => model.id === id)?.label ?? id;
+const label = (id: string, custom?: CustomModel[]) => allModels(custom).find((model) => model.id === id)?.label ?? id;
 
 function Icon({ kind }: { kind: 'image' | 'image-plus' | 'cube' }) {
   return (
@@ -35,6 +36,8 @@ function Icon({ kind }: { kind: 'image' | 'image-plus' | 'cube' }) {
 
 interface Props {
   settings: PipelineSettings;
+  /** Modèles personnalisés, pour afficher leur nom. */
+  customModels?: CustomModel[];
   /** Source de l'image : générée (text) ou fournie (reference) ; l'autre branche est atténuée. */
   source?: 'text' | 'reference';
   /** Étape en cours, puis étapes terminées : suivi d'une génération. */
@@ -45,7 +48,7 @@ interface Props {
 }
 
 /** Schéma du workflow graphique : Prompt → Text-to-Image | Image de référence → Image-to-3D → PSX → Export. */
-export function Pipeline({ settings, source, active, done, slots = {} }: Props) {
+export function Pipeline({ settings, customModels, source, active, done, slots = {} }: Props) {
   const state = (id: StepId) => [
     'step',
     active === id ? 'active' : '',
@@ -68,11 +71,11 @@ export function Pipeline({ settings, source, active, done, slots = {} }: Props) 
       {step('prompt', 'Prompt textuel', 'Description de l’objet ou du personnage')}
       {arrow('a1')}
       <div className="branches">
-        {step('text', 'Text-to-Image', label(settings.textToImage), 'image')}
+        {step('text', 'Text-to-Image', label(settings.textToImage, customModels), 'image')}
         {step('reference', 'Image de référence', settings.reference ? 'Image fournie' : 'Désactivée', 'image-plus')}
       </div>
       {arrow('a2')}
-      {step('mesh', 'Image-to-3D', label(settings.imageTo3d))}
+      {step('mesh', 'Image-to-3D', label(settings.imageTo3d, customModels))}
       {arrow('a3')}
       {step('psx', 'Blender – Traitement PSX',
         `Décimation (${psx.triangles} triangles)${psx.uv ? ', UV' : ''}, textures ${psx.textureSize} px${psx.vertexColors ? ', vertex colors' : ''}`)}

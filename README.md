@@ -44,7 +44,7 @@ npm start          # compile puis lance l'application
 npm run dev        # mode développement, avec rechargement
 ```
 
-Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et éditeur, bibliothèque partagée, tâches, aperçu 3D / image / son, console, et le chat avec le chef de projet ou un rôle. Les assets se glissent dans la fenêtre. Une image collée (Ctrl+V) ou glissée dans le champ de demande est enregistrée dans `.gamemaker/attachments/` et citée avec `@` : l'agent la regarde. **Réglages**, en quatre onglets : **Général** (dossier bibliothèque, budget, compaction, chemins des outils), **Agents** (agents personnalisés, voir plus bas), **Modèles** (fournisseur, modèle et effort par agent, modèles installés et téléchargements) et **Workflow graphique** (génération 3D par ComfyUI, voir plus bas). **Ouvrir ▾** ouvre le projet dans Godot ou son dossier.
+Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et éditeur, bibliothèque partagée, tâches, aperçu 3D / image / son, console, et le chat avec le chef de projet ou un rôle. Les assets se glissent dans la fenêtre. Dans l'arbre **Fichiers**, le clic droit renomme, déplace ou supprime un fichier ou un dossier (le glisser-déposer sur un dossier le déplace) : les `.import` et `.uid` suivent, les références `res://` des scènes et scripts sont corrigées, le changement est commité, puis Godot refait l'import et la vérification. Impossible pendant qu'un agent travaille. Une image collée (Ctrl+V) ou glissée dans le champ de demande est enregistrée dans `.gamemaker/attachments/` et citée avec `@` : l'agent la regarde. **Réglages**, en quatre onglets : **Général** (dossier bibliothèque, budget, compaction, chemins des outils), **Agents** (agents personnalisés, voir plus bas), **Modèles** (fournisseur, modèle et effort par agent, modèles installés et téléchargements) et **Workflow graphique** (génération 3D par ComfyUI, voir plus bas). **Ouvrir ▾** ouvre le projet dans Godot ou son dossier.
 
 ### Accès depuis un autre ordinateur
 
@@ -153,7 +153,7 @@ L'onglet **Modèles** des Réglages règle, pour chaque agent et par défaut, un
 
 Seuls les modèles qui savent appeler des outils conviennent aux agents ; les autres sont signalés. Un modèle local ne coûte rien. Lancez Ollama avec `OLLAMA_CONTEXT_LENGTH=65536` (au moins 32768), sinon l'agent perd ses consignes.
 
-Onglet **Télécharger** : un nom Ollama (`qwen3:8b`), une recherche dans les dépôts GGUF de Hugging Face avec choix de la quantisation, et le catalogue de la génération multimodale (FLUX, SDXL, Stable Fast 3D, TRELLIS, TripoSR). L'avancement s'affiche et un téléchargement s'annule. Le jeton Hugging Face sert aux modèles soumis à licence ; il est gardé dans les réglages de Game Maker et n'est envoyé qu'à huggingface.co.
+Onglet **Télécharger** : un nom Ollama (`qwen3:8b`), une recherche dans les dépôts GGUF de Hugging Face avec choix de la quantisation, et le catalogue de la génération multimodale (FLUX, SDXL, Stable Fast 3D, TRELLIS, Hunyuan3D 2, TripoSR). **Ajouter un modèle** déclare le vôtre (étape, dépôt et fichier Hugging Face, extension ComfyUI, workflow JSON au format API pouvant contenir `{{image}}`, `{{seed}}`, `{{prompt}}`, `{{checkpoint}}`) ; il rejoint les listes du workflow graphique. L'avancement s'affiche et un téléchargement s'annule. Le jeton Hugging Face sert aux modèles soumis à licence ; il est gardé dans les réglages de Game Maker et n'est envoyé qu'à huggingface.co.
 
 Les réglages d'avant cette version (`claude-…`, `ollama/<nom>`) sont repris automatiquement.
 
@@ -163,11 +163,11 @@ Désactivé par défaut : le Graphiste crée alors ses modèles 3D avec Blender 
 
 1. **Prompt textuel** : description de l'objet ou du personnage.
 2. **Text-to-Image** (FLUX schnell ou SDXL), ou une **image de référence** fournie.
-3. **Image-to-3D** : Stable Fast 3D, TRELLIS ou TripoSR.
+3. **Image-to-3D** : Stable Fast 3D, TRELLIS, Hunyuan3D 2 (nœuds natifs de ComfyUI, sans extension), TripoSR ou un modèle personnalisé.
 4. **Blender, traitement PSX** : décimation jusqu'au budget de triangles, dépliage UV si absent, textures basse résolution filtrées au plus proche, couleurs aux sommets.
 5. **Export GLB ou glTF** pour Godot.
 
-Les étapes 2 et 3 tournent sur un serveur [ComfyUI](https://github.com/comfyanonymous/ComfyUI) (PyTorch, GPU conseillé), local ou sur une autre machine : renseignez son adresse (`http://127.0.0.1:8188` par défaut). Pour télécharger les poids depuis Game Maker, indiquez aussi le dossier `models/` de ComfyUI, s'il est sur la même machine. Text-to-Image n'utilise que des nœuds de base ; chaque moteur 3D demande son extension ComfyUI : [stable-fast-3d](https://github.com/Stability-AI/stable-fast-3d), [ComfyUI-SimpleTrellis2](https://github.com/starsFriday/ComfyUI-SimpleTrellis2) ou [ComfyUI-Flowty-TripoSR](https://github.com/flowtyone/ComfyUI-Flowty-TripoSR). L'onglet indique les nœuds manquants.
+Les étapes 2 et 3 tournent sur un serveur [ComfyUI](https://github.com/comfyanonymous/ComfyUI) (PyTorch, GPU conseillé), local ou sur une autre machine : renseignez son adresse (`http://127.0.0.1:8188` par défaut). Si ComfyUI ou Ollama est sur cette machine, le bouton **Démarrer** de l'onglet Modèles les lance (pour ComfyUI, indiquez son dossier d'installation) et **Arrêter** coupe ce que Game Maker a lancé ; ils sont aussi arrêtés à la fermeture. Pour télécharger les poids depuis Game Maker, indiquez aussi le dossier `models/` de ComfyUI, s'il est sur la même machine. Text-to-Image n'utilise que des nœuds de base ; chaque moteur 3D demande son extension ComfyUI : [stable-fast-3d](https://github.com/Stability-AI/stable-fast-3d), [ComfyUI-SimpleTrellis2](https://github.com/starsFriday/ComfyUI-SimpleTrellis2) ou [ComfyUI-Flowty-TripoSR](https://github.com/flowtyone/ComfyUI-Flowty-TripoSR). L'onglet indique les nœuds manquants.
 
 Les workflows fournis sont dans `src/core/tools/comfyui/`. Ceux des extensions 3D suivent leur documentation, sans avoir été essayés sur un vrai serveur : si l'un échoue, exportez de ComfyUI un workflow qui marche (format API) et donnez son chemin dans **Workflows ComfyUI personnalisés**. Les marqueurs `{{prompt}}`, `{{seed}}`, `{{image}}`… y sont remplacés, et les entrées absentes prennent leur valeur par défaut.
 

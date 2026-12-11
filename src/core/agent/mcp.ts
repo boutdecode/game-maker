@@ -42,6 +42,8 @@ export interface StudioOptions {
   onDispose?: (dispose: () => Promise<void>) => void;
   /** Workflow graphique activé : ses outils (ComfyUI puis Blender) sont offerts. */
   pipeline?: PipelineConfig;
+  /** Renvoie les images à l'agent (défaut) ; faux, il n'a que du texte (modèle local sans vision). */
+  images?: boolean;
   /** Interrompt une génération ComfyUI en cours avec la demande. */
   signal?: AbortSignal;
 }
@@ -93,12 +95,14 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
 /** Une erreur en entraîne souvent des dizaines d'autres : les premières suffisent. */
 const MAX_ERRORS = 30;
 
-export function studioServer(projectDir: string, paths: ToolPaths, { library, planning, summarize, capture, onDispose, pipeline, signal }: StudioOptions = {}) {
+export function studioServer(projectDir: string, paths: ToolPaths, { library, planning, summarize, capture, onDispose, pipeline, images = true, signal }: StudioOptions = {}) {
   const godot = new Godot(paths.godot, projectDir);
   const blender = new Blender(paths.blender, projectDir);
 
   const say = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], isError });
 
+  /** Image à joindre à une réponse ; vide si le modèle ne sait pas la lire (le fichier reste dans les captures). */
+  const picture = (file: string): Content[] => (images ? [{ type: 'image', data: readFileSync(resolveInside(projectDir, file)).toString('base64'), mimeType: 'image/png' }] : []);
   const exists = (file: string) => existsSync(resolveInside(projectDir, file));
   // Une image restée d'un essai précédent ne doit pas passer pour le résultat du suivant.
   const forget = (file: string) => rmSync(resolveInside(projectDir, file), { force: true });
@@ -116,13 +120,13 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
     // Même avec des erreurs de script, l'image obtenue reste utile à regarder.
     for (const { tool, image, kind, label } of shots) {
       if (!image || !exists(image)) continue;
-      content.push({ type: 'image', data: readFileSync(resolveInside(projectDir, image)).toString('base64'), mimeType: 'image/png' });
+      content.push(...picture(image));
       capture?.(image, kind, result.ok ? label : `${label} (avec erreurs)`, tool);
     }
     return { content, isError: !result.ok };
   };
-  const modelReport = (result: ModelReport, shot?: Shot) =>
-    report(result, shot ? [shot] : [], result.stats ? `${formatStats(result.stats)}\n\n` : '');
+  const modelReport = (result: ModelReport, shot?: Shot, budget?: number) =>
+    report(result, shot ? [shot] : [], result.stats ? `${formatStats(result.stats, budget)}\n\n` : '');
   /** Compte rendu d'un scénario : une ligne par étape, les erreurs, puis les captures. */
   const played = (result: PlayReport, tool: string) => {
     const steps = result.steps.map((line, index) => `${index + 1}. ${line}`).join('\n');
@@ -135,7 +139,7 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
     const content: Content[] = [{ type: 'text', text }];
     for (const shot of result.shots) {
       if (!exists(shot.file)) continue;
-      content.push({ type: 'image', data: readFileSync(resolveInside(projectDir, shot.file)).toString('base64'), mimeType: 'image/png' });
+      content.push(...picture(shot.file));
       capture?.(shot.file, 'game', shot.label, tool);
     }
     return { content, isError: !result.ok };
@@ -203,7 +207,7 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
   const imageOf = (file: string, kind: CaptureKind, label: string, tool: string): Content[] => {
     if (!exists(file)) return [];
     capture?.(file, kind, label, tool);
-    return [{ type: 'image', data: readFileSync(resolveInside(projectDir, file)).toString('base64'), mimeType: 'image/png' }];
+    return picture(file);
   };
   const pipelineTools = generator && pipeline ? [
     tool('text_to_image', 'Workflow graphique, étape 1 : génère une image avec ComfyUI (FLUX ou SDXL) à partir d’une description, et la renvoie. '
@@ -218,14 +222,14 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
       guarded(async ({ prompt, output, width, height, seed }) => {
         forget(output);
         const generated = await generator.textToImage(prompt, output, { width, height, seed }, signal);
-        return { content: [{ type: 'text' as const, text: `Image : ${generated.file}\n${generated.notes.join('\n')}` }, ...imageOf(output, 'image', output, 'text_to_image')], isError: false };
+        return { content: [{ type: 'text' as const, text: `Image : ${generated.file}\n${generated.notes.join('\n')}${images ? '' : '\nL’image n’est pas jointe : ton modèle ne lit pas les images. Continue avec ce fichier sans la regarder.'}` }, ...imageOf(output, 'image', output, 'text_to_image')], isError: false };
       })),
-    tool('image_to_3d', 'Workflow graphique, étape 2 : reconstruit un modèle 3D texturé à partir d’une image du projet (ComfyUI : Stable Fast 3D, TRELLIS ou TripoSR), '
+    tool('image_to_3d', 'Workflow graphique, étape 2 : reconstruit un modèle 3D texturé à partir d’une image du projet (ComfyUI : Stable Fast 3D, TRELLIS, Hunyuan3D, TripoSR ou un modèle personnalisé), '
       + 'puis renvoie ses statistiques et un aperçu. Le résultat est lourd : passe-le ensuite à psx_process.',
       {
         image: z.string().regex(/\.(png|jpe?g|webp)$/i, 'attendu : une image .png, .jpg ou .webp du projet'),
         output: under('assets/source/models/', 'glb'),
-        engine: z.enum(IMAGE_TO_3D).optional().describe(`Moteur ; par défaut celui des réglages (${pipeline.imageTo3d})`),
+        engine: z.string().optional().describe(`Moteur (${[...IMAGE_TO_3D, ...(pipeline.customModels ?? []).filter((model) => model.step === 'image-to-3d').map((model) => model.id)].join(', ')}) ; par défaut celui des réglages (${pipeline.imageTo3d})`),
         seed: z.number().int().min(0).optional(),
       },
       guarded(async ({ image, output, engine, seed }) => {
@@ -345,16 +349,16 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
         })),
       tool('blender_preview', 'Rend une image d’un modèle (.gltf, .glb, .fbx, .blend) du projet, avec ses statistiques (taille, triangles, matériaux, animations). '
         + 'Sans vue, une image de trois quarts ; avec des vues, une planche rangée de gauche à droite puis de haut en bas, dans l’ordre donné. L’avant du modèle regarde -Y.',
-        { model: z.string(), views: z.array(z.enum(VIEWS)).max(6).default([]) },
-        ({ model, views }) => inTurn(async () => {
+        { model: z.string(), views: z.array(z.enum(VIEWS)).max(6).default([]), budget: z.number().int().positive().optional() },
+        ({ model, views, budget }) => inTurn(async () => {
           const output = '.godot/gamemaker/preview.png';
           forget(output);
           const label = views.length ? `${model} (${views.join(', ')})` : model;
-          return modelReport(await blender.preview(model, output, views), { tool: 'blender_preview', image: output, kind: 'model', label });
+          return modelReport(await blender.preview(model, output, views), { tool: 'blender_preview', image: output, kind: 'model', label }, budget);
         })),
-      tool('blender_inspect', 'Statistiques d’un modèle (.gltf, .glb, .fbx, .blend) sans rendu : taille et emprise (Z vers le haut), triangles, objets, matériaux, textures, os, animations.',
-        { model: z.string() },
-        ({ model }) => inTurn(async () => modelReport(await blender.inspect(model)))),
+      tool('blender_inspect', 'Statistiques d’un modèle (.gltf, .glb, .fbx, .blend) sans rendu : taille et emprise (Z vers le haut), triangles, objets, matériaux, textures, os, animations. Signale aussi les défauts (arêtes non manifold, normales inversées, échelle non appliquée, origine hors de la base) et, si `budget` est donné, un dépassement de triangles.',
+        { model: z.string(), budget: z.number().int().positive().optional() },
+        ({ model, budget }) => inTurn(async () => modelReport(await blender.inspect(model), undefined, budget))),
       tool('image_build', 'Exécute un script numpy qui calcule un PNG avec save(pixels), et renvoie son aperçu.',
         {
           script: under('assets/source/images/', 'py'),

@@ -3,6 +3,9 @@
  * multimodale du workflow graphique) et suggestions de LLM pour Ollama.
  */
 
+import path from 'node:path';
+import { COMFY_FOLDERS } from './comfyui';
+
 export type PipelineStep = 'text-to-image' | 'image-to-3d';
 
 export interface CatalogFile {
@@ -25,7 +28,19 @@ export interface CatalogModel {
   extension?: { name: string; url: string };
   /** Licence à accepter sur Hugging Face : un jeton est nécessaire. */
   gated: boolean;
+  /** Workflow ComfyUI (format API) d'un modèle personnalisé ; les modèles du catalogue ont le leur, fourni. */
+  workflow?: string;
+  /** Modèle ajouté par l'utilisateur. */
+  custom?: boolean;
 }
+
+/** Nom du fichier tel qu'écrit dans models/ : à plat, sans le sous-dossier du dépôt. */
+export const installedName = (file: CatalogFile): string => path.basename(file.file);
+
+/** Modèle déclaré par l'utilisateur : son workflow est obligatoire. */
+export type CustomModel = CatalogModel & { custom: true; workflow: string };
+
+export const CUSTOM_PREFIX = 'custom-';
 
 export const MULTIMODAL: CatalogModel[] = [
   {
@@ -67,6 +82,15 @@ export const MULTIMODAL: CatalogModel[] = [
     gated: false,
   },
   {
+    id: 'hunyuan3d-2',
+    label: 'Hunyuan3D 2.0',
+    step: 'image-to-3d',
+    description: 'Géométrie détaillée (Tencent), nœuds natifs de ComfyUI récent. Maillage sans texture : Blender colore ensuite. ~5 Go, 12 Go de VRAM conseillés.',
+    files: [{ repo: 'Comfy-Org/hunyuan3D_2.0_repackaged', file: 'split_files/hunyuan3d-dit-v2_fp16.safetensors', folder: 'checkpoints' }],
+    nodes: ['LoadImage', 'ImageOnlyCheckpointLoader', 'CLIPVisionEncode', 'Hunyuan3Dv2Conditioning', 'ModelSamplingAuraFlow', 'EmptyLatentHunyuan3Dv2', 'KSampler', 'VAEDecodeHunyuan3D', 'VoxelToMesh', 'SaveGLB'],
+    gated: false,
+  },
+  {
     id: 'triposr',
     label: 'TripoSR',
     step: 'image-to-3d',
@@ -78,8 +102,9 @@ export const MULTIMODAL: CatalogModel[] = [
   },
 ];
 
-export const IMAGE_TO_3D = ['sf3d', 'trellis', 'triposr'] as const;
-export type ImageTo3d = (typeof IMAGE_TO_3D)[number];
+/** Moteurs intégrés ; les modèles personnalisés s'y ajoutent (identifiants « custom-… »). */
+export const IMAGE_TO_3D = ['sf3d', 'trellis', 'hunyuan3d-2', 'triposr'] as const;
+export type ImageTo3d = string;
 
 /** LLM proposés dans l'écran Modèles : capables d'appeler des outils. */
 export const LLM_SUGGESTIONS = [
@@ -89,4 +114,20 @@ export const LLM_SUGGESTIONS = [
   { name: 'hf.co/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_K_M', description: 'Le même Qwen coder, depuis Hugging Face' },
 ];
 
-export const catalogModel = (id: string): CatalogModel | undefined => MULTIMODAL.find((model) => model.id === id);
+export const allModels = (custom: readonly CustomModel[] = []): CatalogModel[] => [...MULTIMODAL, ...custom];
+
+export const catalogModel = (id: string, custom: readonly CustomModel[] = []): CatalogModel | undefined => allModels(custom).find((model) => model.id === id);
+
+/** Problème d'un modèle personnalisé, ou null. `workflowOk` : le fichier existe et est un JSON d'objet. */
+export function customModelProblem(model: CustomModel, workflowOk: boolean): string | null {
+  if (!model.label.trim()) return 'Donnez un nom au modèle.';
+  if (model.step !== 'text-to-image' && model.step !== 'image-to-3d') return 'Étape inconnue.';
+  if (!workflowOk) return 'Workflow illisible : attendu un fichier JSON au format API de ComfyUI.';
+  for (const file of model.files) {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(file.repo)) return `Dépôt invalide : « organisation/nom » attendu (${file.repo}).`;
+    if (!file.file || file.file.split('/').includes('..') || file.file.startsWith('/')) return `Nom de fichier invalide : ${file.file}.`;
+    if (!(COMFY_FOLDERS as readonly string[]).includes(file.folder)) return `Dossier models/ inconnu : ${file.folder}.`;
+  }
+  if (model.extension && !/^https?:\/\//.test(model.extension.url)) return 'L’adresse de l’extension doit être http(s).';
+  return null;
+}

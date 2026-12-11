@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { EFFORTS, roster } from '../../core/agent/roles';
 import { CLAUDE_MODELS, HF_HOST, PROVIDERS, refOfOllamaTag } from '../../core/models/providers';
 import type { Activity, Effort, GgufVariant, HfRepo, ModelRef, ModelsOverview, Provider, RoleId, Settings } from '../../shared/api';
+import { COMFY_FOLDERS } from '../../core/models/comfyui';
+import type { CustomModel, PipelineStep } from '../../core/models/catalog';
+import { CUSTOM_PREFIX } from '../../core/models/catalog';
 import { formatBytes } from './util';
 
 const OLLAMA_URL = 'http://localhost:11434';
@@ -18,7 +21,7 @@ const ENGINES = [
     id: 'comfyui',
     title: 'PyTorch / ComfyUI',
     kind: 'Génération multimodale',
-    uses: ['FLUX / SDXL pour les images', 'TRELLIS pour la 3D', 'Stable Fast 3D pour la 3D', 'TripoSR pour la reconstruction', 'Blender pour le traitement des meshes'],
+    uses: ['FLUX / SDXL pour les images', 'TRELLIS, Hunyuan3D et Stable Fast 3D pour la 3D', 'TripoSR pour la reconstruction', 'Blender pour le traitement des meshes'],
   },
 ] as const;
 
@@ -42,6 +45,18 @@ interface Props {
 
 /** Onglet des Réglages : fournisseurs, choix du modèle par agent, modèles installés et téléchargements. */
 export function Models({ values, overview, activity, section, onSection, onChange, onSave, onRefresh, onWorkflow, onError }: Props) {
+  const [starting, setStarting] = useState<string | null>(null);
+  const run = async (engine: 'ollama' | 'comfyui', action: 'start' | 'stop') => {
+    setStarting(engine);
+    try {
+      await (action === 'start' ? window.gm.startEngine(engine) : window.gm.stopEngine(engine));
+    } catch (error) {
+      onError(error);
+    } finally {
+      setStarting(null);
+      onRefresh();
+    }
+  };
   return (
     <div className="models">
       <div className="engines">
@@ -63,6 +78,12 @@ export function Models({ values, overview, activity, section, onSection, onChang
                 <div className="row">
                   <code>{overview?.comfyui.url ?? '…'}</code>
                   <button type="button" onClick={onWorkflow}>Workflow graphique…</button>
+                </div>
+              )}
+              {overview && (error || (engine.id === 'ollama' ? overview.ollama.managed : overview.comfyui.managed)) && (
+                <div className="row">
+                  {error && <button type="button" disabled={starting !== null} onClick={() => void run(engine.id, 'start')}>{starting === engine.id ? 'Démarrage…' : 'Démarrer'}</button>}
+                  {!error && <button type="button" disabled={starting !== null} onClick={() => void run(engine.id, 'stop')}>Arrêter</button>}
                 </div>
               )}
               <span className={!overview ? 'muted' : error ? 'warning' : 'good'}>
@@ -335,10 +356,12 @@ function Downloads({ values, overview, activity, onChange, onSaveToken, onError 
       <section>
         <h3>Génération multimodale (ComfyUI)</h3>
         {!overview?.comfyui.modelsDir && <p className="muted">Renseignez le dossier models/ de ComfyUI dans l’onglet « Workflow graphique » pour y télécharger les poids.</p>}
+        <AddModel values={values} onChange={onChange} />
         <div className="catalog">
           {overview?.catalog.map((model) => (
             <div key={model.id} className="catalog-entry">
               <strong>{model.label}</strong>
+              {model.custom && <span className="badge">Personnalisé</span>}
               <span className="badge">{model.step === 'text-to-image' ? 'Text-to-Image' : 'Image-to-3D'}</span>
               <span className="muted">{model.description}</span>
               {model.extension && (
@@ -360,6 +383,71 @@ function Downloads({ values, overview, activity, onChange, onSaveToken, onError 
           ))}
         </div>
       </section>
+    </div>
+  );
+}
+
+/** Formulaire d'un modèle multimodal personnalisé ; l'ajout est enregistré avec les réglages. */
+function AddModel({ values, onChange }: { values: Settings; onChange: (patch: Partial<Settings>) => void }) {
+  const empty = { label: '', step: 'image-to-3d' as PipelineStep, repo: '', file: '', folder: 'checkpoints', workflow: '', description: '', extensionName: '', extensionUrl: '', gated: false };
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState(empty);
+  const set = (patch: Partial<typeof empty>) => setForm((current) => ({ ...current, ...patch }));
+  const models = values.customModels ?? [];
+
+  const add = () => {
+    const slug = form.label.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'modele';
+    let id = CUSTOM_PREFIX + slug;
+    for (let n = 2; models.some((model) => model.id === id); n++) id = `${CUSTOM_PREFIX}${slug}-${n}`;
+    const model: CustomModel = {
+      id, custom: true, label: form.label.trim(), step: form.step, description: form.description.trim() || 'Modèle personnalisé.',
+      files: form.repo.trim() && form.file.trim() ? [{ repo: form.repo.trim(), file: form.file.trim(), folder: form.folder }] : [],
+      nodes: [], gated: form.gated, workflow: form.workflow.trim(),
+      extension: form.extensionUrl.trim() ? { name: form.extensionName.trim() || form.extensionUrl.trim(), url: form.extensionUrl.trim() } : undefined,
+    };
+    onChange({ customModels: [...models, model] });
+    setForm(empty);
+    setOpen(false);
+  };
+
+  return (
+    <div className="custom-models">
+      {models.map((model) => (
+        <div key={model.id} className="row">
+          <code>{model.id}</code><span className="muted">{model.label}</span>
+          <button type="button" className="link" onClick={() => onChange({ customModels: models.filter((other) => other.id !== model.id) })}>Retirer</button>
+        </div>
+      ))}
+      {models.length > 0 && <p className="muted">Enregistrez les réglages pour que les modifications s’appliquent.</p>}
+      {!open ? <button type="button" onClick={() => setOpen(true)}>Ajouter un modèle</button> : (
+        <fieldset>
+          <legend>Nouveau modèle</legend>
+          <label>Nom<input value={form.label} onChange={(e) => set({ label: e.target.value })} /></label>
+          <label>Étape
+            <select value={form.step} onChange={(e) => set({ step: e.target.value as PipelineStep })}>
+              <option value="image-to-3d">Image-to-3D</option>
+              <option value="text-to-image">Text-to-Image</option>
+            </select>
+          </label>
+          <label>Workflow ComfyUI (JSON au format API, sur la machine de Game Maker)
+            <input value={form.workflow} placeholder="/chemin/workflow.json" onChange={(e) => set({ workflow: e.target.value })} />
+          </label>
+          <span className="muted">Le workflow peut contenir {'{{image}}'}, {'{{seed}}'}, {'{{prompt}}'}, {'{{checkpoint}}'}…</span>
+          <label>Dépôt Hugging Face des poids (optionnel)<input value={form.repo} placeholder="organisation/depot" onChange={(e) => set({ repo: e.target.value })} /></label>
+          <label>Fichier dans le dépôt<input value={form.file} placeholder="model.safetensors" onChange={(e) => set({ file: e.target.value })} /></label>
+          <label>Dossier de models/
+            <select value={form.folder} onChange={(e) => set({ folder: e.target.value })}>{COMFY_FOLDERS.map((folder) => <option key={folder} value={folder}>{folder}</option>)}</select>
+          </label>
+          <label className="check"><input type="checkbox" checked={form.gated} onChange={(e) => set({ gated: e.target.checked })} /> Licence à accepter (jeton requis)</label>
+          <label>Extension ComfyUI (optionnel)<input value={form.extensionName} placeholder="Nom" onChange={(e) => set({ extensionName: e.target.value })} /></label>
+          <input aria-label="Adresse de l’extension" value={form.extensionUrl} placeholder="https://github.com/…" onChange={(e) => set({ extensionUrl: e.target.value })} />
+          <label>Description<input value={form.description} onChange={(e) => set({ description: e.target.value })} /></label>
+          <div className="row">
+            <button type="button" disabled={!form.label.trim() || !form.workflow.trim()} onClick={add}>Ajouter</button>
+            <button type="button" className="link" onClick={() => setOpen(false)}>Annuler</button>
+          </div>
+        </fieldset>
+      )}
     </div>
   );
 }

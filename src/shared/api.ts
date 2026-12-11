@@ -9,14 +9,14 @@ import type { Asset, AssetType } from '../core/library/library';
 import type { Branches, CommitDetail, HistoryLine } from '../core/project/history';
 import type { GameKind, Project } from '../core/project/registry';
 import type { OllamaModel } from '../core/agent/ollama';
-import type { CatalogModel } from '../core/models/catalog';
+import type { CatalogModel, CustomModel } from '../core/models/catalog';
 import type { GgufVariant, HfRepo } from '../core/models/huggingface';
 import type { PipelineSettings, PsxOptions } from '../core/models/pipeline';
 import type { ModelRef, Provider } from '../core/models/providers';
 
 export type { AgentEvent, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
 
-export type ChatItem = Exclude<AgentEvent, { type: 'usage' }> | { type: 'user'; text: string } | { type: 'note'; text: string };
+export type ChatItem = Exclude<AgentEvent, { type: 'usage' | 'thinking' }> | { type: 'user'; text: string } | { type: 'note'; text: string };
 
 export interface Settings {
   libraryDir?: string;
@@ -45,6 +45,8 @@ export interface Settings {
   /** Jeton pour les modèles soumis à licence ; n'est envoyé qu'à huggingface.co. */
   huggingface?: { token?: string };
   comfyui?: ComfySettings;
+  /** Modèles multimodaux ajoutés par l'utilisateur, à côté du catalogue. */
+  customModels?: CustomModel[];
   /** Workflow graphique génératif ; absent : désactivé (voir DEFAULT_PIPELINE). */
   pipeline?: PipelineSettings;
 }
@@ -57,6 +59,8 @@ export interface OllamaSettings {
 export interface ComfySettings {
   /** Absent : DEFAULT_COMFYUI_URL. */
   url?: string;
+  /** Dossier d'installation de ComfyUI (celui de main.py), pour le démarrer depuis Game Maker. */
+  dir?: string;
   /** Dossier models/ de ComfyUI, sur la machine de Game Maker : nécessaire pour y télécharger des poids. */
   modelsDir?: string;
 }
@@ -72,7 +76,7 @@ export interface Download {
 }
 
 export interface ModelsOverview {
-  ollama: { url: string; error?: string; models: OllamaModel[] };
+  ollama: { url: string; error?: string; models: OllamaModel[]; /** Lancé par Game Maker : il peut l'arrêter. */ managed?: boolean };
   comfyui: {
     url: string;
     error?: string;
@@ -80,6 +84,7 @@ export interface ModelsOverview {
     /** Fichiers par dossier de models/. */
     models: Record<string, string[]>;
     modelsDir?: string;
+    managed?: boolean;
   };
   /** Catalogue multimodal, avec l'état de chaque modèle sur le serveur ComfyUI. */
   catalog: (CatalogModel & { installed: boolean; missingNodes: string[] })[];
@@ -195,6 +200,8 @@ export type StudioEvent =
   | { type: 'settings' }
   /** Consommation en direct d'une demande en cours ; `costUsd` est estimé. */
   | ({ type: 'usage'; projectId: string; chat: string } & LiveUsage)
+  /** Suite du raisonnement d'une demande en cours ; non enregistré. */
+  | { type: 'thinking'; projectId: string; chat: string; role: RoleId; text: string }
   | { type: 'files'; projectId: string }
   /** Onglet ouvert par le service de lui-même, à afficher. */
   | { type: 'open-chat'; projectId: string; chat: string; role: RoleId };
@@ -215,6 +222,10 @@ export interface StudioApi {
   huggingfaceVariants(repo: string): Promise<GgufVariant[]>;
   /** Lance le téléchargement des poids d'un modèle du catalogue dans models/ de ComfyUI. */
   downloadCatalog(id: string): Promise<void>;
+  /** Démarre Ollama ou ComfyUI sur cette machine et attend sa réponse. */
+  startEngine(engine: 'ollama' | 'comfyui'): Promise<void>;
+  /** Arrête un moteur que Game Maker a lancé. */
+  stopEngine(engine: 'ollama' | 'comfyui'): Promise<void>;
   /** Interrompt un téléchargement, ou retire de la liste celui qui a échoué. */
   cancelDownload(id: string): Promise<void>;
   activity(): Promise<Activity>;
@@ -269,6 +280,10 @@ export interface StudioApi {
   play(debug?: boolean): Promise<void>;
   stopGame(): Promise<void>;
   check(): Promise<void>;
+  /** Renomme ou déplace un fichier ou un dossier du projet ; Godot refait ensuite l'import et la vérification. */
+  movePath(from: string, to: string): Promise<void>;
+  /** Supprime des fichiers ou des dossiers (avec leur contenu) ; Godot refait ensuite l'import et la vérification. */
+  deletePaths(paths: string[]): Promise<void>;
   /** Ouvre l'éditeur Godot, sur une scène du projet si elle est donnée. */
   openGodot(scene?: string): Promise<void>;
   openBlender(path: string): Promise<void>;
@@ -292,10 +307,10 @@ export interface StudioApi {
 
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   status: true, quota: true, getSettings: true, saveSettings: true, activity: true,
-  modelsOverview: true, pullModel: true, deleteModel: true, searchHuggingface: true, huggingfaceVariants: true, downloadCatalog: true, cancelDownload: true,
+  modelsOverview: true, pullModel: true, deleteModel: true, searchHuggingface: true, huggingfaceVariants: true, downloadCatalog: true, startEngine: true, stopEngine: true, cancelDownload: true,
   listProjects: true, createProject: true, describeGame: true, importProject: true, removeProject: true,
   untrustedRepository: true, trustRepository: true, openProject: true, refresh: true, folder: true, paths: true, captures: true, attachImage: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
-  newChat: true, renameChat: true, closeChat: true, send: true, newSession: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
+  newChat: true, renameChat: true, closeChat: true, send: true, newSession: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true, movePath: true, deletePaths: true,
   openGodot: true, openBlender: true, importAssets: true, importReference: true,
   buildInfo: true, build: true, stopBuild: true, installTemplates: true, openBuildFolder: true,
   ideas: true, saveIdea: true, challengeIdea: true, setIdeaStatus: true, taskIdea: true,

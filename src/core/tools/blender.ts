@@ -12,7 +12,8 @@ export const VIEWS = ['front', 'back', 'left', 'right', 'top', 'three_quarter'] 
 export type View = (typeof VIEWS)[number];
 
 export interface ModelStats {
-  objects: { name: string; type: string; vertices?: number; triangles?: number; materials?: string[]; bones?: number }[];
+  objects: { name: string; type: string; vertices?: number; triangles?: number; materials?: string[]; bones?: number;
+    nonManifold?: number; flipped?: boolean; scale?: [number, number, number] }[];
   vertices: number;
   triangles: number;
   size: [number, number, number];
@@ -28,7 +29,7 @@ export interface ModelReport extends RunReport {
 }
 
 /** Résumé lisible des statistiques, axes de Blender (Z vers le haut, l'avant vers -Y). */
-export function formatStats(stats: ModelStats): string {
+export function formatStats(stats: ModelStats, budget?: number): string {
   const vector = (v: number[]) => `(${v.join(', ')})`;
   const meshes = stats.objects.filter((o) => o.triangles !== undefined);
   const lines = [
@@ -41,7 +42,28 @@ export function formatStats(stats: ModelStats): string {
     `Textures : ${stats.textures.join(', ') || 'aucune'}`,
     `Animations : ${stats.animations.map((a) => `${a.name} [${a.frames.join('-')}]`).join(', ') || 'aucune'}`,
   ];
+  const warnings = qualityWarnings(stats, budget);
+  if (warnings.length) lines.push('À corriger :', ...warnings.map((w) => `- ${w}`));
   return lines.join('\n');
+}
+
+/** Défauts à corriger avant d'utiliser le modèle : géométrie, échelle, origine, budget de triangles. */
+export function qualityWarnings(stats: ModelStats, budget?: number): string[] {
+  const warnings: string[] = [];
+  for (const o of stats.objects) {
+    if (o.nonManifold) warnings.push(`${o.name} : ${o.nonManifold} arête(s) non manifold (trous ou faces isolées).`);
+    if (o.flipped) warnings.push(`${o.name} : normales inversées (volume négatif).`);
+    if (o.scale) warnings.push(`${o.name} : échelle non appliquée (${o.scale.join(', ')}).`);
+  }
+  const [minX, minY, minZ] = stats.min;
+  const [maxX, maxY] = stats.max;
+  if (stats.triangles > 0 && (Math.abs(minZ) > 0.01 || Math.abs((minX + maxX) / 2) > 0.01 || Math.abs((minY + maxY) / 2) > 0.01)) {
+    warnings.push(`Origine hors de la base : le modèle devrait être centré en X et Y, avec son point le plus bas à Z = 0 (bas actuel : ${minZ}).`);
+  }
+  if (budget !== undefined && stats.triangles > budget) {
+    warnings.push(`Budget dépassé : ${stats.triangles} triangles pour ${budget} au plus.`);
+  }
+  return warnings;
 }
 
 export class Blender {

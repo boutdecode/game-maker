@@ -3,6 +3,7 @@ import type { Activity, Idea, LiveUsage, PipelineSettings, RoleId, Status, Works
 import { Build } from './Build';
 import { Captures } from './Captures';
 import { Chat } from './Chat';
+import { Task } from './Task';
 import { Quota } from './Quota';
 import { Editor } from './Editor';
 import { GameView } from './GameView';
@@ -60,6 +61,9 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   const [live, setLive] = useState<Record<string, LiveUsage>>({});
   const [ideas, setIdeas] = useState<Idea[]>([]);
   const [brainstorming, setBrainstorming] = useState(false);
+  const [watching, setWatching] = useState(false);
+  /** Raisonnement en direct des demandes en cours, par onglet. */
+  const [reasoning, setReasoning] = useState<Record<string, string>>({});
   const panels = usePanels();
   const dirty = useRef(false);
   const logEnd = useRef<HTMLDivElement>(null);
@@ -71,7 +75,11 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = window.gm.onEvent((event) => {
       if (event.type === 'activity' || event.type === 'settings' || event.projectId !== project.id) return;
-      if (event.type === 'chat') {
+      if (event.type === 'thinking') {
+        setReasoning((current) => ({ ...current, [event.chat]: ((current[event.chat] ?? '') + event.text).slice(-20_000) }));
+      } else if (event.type === 'chat') {
+        // Une nouvelle demande repart d'un raisonnement vide.
+        if (event.item.type === 'user') setReasoning((current) => ({ ...current, [event.chat]: '' }));
         if (event.item.type === 'note') setVersion((v) => v + 1);
         setData((current) => ({
           ...current,
@@ -137,6 +145,22 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
     dirty.current = false;
     setSelection(next);
   }, [selection]);
+
+  /** Renomme ou déplace ; la sélection suit le fichier (ou son dossier). */
+  const moveFile = async (from: string, to: string) => {
+    await window.gm.movePath(from, to);
+    if (selection?.host === 'project' && (selection.path === from || selection.path.startsWith(`${from}/`))) {
+      setSelection({ host: 'project', path: `${to}${selection.path.slice(from.length)}` });
+    }
+  };
+
+  const deleteFile = async (path: string) => {
+    await window.gm.deletePaths([path]);
+    if (selection?.host === 'project' && (selection.path === path || selection.path.startsWith(`${path}/`))) {
+      dirty.current = false;
+      setSelection(null);
+    }
+  };
 
   const run = (action: () => Promise<unknown>) => () => void action().catch(onError);
 
@@ -287,6 +311,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
               <button onClick={importAssets}>Importer des assets…</button>
             </div>
             <Tree project={project.id} hidden={showHidden} revision={`${version}.${activity.runs.length}`} onError={onError}
+              onMove={(from, to) => moveFile(from, to)} onDelete={(path) => deleteFile(path)}
               selected={selection?.host === 'project' ? selection.path : null} onSelect={(path) => select({ host: 'project', path })} />
             <label className="show-hidden">
               <input type="checkbox" checked={showHidden} onChange={(e) => toggleHidden(e.target.checked)} />
@@ -334,7 +359,12 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
       <Chat chats={data.chats} active={active} onSelect={setActive} onNew={newChat} onRename={renameChat} onClose={closeChat}
         idea={ideas.find((idea) => idea.chat === active)} role={roles[active] ?? 'director'} onRole={setRole} paths={paths} activity={activity} costUsd={data.costUsd + Object.values(live).reduce((sum, usage) => sum + usage.costUsd, 0)}
         live={live[active]} estimating={Object.keys(live).length > 0}
-        subscription={status?.claude.subscription ?? false} onQuota={() => setQuota(true)} onOpenFile={openFile} onError={onError} />
+        subscription={status?.claude.subscription ?? false} onQuota={() => setQuota(true)} onOpenFile={openFile} onWatch={() => setWatching(true)} onError={onError} />
+
+      {watching && (
+        <Task chats={data.chats} activity={activity} reasoning={reasoning} live={live} initial={active}
+          onOpenChat={(chat, role) => void showChat(chat, role as RoleId)} onClose={() => setWatching(false)} onError={onError} />
+      )}
 
       {quota && <Quota onClose={() => setQuota(false)} onError={onError} />}
 
