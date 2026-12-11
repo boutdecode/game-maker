@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { roleTitle } from '../../core/agent/roles';
+import { roleTitle, type RoleId } from '../../core/agent/roles';
 import type { Activity, ChatItem, ChatTab, LiveUsage } from '../../shared/api';
 import { Elapsed, Item } from './Chat';
 import { useRoster } from './roster';
@@ -9,7 +9,7 @@ interface Props {
   chats: ChatTab[];
   activity: Activity;
   /** Raisonnement en direct de la demande en cours, par onglet. */
-  reasoning: Record<string, string>;
+  reasoning: Record<string, { role: RoleId; text: string }[]>;
   live: Record<string, LiveUsage>;
   /** Onglet à montrer d'abord. */
   initial: string;
@@ -34,7 +34,13 @@ export function Task({ chats, activity, reasoning, live, initial, onOpenChat, on
   const chat = run && chats.find((tab) => tab.id === run.chat);
   const { request, steps } = useMemo(() => sinceRequest(run ? chat?.items[run.role] ?? [] : []), [chat, run]);
   const results = useMemo(() => new Map(steps.flatMap((item) => (item.type === 'result' ? [[item.id, item] as const] : []))), [steps]);
-  const thought = run ? reasoning[run.chat] ?? '' : '';
+  const parts = run ? reasoning[run.chat] ?? [] : [];
+  const lastPart = parts[parts.length - 1];
+  const lastStep = [...steps].reverse().find((item) => 'role' in item);
+  // L'agent au travail : celui qui a raisonné ou agi en dernier, pas celui qui a reçu la demande.
+  const current: RoleId | undefined = run && (lastPart?.role ?? (lastStep && 'role' in lastStep ? lastStep.role : undefined) ?? run.role);
+  const thought = lastPart?.text ?? '';
+  const earlier = parts.slice(0, -1);
   const usage = run && live[run.chat];
   const end = useRef<HTMLDivElement>(null);
 
@@ -55,12 +61,20 @@ export function Task({ chats, activity, reasoning, live, initial, onOpenChat, on
               </select>
             )}
             <p className="muted">
-              {roleTitle(run.role, team)} travaille… · <Elapsed since={run.startedAt} />
+              {roleTitle(current ?? run.role, team)} travaille… · <Elapsed since={run.startedAt} />
               {usage && <> · {formatTokens(usage.tokens)} tokens · ~{usage.costUsd.toFixed(2)} $</>}
             </p>
             {request && <div className="msg user">{request}</div>}
             <div className="task-body">
-              <div className="label">Raisonnement</div>
+              {earlier.length > 0 && (
+                <details>
+                  <summary className="label">Raisonnements précédents</summary>
+                  {earlier.map((part, index) => (
+                    <div key={index}><div className="muted">{roleTitle(part.role, team)}</div><pre className="task-reasoning">{part.text}</pre></div>
+                  ))}
+                </details>
+              )}
+              <div className="label">Raisonnement{current ? ` · ${roleTitle(current, team)}` : ''}</div>
               {thought
                 ? <pre className="task-reasoning">{thought}</pre>
                 : <p className="muted">Pas de raisonnement reçu pour l’instant (le modèle peut ne pas en produire).</p>}

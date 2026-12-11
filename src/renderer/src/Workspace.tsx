@@ -63,7 +63,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   const [brainstorming, setBrainstorming] = useState(false);
   const [watching, setWatching] = useState(false);
   /** Raisonnement en direct des demandes en cours, par onglet. */
-  const [reasoning, setReasoning] = useState<Record<string, string>>({});
+  const [reasoning, setReasoning] = useState<Record<string, { role: RoleId; text: string }[]>>({});
   const panels = usePanels();
   const dirty = useRef(false);
   const logEnd = useRef<HTMLDivElement>(null);
@@ -76,10 +76,21 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
     const unsubscribe = window.gm.onEvent((event) => {
       if (event.type === 'activity' || event.type === 'settings' || event.projectId !== project.id) return;
       if (event.type === 'thinking') {
-        setReasoning((current) => ({ ...current, [event.chat]: ((current[event.chat] ?? '') + event.text).slice(-20_000) }));
+        setReasoning((current) => {
+          const parts = [...(current[event.chat] ?? [])];
+          const last = parts[parts.length - 1];
+          // Un segment par agent : la suite d'un même rôle s'ajoute, un autre rôle ouvre un segment.
+          if (last && last.role === event.role) parts[parts.length - 1] = { role: last.role, text: last.text + event.text };
+          else parts.push({ role: event.role, text: event.text });
+          let total = parts.reduce((sum, part) => sum + part.text.length, 0);
+          while (parts.length > 1 && total > 20_000) total -= parts.shift()!.text.length;
+          const tail = parts[0]!;
+          if (tail.text.length > 20_000) parts[0] = { role: tail.role, text: tail.text.slice(-20_000) };
+          return { ...current, [event.chat]: parts };
+        });
       } else if (event.type === 'chat') {
         // Une nouvelle demande repart d'un raisonnement vide.
-        if (event.item.type === 'user') setReasoning((current) => ({ ...current, [event.chat]: '' }));
+        if (event.item.type === 'user') setReasoning((current) => ({ ...current, [event.chat]: [] }));
         if (event.item.type === 'note') setVersion((v) => v + 1);
         setData((current) => ({
           ...current,
