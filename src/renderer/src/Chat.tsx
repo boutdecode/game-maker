@@ -5,6 +5,7 @@ import { Thumbnail } from './Captures';
 import { Markdown } from './Markdown';
 import { Mentions } from './Mentions';
 import { Proposal, Questions } from './Plan';
+import { formatDuration, formatTokens } from './util';
 
 interface Props {
   chats: ChatTab[];
@@ -37,7 +38,16 @@ const title = (role: string) => ROLES[role as RoleId]?.title ?? role;
 /** Au-delà, chaque appel relit une longue conversation : mieux vaut repartir de zéro. */
 const LONG_CONTEXT = 80_000;
 
-const thousands = (tokens: number) => `${Math.round(tokens / 1000)} k`;
+
+/** Temps écoulé depuis `since`, rafraîchi chaque seconde sans redessiner tout le chat. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <>{formatDuration(now - since)}</>;
+}
 
 /** Taille de la conversation à la dernière demande, sauf si l'agent est reparti de zéro depuis. */
 function lastContext(items: ChatItem[]): number | undefined {
@@ -77,7 +87,7 @@ function Item({ item, results, onOpenFile }: { item: ChatItem; results: Map<stri
     case 'result': return null;
     case 'denied': return <div className="step denied">Refusé à {title(item.role)} ({item.name}) : {item.reason}</div>;
     case 'note': return <div className="step">{item.text}</div>;
-    case 'done': return <div className={`step ${item.ok ? 'ok' : 'denied'}`}>{item.ok ? 'Terminé' : `Échec : ${item.error}`} · {item.costUsd.toFixed(2)} ${item.context ? <span title="Tokens relus à chaque appel"> · conversation {thousands(item.context)}</span> : null}</div>;
+    case 'done': return <div className={`step ${item.ok ? 'ok' : 'denied'}`}>{item.ok ? 'Terminé' : `Échec : ${item.error}`}{item.durationMs !== undefined && ` · ${formatDuration(item.durationMs)}`}{item.tokens ? <span title="Tokens consommés, sous-agents compris"> · {formatTokens(item.tokens)} tokens</span> : null} · {item.costUsd.toFixed(2)} ${item.context ? <span title="Tokens relus à chaque appel"> · conversation {formatTokens(item.context)}</span> : null}</div>;
   }
 }
 
@@ -179,14 +189,14 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
             onApprove={(plan) => run(window.gm.approvePlan(active, plan))} onDiscard={() => run(window.gm.discardPlan(active))} />
         ))}
         {context !== undefined && context > LONG_CONTEXT && !working && (
-          <p className="step denied">Conversation longue : chaque appel relit {thousands(context)} tokens. Pour un nouveau sujet, « ↺ Nouvelle conversation » ou un nouvel onglet consomme bien moins.</p>
+          <p className="step denied">Conversation longue : chaque appel relit {formatTokens(context)} tokens. Pour un nouveau sujet, « ↺ Nouvelle conversation » ou un nouvel onglet consomme bien moins.</p>
         )}
         <div ref={end} />
       </div>
       {working && (
         <div className="working">
-          <span>{title(working.role)} travaille…{live && (
-            <span className="muted" title="Estimation en direct, sous-agents compris ; le coût réel s'affiche à la fin"> · {thousands(live.tokens)} tokens · ~{live.costUsd.toFixed(2)} $</span>
+          <span>{title(working.role)} travaille…<span className="muted"> · <Elapsed since={working.startedAt} /></span>{live && (
+            <span className="muted" title="Estimation en direct, sous-agents compris ; le coût réel s'affiche à la fin"> · {formatTokens(live.tokens)} tokens · ~{live.costUsd.toFixed(2)} $</span>
           )}</span>
           <button onClick={() => void window.gm.stop(active).catch(onError)}>Interrompre</button>
         </div>

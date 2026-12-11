@@ -63,7 +63,7 @@ export interface Activity {
   /** Projet dont des agents sont en train de travailler. */
   busy: string | null;
   /** Une entrée par onglet au travail. */
-  runs: { chat: string; role: RoleId }[];
+  runs: { chat: string; role: RoleId; /** Début de la demande, en ms depuis l'époque. */ startedAt: number }[];
   playing: boolean;
   checking: boolean;
   building: boolean;

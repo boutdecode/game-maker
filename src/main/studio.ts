@@ -38,7 +38,7 @@ export class Studio implements StudioApi {
   private readonly registry: ProjectRegistry;
   private current: Project | null = null;
   /** Demandes en cours, une par onglet au plus. */
-  private readonly runs = new Map<string, { projectId: string; role: RoleId; abort: AbortController; done: Promise<void> }>();
+  private readonly runs = new Map<string, { projectId: string; role: RoleId; abort: AbortController; done: Promise<void>; startedAt: number }>();
   private readonly coordinator = new Coordinator();
   private game: ChildProcess | null = null;
   /** Parties arrêtées par le studio lui-même : leurs logs ne sont pas analysés. */
@@ -159,7 +159,7 @@ export class Studio implements StudioApi {
   async activity(): Promise<Activity> {
     return {
       busy: this.runs.values().next().value?.projectId ?? null,
-      runs: [...this.runs].map(([chat, { role }]) => ({ chat, role })),
+      runs: [...this.runs].map(([chat, { role, startedAt }]) => ({ chat, role, startedAt })),
       playing: this.game !== null,
       checking: this.checking,
       building: this.building !== null,
@@ -524,7 +524,7 @@ export class Studio implements StudioApi {
     }
     const idea = ideaOfChat(project.dir, chat);
     const abort = new AbortController();
-    const run = { projectId: project.id, role, abort, done: Promise.resolve() };
+    const run = { projectId: project.id, role, abort, done: Promise.resolve(), startedAt: Date.now() };
     this.runs.set(chat, run);
     run.done = (async () => {
       try {

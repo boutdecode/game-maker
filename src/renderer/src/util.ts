@@ -16,3 +16,20 @@ export function kindOf(file: string): AssetKind {
   if (['gd', 'tscn', 'tres', 'godot', 'gdshader', 'json', 'md', 'py', 'txt', 'cfg', 'csv', 'gitignore'].includes(extension)) return 'text';
   return 'other';
 }
+
+/** Nombre de tokens lisible : 850, 4.2 k, 45 k, 1.2 M. */
+export function formatTokens(tokens: number): string {
+  if (tokens < 1000) return String(Math.round(tokens));
+  if (tokens < 10_000) return `${(tokens / 1000).toFixed(1)} k`;
+  if (tokens < 999_500) return `${Math.round(tokens / 1000)} k`;
+  return `${(tokens / 1_000_000).toFixed(1)} M`;
+}
+
+/** Durée lisible : 45 s, 3 min 05 s, 1 h 02 min. */
+export function formatDuration(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const pad = (value: number) => String(value).padStart(2, '0');
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ${pad(seconds % 60)} s`;
+  return `${Math.floor(seconds / 3600)} h ${pad(Math.floor(seconds / 60) % 60)} min`;
+}

@@ -56,7 +56,8 @@ export type AgentEvent =
   | { type: 'plan'; role: RoleId; plan: string }
   | { type: 'capture'; role: RoleId; capture: Capture }
   /** `context` : tokens relus par le dernier appel de l'agent principal, soit la taille de sa conversation. */
-  | { type: 'done'; ok: boolean; costUsd: number; error?: string; context?: number }
+  /** `durationMs` : durée de la demande ; `tokens` : tokens consommés, sous-agents compris. */
+  | { type: 'done'; ok: boolean; costUsd: number; error?: string; context?: number; durationMs?: number; tokens?: number }
   /** Consommation de la demande en cours, sous-agents compris : `costUsd` est une estimation (voir pricing.ts). Non enregistré. */
   | { type: 'usage'; tokens: number; costUsd: number };
 
@@ -483,6 +484,7 @@ export async function runRequest(request: Request): Promise<void> {
     }
   }
   const translate = translator(role, onEvent);
+  const started = Date.now();
   let reported = false;
   let summary: Summary | undefined;
   /** Compte rendu final, à défaut de résumé. */
@@ -533,7 +535,7 @@ export async function runRequest(request: Request): Promise<void> {
       });
       reported = true;
       onEvent({
-        type: 'done', ok, costUsd, context,
+        type: 'done', ok, costUsd, context, durationMs: Date.now() - started, tokens,
         error: ok ? undefined : message.subtype === 'success' ? message.result : message.subtype,
       });
     }
@@ -544,7 +546,7 @@ export async function runRequest(request: Request): Promise<void> {
       // Avec Ollama, le coût est notre estimation : les appels Claude déjà faits sont dus, même interrompus.
       const costUsd = route === 'claude' ? 0 : estimate;
       if (costUsd > 0) updateThread(project.dir, request.chat, (_thread, state) => { state.costUsd += costUsd; });
-      onEvent({ type: 'done', ok: false, costUsd, error: error_ });
+      onEvent({ type: 'done', ok: false, costUsd, error: error_, durationMs: Date.now() - started, tokens });
     }
   } finally {
     await Promise.allSettled(cleanups.map((cleanup) => cleanup()));
