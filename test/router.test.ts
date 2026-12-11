@@ -1,7 +1,7 @@
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startRouter, type Router } from '../src/core/agent/router';
+import { normalizeSystem, startRouter, type Router } from '../src/core/agent/router';
 
 interface Seen { path?: string; headers: IncomingHttpHeaders; body: Record<string, unknown> }
 
@@ -72,5 +72,23 @@ describe('routeur Claude / Ollama', () => {
     } finally {
       await down.close();
     }
+  });
+
+  it('fond le system en un seul message pour Ollama', async () => {
+    await fetch(`${router.url}/v1/messages`, {
+      method: 'POST',
+      body: JSON.stringify({
+        model: 'ollama/qwen:27b',
+        system: [{ type: 'text', text: 'A' }, { type: 'text', text: 'B' }],
+        messages: [{ role: 'user', content: 'x' }, { role: 'system', content: 'C' }],
+      }),
+    }).then((response) => response.text());
+    expect(ollama.seen.body).toMatchObject({ system: 'A\n\nB\n\nC', messages: [{ role: 'user', content: 'x' }] });
+  });
+
+  it('laisse intact un corps sans system', () => {
+    const body: Record<string, unknown> = { messages: [{ role: 'user', content: 'x' }] };
+    normalizeSystem(body);
+    expect(body).toEqual({ messages: [{ role: 'user', content: 'x' }] });
   });
 });

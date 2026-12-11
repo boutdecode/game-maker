@@ -25,6 +25,32 @@ function strip(headers: IncomingHttpHeaders, drop: string[]): Record<string, str
   ));
 }
 
+/**
+ * Les gabarits de certains modèles (Qwen…) n'acceptent qu'un seul message
+ * `system`, en tête. Le CLI envoie `system` en blocs, et Ollama en ferait
+ * plusieurs messages : tout est fondu en une chaîne, et un `system` égaré
+ * dans `messages` la rejoint.
+ */
+export function normalizeSystem(body: Record<string, unknown>): void {
+  const text = (value: unknown): string => {
+    if (typeof value === 'string') return value;
+    if (!Array.isArray(value)) return '';
+    return value.map((block) => (typeof block === 'string' ? block : (block as { text?: unknown })?.text)).filter((part): part is string => typeof part === 'string' && part !== '').join('\n\n');
+  };
+  const parts = [text(body.system)];
+  if (Array.isArray(body.messages)) {
+    const rest: unknown[] = [];
+    for (const message of body.messages as { role?: unknown; content?: unknown }[]) {
+      if (message?.role === 'system') parts.push(text(message.content));
+      else rest.push(message);
+    }
+    body.messages = rest;
+  }
+  const system = parts.filter((part) => part !== '').join('\n\n');
+  if (system) body.system = system;
+  else delete body.system;
+}
+
 function fail(response: ServerResponse, message: string): void {
   if (response.headersSent) return void response.destroy();
   response.writeHead(502, { 'content-type': 'application/json' });
@@ -52,7 +78,8 @@ function join(base: string, path: string): URL {
   return url;
 }
 
-export async function startRouter(ollamaUrl: string, anthropicUrl = process.env.ANTHROPIC_BASE_URL || ANTHROPIC_URL): Promise<Router> {
+/** `allLocal` : tout va à Ollama, sans préfixe de modèle (aucun rôle ne relève de Claude). */
+export async function startRouter(ollamaUrl: string, anthropicUrl = process.env.ANTHROPIC_BASE_URL || ANTHROPIC_URL, allLocal = false): Promise<Router> {
   const server = createServer((incoming, response) => {
     const chunks: Buffer[] = [];
     incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -66,10 +93,11 @@ export async function startRouter(ollamaUrl: string, anthropicUrl = process.env.
       } catch {
         // Pas de JSON (HEAD, GET) : rien à aiguiller, cap sur Anthropic.
       }
-      if (parsed && typeof model === 'string' && isOllamaModel(model)) {
+      if (parsed && typeof model === 'string' && (allLocal || isOllamaModel(model))) {
         parsed.model = ollamaName(model);
         // Sans plafond, le CLI accorde 128k tokens à un modèle qu'il ne connaît pas.
         if (typeof parsed.max_tokens === 'number') parsed.max_tokens = Math.min(parsed.max_tokens, OLLAMA_MAX_OUTPUT_TOKENS);
+        normalizeSystem(parsed);
         body = Buffer.from(JSON.stringify(parsed));
         // L'authentification Claude ne part jamais chez Ollama.
         const headers = { ...strip(incoming.headers, [...HOP, 'authorization', 'x-api-key']), authorization: 'Bearer ollama' };

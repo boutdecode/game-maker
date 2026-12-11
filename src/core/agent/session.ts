@@ -302,7 +302,8 @@ export function routing(request: Request): 'claude' | 'ollama' | 'mixed' {
 
 /** Variables qui branchent le CLI sur le fournisseur de la demande. */
 function providerEnv(request: Request, route: ReturnType<typeof routing>, model: string): Record<string, string> {
-  if (route === 'ollama') return ollamaEnv(request.ollama?.url ?? DEFAULT_OLLAMA_URL, model);
+  // Le routeur, quand il est là, fond le `system` en un message que les gabarits stricts acceptent.
+  if (route === 'ollama') return ollamaEnv(request.router ?? request.ollama?.url ?? DEFAULT_OLLAMA_URL, model);
   if (route === 'claude') return {};
   if (!request.router) throw new Error('Routeur absent pour une demande qui mêle Claude et Ollama.');
   // L'authentification du CLI reste la sienne : le routeur ne la transmet qu'à Anthropic.
@@ -517,7 +518,7 @@ export async function runRequest(request: Request): Promise<void> {
   try {
     // L'utilisateur a pu interrompre pendant la sauvegarde.
     if (abort.signal.aborted) throw new Error('Demande interrompue.');
-    if (route === 'mixed') router = await startRouter(request.ollama?.url ?? DEFAULT_OLLAMA_URL);
+    if (route !== 'claude') router = await startRouter(request.ollama?.url ?? DEFAULT_OLLAMA_URL, undefined, route === 'ollama');
     const options = buildOptions({ ...request, abort, router: router?.url }, (value) => { summary = value; }, (cleanup) => cleanups.push(cleanup));
     for await (const message of query({ prompt, options })) {
       translate(message);
