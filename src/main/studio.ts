@@ -12,7 +12,7 @@ import { DEFAULT_PIPELINE, pipelineProblem, type PipelineConfig } from '../core/
 import { DEFAULT_MODEL_REF, isValidRef, migrateModel, servedName, type ModelRef } from '../core/models/providers';
 import { readQuota } from '../core/agent/quota';
 import { Coordinator, type Ticket } from '../core/agent/coordinator';
-import { DEFAULT_EFFORT, EFFORTS, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, MODES, plans, ROLE_EFFORTS, ROLES, type Effort, type Mode } from '../core/agent/roles';
+import { agentsProblem, DEFAULT_EFFORT, EFFORTS, isBuiltin, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, MODES, plans, ROLE_EFFORTS, roleTitle, roster, type Effort, type Mode, type Roster } from '../core/agent/roles';
 import { briefPrompt, type Brief } from '../core/brief';
 import { discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwner, readState, runRequest, threadOf } from '../core/agent/session';
 import { CAPTURES_DIR, listCaptures } from '../core/captures';
@@ -101,14 +101,28 @@ export class Studio implements StudioApi {
       if (absent) throw new Error(`Workflow ComfyUI introuvable : ${absent}`);
     }
     if (settings.libraryDir && !existsSync(settings.libraryDir)) throw new Error('Dossier bibliothèque introuvable.');
+    const agents = settings.agents ?? [];
+    if (!Array.isArray(agents)) throw new Error('Agents personnalisés invalides.');
+    const problem = agentsProblem(agents);
+    if (problem) throw new Error(problem);
+    // Modèle et effort d'un agent supprimé ne lui survivent pas.
+    const kept = (id: string) => isBuiltin(id) || agents.some((agent) => agent.id === id);
+    const keep = <T>(values: Partial<Record<string, T>> | undefined) => Object.fromEntries(Object.entries(values ?? {}).filter(([id]) => kept(id)));
+    const saved: Settings = { ...settings, models: keep(settings.models), efforts: keep(settings.efforts) };
     mkdirSync(this.dataDir, { recursive: true });
-    writeFileSync(path.join(this.dataDir, 'settings.json'), JSON.stringify(settings, null, 2));
+    writeFileSync(path.join(this.dataDir, 'settings.json'), JSON.stringify(saved, null, 2));
+    this.emit({ type: 'settings' });
+  }
+
+  /** Rôles du studio et agents personnalisés des réglages. */
+  private async roster(): Promise<Roster> {
+    return roster((await this.getSettings()).agents);
   }
 
   /** Modèle de chaque rôle, sous le nom transmis au CLI (`claude-…` ou `ollama/…`), et l'adresse d'Ollama. */
   private modelSetup(settings: Settings): { models: Record<RoleId, string>; ollama: { url: string } } {
     return {
-      models: Object.fromEntries(Object.keys(ROLES).map((id) => [id, servedName(settings.models[id as RoleId] ?? settings.model)])) as Record<RoleId, string>,
+      models: Object.fromEntries(Object.keys(roster(settings.agents).roles).map((id) => [id, servedName(settings.models[id] ?? settings.model)])),
       ollama: { url: settings.ollama?.url || DEFAULT_OLLAMA_URL },
     };
   }
@@ -546,9 +560,12 @@ export class Studio implements StudioApi {
 
   private loadChat(project: Project, id: string, pending: ChatTab['pending']): ChatTab {
     const items: ChatTab['items'] = {};
-    for (const role of Object.keys(ROLES) as RoleId[]) {
-      const file = path.join(this.chatDir(project, id), `${role}.jsonl`);
-      if (!existsSync(file)) continue;
+    const dir = this.chatDir(project, id);
+    // Un fichier par rôle, agents supprimés depuis compris : leur historique reste lisible.
+    const files = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith('.jsonl')) : [];
+    for (const name of files) {
+      const role = name.slice(0, -'.jsonl'.length);
+      const file = path.join(dir, name);
       items[role] = readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(-500)
         .map((line) => JSON.parse(line) as ChatItem);
     }
@@ -609,7 +626,8 @@ export class Studio implements StudioApi {
 
   /** Démarre une demande et rend la main aussitôt ; la suite arrive en évènements. */
   async send(chat: string, role: RoleId, prompt: string, effort?: Effort, mode?: Mode): Promise<void> {
-    if (!Object.hasOwn(ROLES, role)) throw new Error(`Rôle inconnu : ${role}`);
+    const team = await this.roster();
+    if (!Object.hasOwn(team.roles, role)) throw new Error(`Rôle inconnu : ${role}`);
     if (!prompt.trim()) throw new Error('Demande vide.');
     if (effort !== undefined && !EFFORTS.some(([id]) => id === effort)) throw new Error(`Effort inconnu : ${effort}`);
     if (mode !== undefined && !MODES.some(([id]) => id === mode)) throw new Error(`Mode inconnu : ${mode}`);
@@ -617,13 +635,13 @@ export class Studio implements StudioApi {
     if (isPending(pending)) {
       // Réponses et remarques reviennent au plan en attente ; un autre plan attend qu'on en finisse.
       if (planOwner(pending) === role) mode = 'plan';
-      else if (plans(role, mode)) throw new Error(`Validez ou abandonnez d’abord le plan de ${ROLES[planOwner(pending)].title}.`);
+      else if (plans(role, mode)) throw new Error(`Validez ou abandonnez d’abord le plan de ${roleTitle(planOwner(pending), team)}.`);
     }
     await this.start(chat, role, prompt, undefined, undefined, effort, mode);
   }
 
   async newSession(chat: string, role: RoleId): Promise<void> {
-    if (!Object.hasOwn(ROLES, role)) throw new Error(`Rôle inconnu : ${role}`);
+    if (!Object.hasOwn((await this.roster()).roles, role)) throw new Error(`Rôle inconnu : ${role}`);
     if (this.runs.has(chat)) throw new Error('Un agent travaille déjà dans cet onglet.');
     const project = this.openChat(chat);
     const plan = threadOf(readState(project.dir), chat).plan;
@@ -691,9 +709,10 @@ export class Studio implements StudioApi {
           claude: locateClaude(settings.claude || undefined),
           tools: locateTools({ godot: settings.godot, blender: settings.blender }),
           library: settings.libraryDir ? new AssetLibrary(settings.libraryDir, this.dataDir) : undefined,
+          agents: settings.agents,
           models,
           ollama,
-          efforts: Object.fromEntries(Object.keys(ROLES).map((id) => [id, settings.efforts[id as RoleId] || settings.effort])),
+          efforts: Object.fromEntries(Object.keys(roster(settings.agents).roles).map((id) => [id, settings.efforts[id] || settings.effort])),
           pipeline: this.pipelineConfig(settings),
           effort,
           maxBudgetUsd: settings.budgetUsd,

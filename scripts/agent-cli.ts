@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline/promises';
 import path from 'node:path';
 import { claudeAuth, locateClaude } from '../src/core/agent/claude';
 import { discardPlan, planOwner, readState, runRequest, type AgentEvent, type PlanState } from '../src/core/agent/session';
-import { MODES, plans, ROLES, type Mode, type RoleId } from '../src/core/agent/roles';
+import { MODES, plans, ROLES, roleTitle, type Mode, type RoleId } from '../src/core/agent/roles';
 import { AssetLibrary } from '../src/core/library/library';
 import { importExternal } from '../src/core/library/external';
 import { Checkpoints } from '../src/core/project/checkpoints';
@@ -133,10 +133,10 @@ async function main(): Promise<void> {
       models,
       maxBudgetUsd: budget,
       onEvent: (event: AgentEvent) => {
-        if (event.type === 'text') console.log(`\n[${ROLES[event.role].title}] ${event.text}`);
+        if (event.type === 'text') console.log(`\n[${roleTitle(event.role)}] ${event.text}`);
         else if (event.type === 'capture') console.log(`  capture : ${path.join(target.dir, event.capture.file)}`);
         else if (event.type === 'tool') {
-          if (!['ask_questions', 'propose_plan'].includes(event.name)) console.log(`  ${ROLES[event.role].title} → ${event.name} ${event.detail}`);
+          if (!['ask_questions', 'propose_plan'].includes(event.name)) console.log(`  ${roleTitle(event.role)} → ${event.name} ${event.detail}`);
         } else if (event.type === 'denied') console.log(`  refusé (${event.role}, ${event.name}) : ${event.reason}`);
         else if (event.type === 'done') {
           console.log(`\n${event.ok ? 'Terminé' : `Échec : ${event.error}`} (${event.costUsd.toFixed(2)} $${subscription ? ' en équivalent API, décompté de votre abonnement' : ''})`);

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { COMPACT_WINDOW, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW } from '../../core/agent/roles';
 import type { Activity, ModelsOverview, Settings as Values, Status } from '../../shared/api';
+import { CustomAgents } from './CustomAgents';
 import { GraphicWorkflow } from './GraphicWorkflow';
 import { Models, type Section } from './Models';
 
-export const SETTINGS_TABS = [['general', 'Général'], ['models', 'Modèles'], ['workflow', 'Workflow graphique']] as const;
+export const SETTINGS_TABS = [['general', 'Général'], ['agents', 'Agents'], ['models', 'Modèles'], ['workflow', 'Workflow graphique']] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number][0];
 
 interface Props {
@@ -23,8 +24,13 @@ export function Settings({ status, activity, tab: initial = 'general', onClose, 
   const [section, setSection] = useState<Section>('agents');
   const [overview, setOverview] = useState<ModelsOverview | null>(null);
   const [loading, setLoading] = useState(false);
+  /** Agents enregistrés : leur identifiant est figé. */
+  const [saved, setSaved] = useState<ReadonlySet<string>>(new Set());
 
-  useEffect(() => void window.gm.getSettings().then(setValues).catch(onError), [onError]);
+  useEffect(() => void window.gm.getSettings().then((loaded) => {
+    setValues(loaded);
+    setSaved(new Set((loaded.agents ?? []).map((agent) => agent.id)));
+  }).catch(onError), [onError]);
   /** L'état des moteurs se lit avec les réglages enregistrés. */
   const refresh = useCallback(() => {
     setLoading(true);
@@ -45,8 +51,11 @@ export function Settings({ status, activity, tab: initial = 'general', onClose, 
 
   /** Enregistre ; sans `close`, relit l'état des moteurs (nouvelle adresse, nouveau jeton). */
   const save = async (close: boolean) => {
+    // Les zones se saisissent ligne à ligne : les lignes vides tombent à l'enregistrement.
+    const agents = values.agents?.map((agent) => ({ ...agent, owns: agent.owns.map((zone) => zone.trim()).filter(Boolean) }));
     try {
-      await window.gm.saveSettings(values);
+      await window.gm.saveSettings({ ...values, agents });
+      setSaved(new Set((agents ?? []).map((agent) => agent.id)));
       if (close) onClose();
       else refresh();
     } catch (error) {
@@ -63,7 +72,7 @@ export function Settings({ status, activity, tab: initial = 'general', onClose, 
       <form className="dialog settings" aria-label="Réglages" onSubmit={(event) => { event.preventDefault(); void save(true); }}>
         <div className="row spread">
           <h2>Réglages</h2>
-          {tab !== 'general' && <button type="button" disabled={loading} onClick={refresh}>{loading ? 'Lecture…' : 'Actualiser'}</button>}
+          {tab !== 'general' && tab !== 'agents' && <button type="button" disabled={loading} onClick={refresh}>{loading ? 'Lecture…' : 'Actualiser'}</button>}
         </div>
         <nav className="tabs" role="tablist">
           {SETTINGS_TABS.map(([id, label]) => (
@@ -72,6 +81,7 @@ export function Settings({ status, activity, tab: initial = 'general', onClose, 
         </nav>
 
         <div className="settings-body">
+          {tab === 'agents' && <CustomAgents values={values} overview={overview} saved={saved} onChange={set} />}
           {tab === 'general' && <General values={values} status={status} onChange={set} onModels={() => setTab('models')} />}
           {tab === 'models' && (
             <Models values={values} overview={overview} activity={activity} section={section} onSection={setSection}

@@ -1,7 +1,10 @@
 import type { GameKind } from '../project/registry';
 import { PROTECTED_DIRS } from '../protected';
 
-export type RoleId = 'director' | 'assistant' | 'designer' | 'developer' | 'artist' | 'level' | 'sound' | 'tester';
+/** Rôles fournis par le studio. */
+export type BuiltinRoleId = 'director' | 'assistant' | 'designer' | 'developer' | 'artist' | 'level' | 'sound' | 'tester';
+/** Un rôle fourni ou l'identifiant d'un agent personnalisé (voir `CustomAgent`). */
+export type RoleId = string;
 
 export const STUDIO_TOOLS = [
   'godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'godot_test', 'godot_play',
@@ -37,7 +40,7 @@ export type Effort = (typeof EFFORTS)[number][0];
 
 export const DEFAULT_EFFORT: Effort = 'medium';
 /** Valeurs de départ par rôle ; les autres suivent `DEFAULT_EFFORT`. */
-export const ROLE_EFFORTS: Partial<Record<RoleId, Effort>> = { tester: 'low' };
+export const ROLE_EFFORTS: Partial<Record<BuiltinRoleId, Effort>> = { tester: 'low' };
 
 /** Au-delà, la conversation est résumée : chaque appel ne relit plus tout l'historique. */
 export const COMPACT_WINDOW = 120_000;
@@ -59,12 +62,12 @@ export interface Role {
 }
 
 /** Le développeur et le chat direct écrivent partout ; les dossiers protégés (`PROTECTED_DIRS`) restent exclus pour tous. */
-export const WRITES_EVERYWHERE: readonly RoleId[] = ['developer', 'assistant'];
+export const WRITES_EVERYWHERE: readonly RoleId[] = ['developer', 'assistant'] satisfies BuiltinRoleId[];
 
 /** Chat direct : Claude sans rôle ni chef de projet, avec les outils du CLI. */
-export const DIRECT: RoleId = 'assistant';
+export const DIRECT = 'assistant' satisfies BuiltinRoleId;
 
-export const ROLES: Record<RoleId, Role> = {
+export const ROLES: Record<BuiltinRoleId, Role> = {
   director: {
     id: 'director',
     title: 'Chef de projet',
@@ -148,7 +151,7 @@ ${PLAY_PROMPT}
   },
 };
 
-/** Ajouté à la consigne du Graphiste quand le workflow graphique est activé. */
+/** Ajouté à la consigne des rôles qui en ont les outils (le Graphiste, des agents personnalisés) quand le workflow graphique est activé. */
 export const PIPELINE_PROMPT = `Workflow graphique génératif (ComfyUI) : pour un modèle 3D organique ou détaillé (personnage, créature, objet complexe), préfère-le au script bpy.
 1. text_to_image vers assets/source/images/<nom>.png : un seul objet, entier, centré, vu de trois quarts face, sur fond uni clair, sans texte ; décris la forme, les matières et les couleurs dans le style du jeu. Regarde l'image et recommence si elle ne convient pas. Si l'utilisateur fournit une image de référence (assets/source/references/), pars d'elle et saute cette étape.
 2. image_to_3d de cette image vers assets/source/models/<nom>.glb.
@@ -160,12 +163,16 @@ Si ComfyUI ne répond pas ou qu'un nœud manque, cite le message et reviens au s
 export function withPipeline(role: Role, enabled: boolean): Role {
   if (!role.tools.some((tool) => PIPELINE_TOOLS.includes(tool))) return role;
   if (!enabled) return { ...role, tools: role.tools.filter((tool) => !PIPELINE_TOOLS.includes(tool)) };
-  return role.id === 'artist' ? { ...role, prompt: `${role.prompt}\n${PIPELINE_PROMPT}` } : role;
+  // Le chat direct a tous les outils sans consigne de rôle : la sienne reste celle du CLI.
+  return role.id === DIRECT ? role : { ...role, prompt: `${role.prompt}\n${PIPELINE_PROMPT}` };
 }
 
 /** Ajouté à la consigne du chef de projet selon le réglage « rôles en parallèle ». */
 export const PARALLEL_PROMPT = `Les rôles indépendants (par exemple artist et sound) peuvent travailler en même temps : lance-les dans le même message, puis attends leurs rapports avant de lancer ceux qui en dépendent.`;
 export const SERIAL_PROMPT = `Délègue à un seul rôle à la fois : ne lance jamais deux rôles dans le même message.`;
+
+/** Identifiants de l'équipe, à citer dans les consignes du chef de projet. */
+const teamIds = (team: Role[]) => team.map((member) => member.id).join(', ');
 
 /** Plan : l'agent lit, questionne et propose un plan à valider avant d'agir ; Edit : il agit tout de suite. */
 export const MODES = [
@@ -189,15 +196,15 @@ export function plans(role: RoleId, mode?: Mode, approved?: string): boolean {
 /** Outils réservés à l'agent principal tant que le plan n'est pas validé. */
 export const PLANNING_TOOLS = ['ask_questions', 'propose_plan'] as const;
 
-export const PLANNING_PROMPT = `Tu diriges un petit studio. Tu es en MODE PLAN : rien n'est créé ni modifié tant que l'utilisateur n'a pas validé ton plan. Tu peux seulement lire le projet et chercher dans la bibliothèque.
+export const planningPrompt = (team: Role[]) => `Tu diriges un petit studio. Tu es en MODE PLAN : rien n'est créé ni modifié tant que l'utilisateur n'a pas validé ton plan. Tu peux seulement lire le projet et chercher dans la bibliothèque.
 1. Regarde le projet (docs/, scripts, assets), puis appelle ask_questions avec 1 à 5 questions dont les réponses changeront vraiment le résultat, chacune avec des choix proposés. Termine ton tour : les réponses arrivent au message suivant.
-2. Avec les réponses, cherche dans la bibliothèque les assets dont le jeu aura besoin, puis appelle propose_plan : objectif, ce que contiendra le jeu, assets de la bibliothèque à réutiliser (leur identifiant) et assets à créer, tâches dans l'ordre avec le rôle chargé de chacune (designer, artist, sound, developer, level, tester), fichiers prévus, ce qui est laissé de côté. Termine ton tour.
+2. Avec les réponses, cherche dans la bibliothèque les assets dont le jeu aura besoin, puis appelle propose_plan : objectif, ce que contiendra le jeu, assets de la bibliothèque à réutiliser (leur identifiant) et assets à créer, tâches dans l'ordre avec le rôle chargé de chacune (${teamIds(team)}), fichiers prévus, ce qui est laissé de côté. Termine ton tour.
 Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
 
 /** Mode plan dans l'onglet d'une idée : la critiquer avant de la planifier. */
-export const IDEA_PROMPT = `Tu diriges un petit studio. Tu es en MODE PLAN : rien n'est créé ni modifié. Tu peux seulement lire le projet et chercher dans la bibliothèque. L'utilisateur te soumet une idée de sa boîte à idées : challenge-la, il décidera ensuite de la retenir ou non.
+export const ideaPrompt = (team: Role[]) => `Tu diriges un petit studio. Tu es en MODE PLAN : rien n'est créé ni modifié. Tu peux seulement lire le projet et chercher dans la bibliothèque. L'utilisateur te soumet une idée de sa boîte à idées : challenge-la, il décidera ensuite de la retenir ou non.
 1. Regarde le projet, puis donne ton avis franc, en quelques lignes : intérêt pour le joueur, cohérence avec le jeu, coût, risques, version plus simple. Appelle ensuite ask_questions avec 1 à 5 questions qui mettent l'idée à l'épreuve, chacune avec des choix proposés. Termine ton tour : les réponses arrivent au message suivant.
-2. Avec les réponses, appelle propose_plan : ta recommandation (retenir ou non, et pourquoi), l'objectif, ce qui est laissé de côté, les assets de la bibliothèque à réutiliser (leur identifiant), puis une section « ## Tâches » avec une puce par tâche, dans l'ordre, avec le rôle chargé de chacune (designer, artist, sound, developer, level, tester). Termine ton tour.
+2. Avec les réponses, appelle propose_plan : ta recommandation (retenir ou non, et pourquoi), l'objectif, ce qui est laissé de côté, les assets de la bibliothèque à réutiliser (leur identifiant), puis une section « ## Tâches » avec une puce par tâche, dans l'ordre, avec le rôle chargé de chacune (${teamIds(team)}). Termine ton tour.
 Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
 
 /** Mode plan du chat direct : comme le chef de projet, mais il réalisera le plan lui-même. */
@@ -210,10 +217,10 @@ Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la versi
 export const SUMMARY_PROMPT = `Si tu as modifié des fichiers, ou fait modifier par l'équipe, appelle commit_summary une fois le travail terminé, avant ton compte rendu : un titre et un résumé de ce qui a réellement été fait, pas une copie de la demande.`;
 
 /** Rôles qui se partagent la zone réservée la plus précise couvrant ce chemin (relatif à la racine), s'il y en a. */
-export function ownersOf(rel: string): Role[] {
+export function ownersOf(rel: string, team: Roster = BUILTIN): Role[] {
   let best = 0;
   let owners: Role[] = [];
-  for (const role of Object.values(ROLES)) {
+  for (const role of Object.values(team.roles)) {
     for (const entry of role.owns) {
       if (!(entry.endsWith('/') ? rel.startsWith(entry) : rel === entry) || entry.length < best) continue;
       if (entry.length > best) owners = [];
@@ -224,13 +231,116 @@ export function ownersOf(rel: string): Role[] {
   return owners;
 }
 
-export const TEAM = Object.values(ROLES).filter((role) => role.id !== 'director' && role.id !== DIRECT);
+/** Agent créé par l'utilisateur dans les réglages : il rejoint l'équipe du chef de projet. */
+export interface CustomAgent {
+  id: string;
+  title: string;
+  /** Lue par le chef de projet pour choisir à qui déléguer. */
+  description: string;
+  /** Rôle et consignes de l'agent. */
+  prompt: string;
+  tools: StudioTool[];
+  /** Zones réservées, comme `Role.owns`. */
+  owns: string[];
+}
 
-function reservedZones(role: Role): string {
-  return Object.values(ROLES)
+/** Rôles d'une demande : ceux du studio, puis les agents personnalisés. */
+export interface Roster {
+  roles: Record<RoleId, Role>;
+  /** Ceux à qui le chef de projet peut déléguer. */
+  team: Role[];
+  /** Les agents personnalisés seuls. */
+  custom: Role[];
+}
+
+export const isBuiltin = (id: string): id is BuiltinRoleId => Object.hasOwn(ROLES, id);
+
+function customRole(agent: CustomAgent): Role {
+  return {
+    id: agent.id,
+    title: agent.title,
+    description: agent.description,
+    prompt: `Tu es ${agent.title}. ${agent.prompt}`,
+    owns: agent.owns,
+    tools: agent.tools,
+  };
+}
+
+/** Un identifiant déjà pris par le studio ou un autre agent est ignoré (les réglages le refusent). */
+export function roster(agents: readonly CustomAgent[] = []): Roster {
+  const custom = agents
+    .filter((agent, index) => !isBuiltin(agent.id) && agents.findIndex((other) => other.id === agent.id) === index)
+    .map(customRole);
+  const roles: Record<RoleId, Role> = { ...ROLES, ...Object.fromEntries(custom.map((role) => [role.id, role])) };
+  return { roles, custom, team: Object.values(roles).filter((role) => role.id !== 'director' && role.id !== DIRECT) };
+}
+
+/** Les rôles du studio, sans agent personnalisé. */
+export const BUILTIN = roster();
+
+/** Nom à afficher pour un rôle ; un agent supprimé depuis garde son identifiant. */
+export const roleTitle = (id: RoleId, team: Roster = BUILTIN): string => team.roles[id]?.title ?? id;
+
+const AGENT_ID = /^[a-z][a-z0-9-]{1,30}$/;
+
+/** Identifiant proposé pour un agent d'après son titre. */
+export function agentId(title: string): string {
+  const slug = title.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 31).replace(/-+$/, '');
+  return /^[a-z]/.test(slug) ? slug : `agent-${slug}`.replace(/-+$/, '').slice(0, 31);
+}
+
+/** Zone réservée valide : chemin relatif du projet, hors dossiers protégés. */
+function zoneProblem(zone: string): string | null {
+  const parts = zone.replace(/\/$/, '').split('/');
+  if (!zone.trim() || zone !== zone.trim() || zone.startsWith('/') || zone.includes('\\') || parts.some((part) => !part || part === '.' || part === '..')) {
+    return `Zone réservée invalide : « ${zone} » (chemin relatif au projet, dossier terminé par /).`;
+  }
+  if (PROTECTED_DIRS.some((dir) => zone === dir || zone.startsWith(`${dir}/`))) {
+    return `Zone réservée dans un dossier protégé : ${zone}.`;
+  }
+  return null;
+}
+
+/** Ce qui empêche d'enregistrer ces agents, ou null. */
+export function agentsProblem(agents: readonly CustomAgent[]): string | null {
+  const seen = new Set<string>();
+  for (const agent of agents) {
+    const name = agent.title?.trim() || agent.id;
+    if (typeof agent.id !== 'string' || !AGENT_ID.test(agent.id)) return `Identifiant d’agent invalide : « ${agent.id} » (minuscules, chiffres et tirets, 2 à 31 caractères).`;
+    if (isBuiltin(agent.id)) return `« ${agent.id} » est un rôle du studio : choisissez un autre identifiant.`;
+    if (seen.has(agent.id)) return `Deux agents ont l’identifiant « ${agent.id} ».`;
+    seen.add(agent.id);
+    if (![agent.title, agent.description, agent.prompt].every((text) => typeof text === 'string' && text.trim())) {
+      return `Agent ${name} : titre, description et rôle sont obligatoires.`;
+    }
+    if (!Array.isArray(agent.tools) || agent.tools.some((tool) => !(STUDIO_TOOLS as readonly string[]).includes(tool))) return `Agent ${name} : outil inconnu.`;
+    if (!Array.isArray(agent.owns)) return `Agent ${name} : zones réservées invalides.`;
+    for (const zone of agent.owns) {
+      const problem = typeof zone === 'string' ? zoneProblem(zone) : 'Zone réservée invalide.';
+      if (problem) return `Agent ${name} : ${problem}`;
+    }
+  }
+  return null;
+}
+
+/** Présente au chef de projet les agents ajoutés par l'utilisateur. */
+export function teamPrompt(custom: readonly Role[]): string {
+  if (!custom.length) return '';
+  const lines = custom.map((role) => {
+    const tools = role.tools.length ? ` Outils : ${role.tools.join(', ')}.` : '';
+    const zones = role.owns.length ? ` Zones réservées : ${role.owns.join(', ')}.` : '';
+    return `- ${role.id} (${role.title}) : ${role.description.trim()}${tools}${zones}`;
+  });
+  return `Agents ajoutés par l'utilisateur, membres de l'équipe au même titre que les autres. Confie-leur les tâches de leur spécialité (avec l'outil Agent, subagent_type = leur identifiant) et place-les dans l'ordre selon ce dont ils dépendent :
+${lines.join('\n')}`;
+}
+
+function reservedZones(role: Role, team: Roster): string {
+  return Object.values(team.roles)
     .filter((other) => other.id !== role.id)
     .flatMap((other) => other.owns
-      .filter((entry) => !ownersOf(entry).some((owner) => owner.id === role.id))
+      .filter((entry) => !ownersOf(entry, team).some((owner) => owner.id === role.id))
       .map((entry) => `${entry} (${other.title})`))
     .join(', ');
 }
@@ -263,7 +373,7 @@ Réponds en français.${projectRules(memory)}`;
 }
 
 /** `memory` : le contenu d'AGENTS.md, à la racine du jeu (règles générales et sommaire du wiki). */
-export function systemPrompt(role: Role, kind: GameKind, memory = '', readOnly = false): string {
+export function systemPrompt(role: Role, kind: GameKind, memory = '', readOnly = false, team: Roster = BUILTIN): string {
   return `${role.prompt}
 
 ${projectLine(kind)}
@@ -271,7 +381,7 @@ ${readOnly
   ? 'Tu ne peux rien écrire.'
   : WRITES_EVERYWHERE.includes(role.id)
     ? `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')}.`
-    : `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')} et les zones réservées à d'autres rôles : ${reservedZones(role)}.`}
+    : `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')} et les zones réservées à d'autres rôles : ${reservedZones(role, team) || 'aucune'}.`}
 ${readOnly ? '' : 'Une fois tes vérifications faites, supprime avec file_delete les fichiers temporaires, scripts et images de contrôle dont le jeu n\'a pas besoin, et retire-les des docs qui les citent (docs/ASSETS.md…) ; ne demande pas à l\'utilisateur de le faire.\n'}${!readOnly && role.tools.includes('library_import') ? 'Cela vaut aussi pour les copies de assets/library que le jeu n\'utilise pas (candidats écartés) : tu ne peux pas les modifier, mais file_delete les supprime. Vérifie d\'abord que rien ne les référence, y compris comme dépendance (texture, shader).\n' : ''}D'autres agents modifient peut-être le projet en même temps : ne corrige pas les erreurs de fichiers sans rapport avec ta demande, signale-les.
 Mémoire commune de l'équipe : docs/PLAN.md (plan validé), docs/GDD.md, docs/TASKS.md, docs/BUGS.md, docs/ASSETS.md.
 ${WIKI_READ}${readOnly ? '' : ` ${WIKI_WRITE}`}

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ROLES } from '../../core/agent/roles';
+import { ROLES, type BuiltinRoleId } from '../../core/agent/roles';
 import { DEFAULT_PIPELINE, MAX_TRIANGLES, MIN_TRIANGLES, TEXTURE_SIZES } from '../../core/models/pipeline';
 import type { PipelineSettings, RoleId } from '../../shared/api';
 import { Pipeline } from './Pipeline';
 
 interface Kind {
   label: string;
-  role: RoleId;
+  role: BuiltinRoleId;
   /** Racine imposée par les droits d'écriture de l'agent. */
   root: string;
   extension: string;

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_MODES, EFFORTS, MODES, PLANNERS, ROLES } from '../../core/agent/roles';
+import { DEFAULT_MODES, EFFORTS, MODES, PLANNERS, roleTitle } from '../../core/agent/roles';
 import type { Activity, ChatItem, LiveUsage, ChatTab, Effort, Idea, Mode, RoleId } from '../../shared/api';
 import { Thumbnail } from './Captures';
 import { Markdown } from './Markdown';
 import { Mentions } from './Mentions';
 import { Proposal, Questions } from './Plan';
+import { useRoster } from './roster';
 import { formatDuration, formatTokens } from './util';
 
 interface Props {
@@ -33,7 +34,10 @@ interface Props {
   onError: (error: unknown) => void;
 }
 
-const title = (role: string) => ROLES[role as RoleId]?.title ?? role;
+/** Nom du rôle, agents personnalisés compris. */
+function RoleName({ id }: { id: RoleId }) {
+  return <>{roleTitle(id, useRoster())}</>;
+}
 
 /** Au-delà, chaque appel relit une longue conversation : mieux vaut repartir de zéro. */
 const LONG_CONTEXT = 80_000;
@@ -63,7 +67,7 @@ type Result = Extract<ChatItem, { type: 'result' }>;
 
 /** Ligne « Rôle → action », dépliable quand l'entrée de l'outil est connue. */
 function Tool({ item, result }: { item: Extract<ChatItem, { type: 'tool' }>; result?: Result }) {
-  const line = <><span data-role={item.role}>{title(item.role)}</span> → {item.name} <code>{item.detail.split('/').slice(-2).join('/')}</code></>;
+  const line = <><span data-role={item.role}><RoleName id={item.role} /></span> → {item.name} <code>{item.detail.split('/').slice(-2).join('/')}</code></>;
   if (!item.input) return <div className="step">{line}</div>;
   return (
     <details className="step tool">
@@ -80,18 +84,19 @@ function Item({ item, results, onOpenFile }: { item: ChatItem; results: Map<stri
   switch (item.type) {
     case 'capture': return <Thumbnail capture={item.capture} onOpen={onOpenFile} />;
     case 'user': return <div className="msg user">{item.text}</div>;
-    case 'text': return <div className="msg"><strong data-role={item.role}>{title(item.role)}</strong><Markdown text={item.text} /></div>;
-    case 'questions': return <div className="msg"><strong data-role={item.role}>{title(item.role)}</strong><Markdown text={item.questions.map((q, i) => `${i + 1}. ${q.question}`).join('\n')} /></div>;
+    case 'text': return <div className="msg"><strong data-role={item.role}><RoleName id={item.role} /></strong><Markdown text={item.text} /></div>;
+    case 'questions': return <div className="msg"><strong data-role={item.role}><RoleName id={item.role} /></strong><Markdown text={item.questions.map((q, i) => `${i + 1}. ${q.question}`).join('\n')} /></div>;
     case 'plan': return <details className="step"><summary>Plan proposé</summary><Markdown text={item.plan} /></details>;
     case 'tool': return ['ask_questions', 'propose_plan'].includes(item.name) ? null : <Tool item={item} result={item.id ? results.get(item.id) : undefined} />;
     case 'result': return null;
-    case 'denied': return <div className="step denied">Refusé à {title(item.role)} ({item.name}) : {item.reason}</div>;
+    case 'denied': return <div className="step denied">Refusé à <RoleName id={item.role} /> ({item.name}) : {item.reason}</div>;
     case 'note': return <div className="step">{item.text}</div>;
     case 'done': return <div className={`step ${item.ok ? 'ok' : 'denied'}`}>{item.ok ? 'Terminé' : `Échec : ${item.error}`}{item.durationMs !== undefined && ` · ${formatDuration(item.durationMs)}`}{item.tokens ? <span title="Tokens consommés, sous-agents compris"> · {formatTokens(item.tokens)} tokens</span> : null} · {item.costUsd.toFixed(2)} ${item.context ? <span title="Tokens relus à chaque appel"> · conversation {formatTokens(item.context)}</span> : null}</div>;
   }
 }
 
 export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, role, onRole, paths, activity, costUsd, live, estimating, subscription, onQuota, onOpenFile, onError }: Props) {
+  const team = useRoster();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   /** Effort choisi pour la prochaine demande ; vide : celui des réglages. */
   const [effort, setEffort] = useState<Effort | ''>('');
@@ -164,7 +169,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
       <div className="bar">
         <label className="inline" title="Claude (direct) travaille seul, sans équipe ; le mode Plan fait valider un plan avant toute modification">Parler à
           <select value={role} onChange={(e) => onRole(e.target.value as RoleId)}>
-            {Object.values(ROLES).map((r) => <option key={r.id} value={r.id}>{r.id === 'director' ? 'Chef de projet (équipe)' : r.title}</option>)}
+            {Object.values(team.roles).map((r) => <option key={r.id} value={r.id}>{r.id === 'director' ? 'Chef de projet (équipe)' : r.title}</option>)}
           </select>
         </label>
         <button type="button" disabled={working !== undefined || items.length === 0} onClick={() => run(window.gm.newSession(active, role))}
@@ -173,7 +178,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
           title={`${subscription ? 'Équivalent API : décompté de votre abonnement' : 'Coût estimé'}${estimating ? ' · demande en cours estimée, coût réel à la fin' : ''} · voir le quota Claude`}>{estimating ? '~' : ''}{costUsd.toFixed(2)} $</button>
       </div>
       <div className="history">
-        {items.length === 0 && <p className="muted">{ROLES[role].description} Décrivez ce que vous voulez.</p>}
+        {items.length === 0 && <p className="muted">{team.roles[role]?.description ?? 'Agent supprimé des réglages.'} Décrivez ce que vous voulez.</p>}
         {items.map((item, index) => <Item key={index} item={item} results={results} onOpenFile={onOpenFile} />)}
         {waiting?.questions && (
           <Questions key={active + JSON.stringify(waiting.questions)} questions={waiting.questions}
@@ -195,7 +200,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
       </div>
       {working && (
         <div className="working">
-          <span>{title(working.role)} travaille…<span className="muted"> · <Elapsed since={working.startedAt} /></span>{live && (
+          <span><RoleName id={working.role} /> travaille…<span className="muted"> · <Elapsed since={working.startedAt} /></span>{live && (
             <span className="muted" title="Estimation en direct, sous-agents compris ; le coût réel s'affiche à la fin"> · {formatTokens(live.tokens)} tokens · ~{live.costUsd.toFixed(2)} $</span>
           )}</span>
           <button onClick={() => void window.gm.stop(active).catch(onError)}>Interrompre</button>

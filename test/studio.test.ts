@@ -144,6 +144,30 @@ describe('service de l’application', () => {
     expect((await studio.getSettings()).models.tester).toEqual({ provider: 'huggingface', model: 'org/depot-GGUF:Q4_K_M' });
   });
 
+  it('enregistre les agents personnalisés et oublie le modèle d’un agent supprimé', async () => {
+    const { studio, events } = await setup();
+    const settings = await studio.getSettings();
+    const narrator = { id: 'narrateur', title: 'Narrateur', description: 'Écrit l’histoire.', prompt: 'Écris.', tools: [], owns: ['docs/story/'] };
+    await expect(studio.saveSettings({ ...settings, agents: [{ ...narrator, id: 'tester' }] })).rejects.toThrow(/rôle du studio/);
+    await expect(studio.saveSettings({ ...settings, agents: [{ ...narrator, owns: ['.gamemaker/'] }] })).rejects.toThrow(/protégé/);
+    await expect(studio.newSession('main', 'narrateur')).rejects.toThrow(/Rôle inconnu/);
+
+    const model = { provider: 'ollama' as const, model: 'qwen3:8b' };
+    await studio.saveSettings({ ...settings, agents: [narrator], models: { narrateur: model }, efforts: { ...settings.efforts, narrateur: 'low' } });
+    expect(events).toContainEqual({ type: 'settings' });
+    const saved = await studio.getSettings();
+    expect(saved.agents).toEqual([narrator]);
+    expect(saved.models.narrateur).toEqual(model);
+    await studio.newSession('main', 'narrateur');
+
+    await studio.saveSettings({ ...saved, agents: [] });
+    const after = await studio.getSettings();
+    expect(after.models.narrateur).toBeUndefined();
+    expect(after.efforts.narrateur).toBeUndefined();
+    expect(after.efforts.tester).toBe('low');
+    await studio.dispose();
+  });
+
   it('reprend les réglages de l’ancien interrupteur Ollama', async () => {
     const dir = temp();
     writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({

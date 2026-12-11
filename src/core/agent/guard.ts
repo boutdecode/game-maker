@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { resolveInside } from '../paths';
 import { PROTECTED_DIRS } from '../protected';
-import { DIRECT, ownersOf, PLANNERS, PLANNING_TOOLS, ROLES, TEAM, WRITES_EVERYWHERE, type Role, type RoleId } from './roles';
+import { BUILTIN, DIRECT, ownersOf, PLANNERS, PLANNING_TOOLS, WRITES_EVERYWHERE, type Role, type Roster } from './roles';
 
 export const STUDIO_PREFIX = 'mcp__studio__';
 /** Offert à l'agent principal de toute demande qui modifie le projet, quel que soit son rôle. */
@@ -13,21 +13,21 @@ export function relative(projectDir: string, target: string): string {
   return path.relative(realpathSync(projectDir), resolveInside(projectDir, target)).split(path.sep).join('/');
 }
 
-export function canWrite(role: Role, projectDir: string, target: string): boolean {
+export function canWrite(role: Role, projectDir: string, target: string, team: Roster = BUILTIN): boolean {
   const rel = relative(projectDir, target);
   if (PROTECTED_DIRS.some((dir) => rel === dir || rel.startsWith(`${dir}/`))) return false;
   if (WRITES_EVERYWHERE.includes(role.id)) return true;
-  const owners = ownersOf(rel);
+  const owners = ownersOf(rel, team);
   return owners.length === 0 || owners.some((owner) => owner.id === role.id);
 }
 
 /** Pourquoi le rôle ne peut pas écrire ce chemin (dossier protégé ou zone d'un autre rôle). */
-function denial(role: Role, projectDir: string, target: string): string {
+function denial(role: Role, projectDir: string, target: string, team: Roster): string {
   const rel = relative(projectDir, target);
   if (PROTECTED_DIRS.some((dir) => rel === dir || rel.startsWith(`${dir}/`))) {
     return `Dossiers protégés, en lecture seule : ${PROTECTED_DIRS.join(', ')}.`;
   }
-  return `${rel} est réservé à : ${ownersOf(rel).map((owner) => owner.title).join(', ')}. ${role.title} ne peut pas y écrire ; demande-le à ce rôle.`;
+  return `${rel} est réservé à : ${ownersOf(rel, team).map((owner) => owner.title).join(', ')}. ${role.title} ne peut pas y écrire ; demande-le à ce rôle.`;
 }
 
 /**
@@ -35,9 +35,9 @@ function denial(role: Role, projectDir: string, target: string): string {
  * Tout ce qui n'est pas explicitement autorisé est refusé.
  */
 export function checkToolUse(
-  roleId: string, tool: string, input: unknown, projectDir: string, planning = false,
+  roleId: string, tool: string, input: unknown, projectDir: string, planning = false, team: Roster = BUILTIN,
 ): string | null {
-  const role = ROLES[roleId as RoleId] as Role | undefined;
+  const role = Object.hasOwn(team.roles, roleId) ? team.roles[roleId] : undefined;
   if (!role) return `Rôle inconnu : ${roleId}`;
   const args = (input ?? {}) as Record<string, unknown>;
   const text = (key: string) => (typeof args[key] === 'string' ? (args[key] as string) : undefined);
@@ -68,13 +68,13 @@ export function checkToolUse(
     }
     if (tool === 'Write' || tool === 'Edit' || tool === 'NotebookEdit') {
       const file = text(tool === 'NotebookEdit' ? 'notebook_path' : 'file_path');
-      if (file && canWrite(role, projectDir, file)) return null;
-      return file ? denial(role, projectDir, file) : 'Chemin du fichier manquant.';
+      if (file && canWrite(role, projectDir, file, team)) return null;
+      return file ? denial(role, projectDir, file, team) : 'Chemin du fichier manquant.';
     }
     if (tool === 'Agent' || tool === 'Task') {
       if (role.id !== 'director') return 'Seul le chef de projet peut déléguer.';
       const target = text('subagent_type');
-      if (!TEAM.some((member) => member.id === target)) return `Rôle inconnu : ${target}`;
+      if (!team.team.some((member) => member.id === target)) return `Rôle inconnu : ${target}`;
       if (args.run_in_background === true) return 'Les rôles travaillent un par un, au premier plan.';
       return null;
     }
@@ -85,7 +85,7 @@ export function checkToolUse(
         if (relative(projectDir, file) === 'project.godot') return 'On ne supprime pas project.godot.';
         // Qui peut importer de la bibliothèque peut retirer ses copies, sans pouvoir les modifier.
         const imported = (role.tools as string[]).includes('library_import') && relative(projectDir, file).startsWith('assets/library/');
-        if (!imported && !canWrite(role, projectDir, file)) return denial(role, projectDir, file);
+        if (!imported && !canWrite(role, projectDir, file, team)) return denial(role, projectDir, file, team);
       }
       return null;
     }

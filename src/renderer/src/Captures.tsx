@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'react';
-import { ROLES } from '../../core/agent/roles';
+import { roleTitle, type Roster } from '../../core/agent/roles';
 import type { Capture } from '../../shared/api';
+import { useRoster } from './roster';
 import { assetUrl } from './util';
 
-export const captureCaption = (capture: Capture) =>
-  [capture.role && ROLES[capture.role].title, capture.label, new Date(capture.at).toLocaleTimeString('fr-FR')]
+export const captureCaption = (capture: Capture, team?: Roster) =>
+  [capture.role && roleTitle(capture.role, team), capture.label, new Date(capture.at).toLocaleTimeString('fr-FR')]
     .filter(Boolean).join(' · ');
 
 export function Thumbnail({ capture, onOpen }: { capture: Capture; onOpen: (file: string) => void }) {
+  const team = useRoster();
   return (
     <button className="thumbnail" onClick={() => onOpen(capture.file)}>
       <img src={assetUrl('project', capture.file)} alt={capture.label} loading="lazy" />
-      <span className="muted">{captureCaption(capture)}</span>
+      <span className="muted">{captureCaption(capture, team)}</span>
     </button>
   );
 }

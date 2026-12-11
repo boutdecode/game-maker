@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { EFFORTS, ROLES } from '../../core/agent/roles';
+import { EFFORTS, roster } from '../../core/agent/roles';
 import { CLAUDE_MODELS, HF_HOST, PROVIDERS, refOfOllamaTag } from '../../core/models/providers';
 import type { Activity, Effort, GgufVariant, HfRepo, ModelRef, ModelsOverview, Provider, RoleId, Settings } from '../../shared/api';
 import { formatBytes } from './util';
@@ -109,7 +109,7 @@ function choices(provider: Provider, overview: ModelsOverview | null, current?: 
   return list;
 }
 
-function ModelPicker({ label, value, overview, inherit, onChange }: {
+export function ModelPicker({ label, value, overview, inherit, onChange }: {
   label: string;
   value: ModelRef | undefined;
   overview: ModelsOverview | null;
@@ -157,7 +157,7 @@ function Agents({ values, overview, onChange }: { values: Settings; overview: Mo
           onChange={(ref) => ref && onChange({ model: ref })} />
         <select aria-label="Effort par défaut" value={values.effort} onChange={(e) => onChange({ effort: e.target.value as Effort })}>{efforts}</select>
 
-        {Object.values(ROLES).map((role) => [
+        {Object.values(roster(values.agents).roles).map((role) => [
           <span key={`${role.id}-title`} title={role.description}>{role.title}</span>,
           <ModelPicker key={`${role.id}-model`} label={role.title} value={values.models[role.id]} overview={overview} inherit
             onChange={(ref) => onChange({ models: { ...values.models, [role.id]: ref } })} />,

@@ -1,6 +1,6 @@
 import type { Question } from '../core/agent/mcp';
 import type { AgentEvent, PlanState } from '../core/agent/session';
-import type { Effort, Mode, RoleId } from '../core/agent/roles';
+import type { BuiltinRoleId, CustomAgent, Effort, Mode, RoleId, StudioTool } from '../core/agent/roles';
 import type { Quota } from '../core/agent/quota';
 import type { Capture } from '../core/captures';
 import type { Idea, IdeaDraft, IdeaStatus } from '../core/ideas';
@@ -14,12 +14,14 @@ import type { GgufVariant, HfRepo } from '../core/models/huggingface';
 import type { PipelineSettings, PsxOptions } from '../core/models/pipeline';
 import type { ModelRef, Provider } from '../core/models/providers';
 
-export type { AgentEvent, Asset, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
+export type { AgentEvent, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
 
 export type ChatItem = Exclude<AgentEvent, { type: 'usage' }> | { type: 'user'; text: string } | { type: 'note'; text: string };
 
 export interface Settings {
   libraryDir?: string;
+  /** Agents ajoutés par l'utilisateur ; leur modèle et leur effort sont dans `models` et `efforts`. */
+  agents?: CustomAgent[];
   /** Fournisseur et modèle par défaut, puis par rôle (voir providers.ts). */
   model: ModelRef;
   models: Partial<Record<RoleId, ModelRef>>;
@@ -187,6 +189,8 @@ export type StudioEvent =
   | { type: 'chat'; projectId: string; chat: string; role: RoleId; item: ChatItem }
   | { type: 'log'; projectId: string; text: string }
   | { type: 'activity'; activity: Activity }
+  /** Réglages enregistrés : l'équipe a pu changer. */
+  | { type: 'settings' }
   /** Consommation en direct d'une demande en cours ; `costUsd` est estimé. */
   | ({ type: 'usage'; projectId: string; chat: string } & LiveUsage)
   | { type: 'files'; projectId: string }

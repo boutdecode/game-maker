@@ -467,6 +467,25 @@ describe('application', () => {
     await click('Annuler');
   });
 
+  it('ajoute un agent personnalisé, à qui l’on peut parler', async () => {
+    await openSettings('Agents');
+    await click('+ Nouvel agent');
+    const agent = page.locator('.custom-agent').last();
+    await agent.getByLabel('Titre', { exact: true }).fill('Narrateur');
+    expect(await agent.getByLabel(/^Identifiant/).inputValue()).toBe('narrateur');
+    await agent.getByLabel(/^Description/).fill('Écrit l’histoire et les dialogues.');
+    await agent.getByLabel('Rôle et consignes').fill('Écris l’histoire dans docs/story/.');
+    await agent.getByRole('checkbox', { name: 'library_search' }).check();
+    await agent.getByLabel(/^Zones réservées/).fill('docs/story/');
+    await agent.getByLabel('Fournisseur : Narrateur').selectOption('anthropic');
+    await shot('5b-agent-personnalise');
+    await saveSettings();
+    await expect.poll(() => page.getByLabel('Parler à').locator('option[value="narrateur"]').count()).toBe(1);
+    await openSettings('Modèles');
+    await page.getByLabel('Modèle : Narrateur').waitFor();
+    await click('Annuler');
+  });
+
   it('génère un modèle 3D par le workflow graphique et suit ses étapes', async () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     const comfy = createServer((request, response) => {

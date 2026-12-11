@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkToolUse } from '../src/core/agent/guard';
+import { agentId, agentsProblem, roster, type CustomAgent } from '../src/core/agent/roles';
 import { deleteFiles } from '../src/core/tools/files';
 import { importTargets } from '../src/core/tools/godot';
 import { findTexture } from '../src/core/library/dependencies';
@@ -206,6 +207,46 @@ describe('garde-fou', () => {
     expect(write('director', 'docs/BUGS.md')).toMatch(/Testeur/);
     expect(write('tester', 'docs/TASKS.md')).toMatch(/Chef de projet/);
     expect(write('sound', 'project.godot')).toMatch(/Développeur/);
+  });
+
+  it('applique aux agents personnalisés leurs outils et leurs zones', () => {
+    const narrator: CustomAgent = {
+      id: 'narrateur', title: 'Narrateur', description: 'Écrit l’histoire.', prompt: 'Écris l’histoire.',
+      tools: ['library_search'], owns: ['docs/story/'],
+    };
+    const team = roster([narrator]);
+    const check = (role: string, tool: string, input: unknown = {}) => checkToolUse(role, tool, input, dir, false, team);
+    expect(check('narrateur', 'Write', { file_path: 'docs/story/acte1.md' })).toBeNull();
+    expect(check('narrateur', 'Write', { file_path: 'scripts/x.gd' })).toBeNull();
+    expect(check('narrateur', 'Write', { file_path: 'docs/GDD.md' })).toMatch(/Game designer/);
+    expect(check('developer', 'Write', { file_path: 'docs/story/acte1.md' })).toBeNull();
+    expect(check('artist', 'Write', { file_path: 'docs/story/acte1.md' })).toMatch(/réservé à : Narrateur/);
+    expect(check('narrateur', 'mcp__studio__library_search')).toBeNull();
+    expect(check('narrateur', 'mcp__studio__godot_run')).toMatch(/n'a pas l'outil/);
+    expect(check('narrateur', 'Agent', { subagent_type: 'developer' })).toMatch(/chef de projet/);
+    expect(check('director', 'Agent', { subagent_type: 'narrateur' })).toBeNull();
+    // Sans l'agent dans l'équipe, il n'existe pas.
+    expect(checkToolUse('director', 'Agent', { subagent_type: 'narrateur' }, dir)).toMatch(/Rôle inconnu/);
+    expect(checkToolUse('narrateur', 'Read', { file_path: 'docs/GDD.md' }, dir)).toMatch(/Rôle inconnu/);
+  });
+
+  it('valide les agents personnalisés', () => {
+    const agent = (patch: Partial<CustomAgent> = {}): CustomAgent => ({
+      id: 'narrateur', title: 'Narrateur', description: 'Écrit l’histoire.', prompt: 'Écris.', tools: [], owns: [], ...patch,
+    });
+    expect(agentsProblem([agent()])).toBeNull();
+    expect(agentsProblem([agent({ id: 'developer' })])).toMatch(/rôle du studio/);
+    expect(agentsProblem([agent(), agent()])).toMatch(/Deux agents/);
+    expect(agentsProblem([agent({ id: 'Pas Bon' })])).toMatch(/Identifiant/);
+    expect(agentsProblem([agent({ description: ' ' })])).toMatch(/obligatoires/);
+    expect(agentsProblem([agent({ tools: ['rm_rf' as never] })])).toMatch(/outil inconnu/);
+    for (const zone of ['../x/', '/etc/', 'assets/library/', '.git/', 'a//b', './docs/']) {
+      expect(agentsProblem([agent({ owns: [zone] })]), zone).toMatch(/Zone/);
+    }
+    expect(agentId('Écrivain de dialogues')).toBe('ecrivain-de-dialogues');
+    expect(agentId('3D')).toBe('agent-3d');
+    // Un identifiant qui prendrait la place d'un rôle du studio est ignoré.
+    expect(roster([agent({ id: 'developer', title: 'Faux' })]).roles.developer!.title).toBe('Développeur');
   });
 
   it('refuse les évasions de chemin', () => {

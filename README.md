@@ -44,7 +44,7 @@ npm start          # compile puis lance l'application
 npm run dev        # mode développement, avec rechargement
 ```
 
-Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et éditeur, bibliothèque partagée, tâches, aperçu 3D / image / son, console, et le chat avec le chef de projet ou un rôle. Les assets se glissent dans la fenêtre. **Réglages**, en trois onglets : **Général** (dossier bibliothèque, budget, compaction, chemins des outils), **Modèles** (fournisseur, modèle et effort par agent, modèles installés et téléchargements) et **Workflow graphique** (génération 3D par ComfyUI, voir plus bas). **Ouvrir ▾** ouvre le projet dans Godot ou son dossier.
+Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et éditeur, bibliothèque partagée, tâches, aperçu 3D / image / son, console, et le chat avec le chef de projet ou un rôle. Les assets se glissent dans la fenêtre. **Réglages**, en quatre onglets : **Général** (dossier bibliothèque, budget, compaction, chemins des outils), **Agents** (agents personnalisés, voir plus bas), **Modèles** (fournisseur, modèle et effort par agent, modèles installés et téléchargements) et **Workflow graphique** (génération 3D par ComfyUI, voir plus bas). **Ouvrir ▾** ouvre le projet dans Godot ou son dossier.
 
 ### Accès depuis un autre ordinateur
 
@@ -108,6 +108,12 @@ Pour toute demande au chef de projet : il pose des questions, puis propose un pl
 Pour une question rapide, choisissez **Claude (direct)** dans « Parler à » : Claude répond comme le CLI `claude`, sans rôle, plan ni équipe. Il lit et écrit tout le projet (sauf les dossiers protégés), lance des commandes et va sur le web. Ce qu'il modifie est sauvegardé et commité comme pour un rôle.
 
 En ligne de commande, les questions et la validation se font au clavier (`approve` et `discard` pour plus tard).
+
+### Agents personnalisés
+
+L'onglet **Agents** des Réglages ajoute des agents à l'équipe, pour tous les projets : un titre (dont découle l'identifiant), une description, un rôle avec ses consignes, les outils du studio qu'il peut appeler (cases à cocher) et ses zones réservées (dossiers où les autres rôles ne peuvent pas écrire). Son fournisseur, son modèle et son effort se choisissent au même endroit ou dans l'onglet **Modèles**.
+
+Le chef de projet reçoit la liste de ces agents avec leur description : il leur attribue des tâches dans son plan et les convoque comme les autres rôles. On peut aussi leur parler directement dans « Parler à ». Comme les autres rôles, un agent personnalisé lit tout le projet et écrit partout, sauf dans les dossiers protégés et les zones réservées aux autres. Supprimer un agent garde l'historique de ses conversations.
 
 ### Boîte à idées
 

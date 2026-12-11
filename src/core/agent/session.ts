@@ -19,7 +19,7 @@ import type { Ticket } from './coordinator';
 import { checkToolUse, relative, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
 import { estimateCost, tokensOf, type Usage } from './pricing';
-import { COMPACT_WINDOW, DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, IDEA_PROMPT, PARALLEL_PROMPT, PLANNING_PROMPT, SERIAL_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, plans, systemPrompt, withPipeline, type Effort, type Mode, type Role, type RoleId } from './roles';
+import { COMPACT_WINDOW, DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, ideaPrompt, PARALLEL_PROMPT, planningPrompt, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 export { COMPACT_WINDOW };
@@ -81,6 +81,8 @@ export interface Request {
   claude: string;
   tools: ToolPaths;
   library?: AssetLibrary;
+  /** Agents ajoutés par l'utilisateur : ils rejoignent l'équipe et peuvent travailler seuls. */
+  agents?: CustomAgent[];
   /** Modèle de chaque rôle ; préfixé `ollama/`, il est servi par Ollama (voir ollama.ts). */
   models?: Partial<Record<RoleId, string>>;
   /** Adresse d'Ollama, pour les rôles sur un modèle local (absent : DEFAULT_OLLAMA_URL). */
@@ -293,7 +295,7 @@ const isTeam = (request: Request): boolean => request.role === 'director' && !is
  * directement à Ollama), ou un mélange qui passe par le routeur.
  */
 export function routing(request: Request): 'claude' | 'ollama' | 'mixed' {
-  const roles = isTeam(request) ? [request.role, ...TEAM.map((member) => member.id)] : [request.role];
+  const roles = isTeam(request) ? [request.role, ...roster(request.agents).team.map((member) => member.id)] : [request.role];
   const local = roles.filter((role) => isOllamaModel(modelOf(request, role))).length;
   return local === 0 ? 'claude' : local === roles.length ? 'ollama' : 'mixed';
 }
@@ -311,9 +313,12 @@ function providerEnv(request: Request, route: ReturnType<typeof routing>, model:
 export function buildOptions(request: Request, summarize?: (summary: Summary) => void, dispose?: (cleanup: () => Promise<void>) => void): Options {
   const { project, role: mainRole } = request;
   const generative = request.pipeline?.enabled === true;
-  const role: Role = withPipeline(ROLES[mainRole], generative);
+  const team = roster(request.agents);
+  const known = team.roles[mainRole];
+  if (!known) throw new Error(`Rôle inconnu : ${mainRole}`);
+  const role: Role = withPipeline(known, generative);
   const planning = isPlanning(request);
-  const team = isTeam(request);
+  const leads = isTeam(request);
   const route = routing(request);
   // Tout Ollama : le CLI parle à Ollama, qui attend ses propres noms. Mélange : le préfixe aiguille le routeur.
   const modelFor = (id: RoleId) => (route === 'ollama' ? ollamaName(modelOf(request, id)) : modelOf(request, id));
@@ -327,7 +332,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     if (input.hook_event_name !== 'PreToolUse') return {};
     // Dans un sous-agent, agent_type désigne le rôle ; sinon c'est l'agent principal.
     const actor = input.agent_id ? (input.agent_type ?? 'inconnu') : mainRole;
-    const reason = checkToolUse(actor, input.tool_name, input.tool_input, project.dir, planning)
+    const reason = checkToolUse(actor, input.tool_name, input.tool_input, project.dir, planning, team)
       ?? reserve(request, input.tool_name, input.tool_input);
     if (!reason) {
       if (input.tool_name.startsWith(STUDIO_PREFIX)) authors.set(input.tool_name.slice(STUDIO_PREFIX.length), actor as RoleId);
@@ -341,20 +346,22 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
 
   syncAgents(project.dir);
   const memory = projectMemory(project.dir);
-  const agents: Record<string, AgentDefinition> = Object.fromEntries(TEAM.map((teammate) => withPipeline(teammate, generative)).map((member) => [member.id, {
+  const agents: Record<string, AgentDefinition> = Object.fromEntries(team.team.map((teammate) => withPipeline(teammate, generative)).map((member) => [member.id, {
     description: member.description,
-    prompt: systemPrompt(member, project.kind, memory),
+    prompt: systemPrompt(member, project.kind, memory, false, team),
     tools: [...BUILTINS, ...member.tools.map((name) => STUDIO_PREFIX + name)],
     model: modelFor(member.id),
     effort: effortOf(request, member.id),
   }]));
 
-  const builtins = planning ? READ_ONLY : team ? [...BUILTINS, 'Agent'] : direct ? DIRECT_BUILTINS : BUILTINS;
+  const builtins = planning ? READ_ONLY : leads ? [...BUILTINS, 'Agent'] : direct ? DIRECT_BUILTINS : BUILTINS;
   const allowed: readonly string[] = planning ? [...PLANNING_TOOLS, 'library_search'] : role.tools;
   const appended = planning ? `${directPrompt(project.kind, memory)}\n${DIRECT_PLANNING_PROMPT}` : `${directPrompt(project.kind, memory)}\n${SUMMARY_PROMPT}`;
   const parallel = request.parallel ?? true;
-  const director = team ? { ...role, prompt: `${role.prompt}\n${parallel ? PARALLEL_PROMPT : SERIAL_PROMPT}` } : role;
-  const prompt = direct ? '' : systemPrompt(planning ? { ...role, prompt: request.challenge ? IDEA_PROMPT : PLANNING_PROMPT } : director, project.kind, memory, planning);
+  const members = teamPrompt(team.custom);
+  const director = leads ? { ...role, prompt: [role.prompt, parallel ? PARALLEL_PROMPT : SERIAL_PROMPT, members].filter(Boolean).join('\n') } : role;
+  const planner = { ...role, prompt: [request.challenge ? ideaPrompt(team.team) : planningPrompt(team.team), members].filter(Boolean).join('\n') };
+  const prompt = direct ? '' : systemPrompt(planning ? planner : director, project.kind, memory, planning, team);
   const model = modelFor(mainRole);
   return {
     pathToClaudeCodeExecutable: request.claude,
@@ -370,10 +377,10 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     allowedTools: [...builtins, `${STUDIO_PREFIX}*`],
     // En direct, on retire les outils que le rôle n'a pas. En équipe, ce retrait
     // toucherait aussi les sous-agents : le garde-fou filtre le chef de projet.
-    disallowedTools: ['Agent(fork)', ...(team ? [] : STUDIO_TOOLS.filter((name) => !allowed.includes(name))
+    disallowedTools: ['Agent(fork)', ...(leads ? [] : STUDIO_TOOLS.filter((name) => !allowed.includes(name))
       .map((name) => STUDIO_PREFIX + name))],
     permissionMode: 'dontAsk',
-    agents: team ? agents : undefined,
+    agents: leads ? agents : undefined,
     mcpServers: {
       studio: studioServer(project.dir, request.tools, {
         library: request.library,

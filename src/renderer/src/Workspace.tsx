@@ -70,7 +70,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = window.gm.onEvent((event) => {
-      if (event.type === 'activity' || event.projectId !== project.id) return;
+      if (event.type === 'activity' || event.type === 'settings' || event.projectId !== project.id) return;
       if (event.type === 'chat') {
         if (event.item.type === 'note') setVersion((v) => v + 1);
         setData((current) => ({

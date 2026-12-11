@@ -220,6 +220,37 @@ describe('équipe d’agents', () => {
     expect(options.systemPrompt).not.toContain('MODE PLAN');
   });
 
+  it('présente les agents personnalisés au chef de projet et les sert avec leur modèle', async () => {
+    const { buildOptions, routing } = await import('../src/core/agent/session');
+    const project = await newProject('2d');
+    const narrator = {
+      id: 'narrateur', title: 'Narrateur', description: 'Écrit l’histoire et les dialogues.', prompt: 'Écris dans docs/story/.',
+      tools: ['library_search' as const], owns: ['docs/story/'],
+    };
+    const base = {
+      project, role: 'director', prompt: '', approved: 'plan', agents: [narrator], claude: locateClaude(), tools: locateTools(), onEvent: () => {},
+      models: { narrateur: 'ollama/qwen3:8b' }, efforts: { narrateur: 'high' as const }, router: 'http://127.0.0.1:1',
+    };
+    const options = buildOptions(base);
+    expect(options.agents?.narrateur).toMatchObject({
+      description: 'Écrit l’histoire et les dialogues.', model: 'ollama/qwen3:8b', effort: 'high',
+      tools: expect.arrayContaining(['mcp__studio__library_search']),
+    });
+    expect(options.agents?.narrateur?.prompt).toContain('Tu es Narrateur. Écris dans docs/story/.');
+    expect(options.agents?.artist?.prompt).toContain('docs/story/ (Narrateur)');
+    expect(options.systemPrompt).toContain('- narrateur (Narrateur) : Écrit l’histoire et les dialogues.');
+    expect(routing(base)).toBe('mixed');
+    // En mode plan, le chef de projet peut lui attribuer des tâches.
+    const planning = buildOptions({ ...base, approved: undefined, mode: 'plan' });
+    expect(planning.systemPrompt).toMatch(/tester, narrateur\)/);
+    // Seul, il travaille avec ses outils et sans équipe.
+    const alone = buildOptions({ ...base, role: 'narrateur', approved: undefined });
+    expect(alone.model).toBe('qwen3:8b');
+    expect(alone.agents).toBeUndefined();
+    expect(alone.disallowedTools).toContain('mcp__studio__godot_run');
+    expect(alone.disallowedTools).not.toContain('mcp__studio__library_search');
+  });
+
   it('dit au chef de projet de lancer un rôle à la fois quand le parallèle est coupé', async () => {
     const { buildOptions } = await import('../src/core/agent/session');
     const project = await newProject('2d');
