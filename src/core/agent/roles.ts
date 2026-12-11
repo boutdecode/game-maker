@@ -8,11 +8,15 @@ export const STUDIO_TOOLS = [
   'godot_session_start', 'godot_session_do', 'godot_session_stop',
   'blender_build', 'blender_edit', 'blender_preview', 'blender_inspect', 'audio_build',
   'image_build', 'svg_preview',
+  'text_to_image', 'image_to_3d', 'psx_process',
   'library_search', 'library_import',
   'file_delete',
 ] as const;
 
 export type StudioTool = (typeof STUDIO_TOOLS)[number];
+
+/** Outils du workflow graphique génératif (ComfyUI puis Blender) : offerts seulement quand il est activé. */
+export const PIPELINE_TOOLS: readonly StudioTool[] = ['text_to_image', 'image_to_3d', 'psx_process'];
 
 /** Session de débogage Godot : ouverte, pilotée puis fermée par le même rôle. */
 const SESSION: StudioTool[] = ['godot_session_start', 'godot_session_do', 'godot_session_stop'];
@@ -111,7 +115,7 @@ Pour une image calculée au pixel (texture, masque, particule, pixel art), n'uti
 Contrôle chaque modèle avec blender_preview et regarde chaque image produite ; demande plusieurs vues (views) pour un modèle 3D, et vérifie sa taille et son nombre de triangles dans les statistiques renvoyées (blender_inspect les donne sans rendu). Pour retoucher un modèle existant, écris un script de retouche dans assets/source/ et appelle blender_edit, avec une sortie dans assets/models/ ; ne modifie jamais un original importé. Pour voir un asset dans le jeu, utilise godot_play avec une étape shot. Pour changer les réglages d'import Godot d'un asset (filtre, compression…), modifie son fichier .import puis appelle godot_reimport. Note chaque asset dans docs/ASSETS.md : partagé avec le sound designer, relis-le juste avant de le modifier et n'ajoute que tes lignes.`,
     owns: ['assets/source/', 'assets/models/', 'assets/sprites/', 'assets/textures/', 'docs/ASSETS.md'],
     tools: ['blender_build', 'blender_edit', 'blender_preview', 'blender_inspect', 'image_build', 'svg_preview', 'godot_reimport', 'godot_play',
-      'library_search', 'library_import', 'file_delete'],
+      ...PIPELINE_TOOLS, 'library_search', 'library_import', 'file_delete'],
   },
   level: {
     id: 'level',
@@ -143,6 +147,21 @@ ${PLAY_PROMPT}
     tools: ['godot_check', 'godot_run', 'godot_screenshot', 'godot_test', 'godot_play', ...SESSION, 'blender_inspect', 'file_delete'],
   },
 };
+
+/** Ajouté à la consigne du Graphiste quand le workflow graphique est activé. */
+export const PIPELINE_PROMPT = `Workflow graphique génératif (ComfyUI) : pour un modèle 3D organique ou détaillé (personnage, créature, objet complexe), préfère-le au script bpy.
+1. text_to_image vers assets/source/images/<nom>.png : un seul objet, entier, centré, vu de trois quarts face, sur fond uni clair, sans texte ; décris la forme, les matières et les couleurs dans le style du jeu. Regarde l'image et recommence si elle ne convient pas. Si l'utilisateur fournit une image de référence (assets/source/references/), pars d'elle et saute cette étape.
+2. image_to_3d de cette image vers assets/source/models/<nom>.glb.
+3. psx_process vers assets/models/<nom>.glb (ou .gltf si demandé) : décimation, UV, textures basse résolution, couleurs aux sommets ; les réglages par défaut sont ceux de l'utilisateur.
+4. Contrôle avec blender_preview (plusieurs vues) ; corrige l'orientation, l'échelle ou l'origine avec blender_edit si besoin.
+Si ComfyUI ne répond pas ou qu'un nœud manque, cite le message et reviens au script bpy.`;
+
+/** Rôle tel qu'il travaille dans une demande : sans les outils du workflow graphique s'il est désactivé, avec sa consigne sinon. */
+export function withPipeline(role: Role, enabled: boolean): Role {
+  if (!role.tools.some((tool) => PIPELINE_TOOLS.includes(tool))) return role;
+  if (!enabled) return { ...role, tools: role.tools.filter((tool) => !PIPELINE_TOOLS.includes(tool)) };
+  return role.id === 'artist' ? { ...role, prompt: `${role.prompt}\n${PIPELINE_PROMPT}` } : role;
+}
 
 /** Ajouté à la consigne du chef de projet selon le réglage « rôles en parallèle ». */
 export const PARALLEL_PROMPT = `Les rôles indépendants (par exemple artist et sound) peuvent travailler en même temps : lance-les dans le même message, puis attends leurs rapports avant de lancer ceux qui en dépendent.`;

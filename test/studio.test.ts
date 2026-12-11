@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_PIPELINE } from '../src/core/models/pipeline';
 import { History } from '../src/core/project/history';
 import { Studio } from '../src/main/studio';
 import type { StudioEvent } from '../src/shared/api';
@@ -136,9 +137,11 @@ describe('service de l’application', () => {
   it('refuse un modèle inconnu', async () => {
     const { studio } = await setup();
     const settings = await studio.getSettings();
-    await expect(studio.saveSettings({ ...settings, models: { developer: 'ollama/' } })).rejects.toThrow(/Modèle inconnu/);
-    await expect(studio.saveSettings({ ...settings, model: 'gpt' })).rejects.toThrow(/Modèle inconnu/);
-    await studio.saveSettings({ ...settings, models: { developer: 'ollama/qwen:27b' } });
+    await expect(studio.saveSettings({ ...settings, models: { developer: { provider: 'ollama', model: '' } } })).rejects.toThrow(/Modèle inconnu/);
+    await expect(studio.saveSettings({ ...settings, model: { provider: 'anthropic', model: 'gpt' } })).rejects.toThrow(/Modèle inconnu/);
+    await expect(studio.saveSettings({ ...settings, model: { provider: 'huggingface', model: 'pas un dépôt' } })).rejects.toThrow(/Modèle inconnu/);
+    await studio.saveSettings({ ...settings, models: { developer: { provider: 'ollama', model: 'qwen:27b' }, tester: { provider: 'huggingface', model: 'org/depot-GGUF:Q4_K_M' } } });
+    expect((await studio.getSettings()).models.tester).toEqual({ provider: 'huggingface', model: 'org/depot-GGUF:Q4_K_M' });
   });
 
   it('reprend les réglages de l’ancien interrupteur Ollama', async () => {
@@ -148,14 +151,49 @@ describe('service de l’application', () => {
       ollama: { url: 'http://pc:11434', model: 'qwen:27b', models: { developer: 'coder:7b' } },
     }));
     const settings = await new Studio(dir, () => {}).getSettings();
-    expect(settings).toMatchObject({ model: 'ollama/qwen:27b', models: { developer: 'ollama/coder:7b' }, ollama: { url: 'http://pc:11434' } });
+    expect(settings).toMatchObject({ model: { provider: 'ollama', model: 'qwen:27b' }, models: { developer: { provider: 'ollama', model: 'coder:7b' } }, ollama: { url: 'http://pc:11434' } });
     expect(settings).not.toHaveProperty('provider');
+  });
+
+  it('reprend les modèles enregistrés en chaînes', async () => {
+    const dir = temp();
+    writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({
+      model: 'claude-opus-5-5', models: { developer: 'ollama/qwen:27b', tester: 'ollama/hf.co/org/depot:Q8_0' },
+    }));
+    const settings = await new Studio(dir, () => {}).getSettings();
+    expect(settings.model).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5' });
+    expect(settings.models).toEqual({
+      developer: { provider: 'ollama', model: 'qwen:27b' },
+      tester: { provider: 'huggingface', model: 'org/depot:Q8_0' },
+    });
   });
 
   it('ne lit pas le forfait quand tous les rôles sont sur Ollama', async () => {
     const { studio } = await setup();
-    await studio.saveSettings({ ...(await studio.getSettings()), model: 'ollama/qwen:27b', models: {} });
+    await studio.saveSettings({ ...(await studio.getSettings()), model: { provider: 'ollama', model: 'qwen:27b' }, models: {} });
     expect((await studio.quota()).available).toBe(false);
+  });
+
+  it('vérifie les réglages du workflow graphique', async () => {
+    const { studio } = await setup();
+    const settings = await studio.getSettings();
+    const pipeline = { ...DEFAULT_PIPELINE, enabled: true };
+    await expect(studio.saveSettings({ ...settings, comfyui: { url: 'pc:8188' } })).rejects.toThrow(/ComfyUI/);
+    await expect(studio.saveSettings({ ...settings, pipeline: { ...pipeline, psx: { ...pipeline.psx, triangles: 10 } } })).rejects.toThrow(/triangles/);
+    await expect(studio.saveSettings({ ...settings, pipeline: { ...pipeline, psx: { ...pipeline.psx, textureSize: 100 } } })).rejects.toThrow(/texture/);
+    await expect(studio.saveSettings({ ...settings, pipeline: { ...pipeline, workflows: { imageTo3d: '/nulle/part.json' } } })).rejects.toThrow(/introuvable/);
+    await studio.saveSettings({ ...settings, pipeline, comfyui: { url: 'http://pc:8188' } });
+    expect((await studio.getSettings()).pipeline?.enabled).toBe(true);
+  });
+
+  it('copie une image de référence sans écraser la précédente', async () => {
+    const { studio, project } = await setup();
+    const image = path.join(temp(), 'Mon Héros.png');
+    writeFileSync(image, 'png');
+    expect(await studio.importReference(image)).toBe('assets/source/references/mon-heros.png');
+    expect(await studio.importReference(image)).toBe('assets/source/references/mon-heros_2.png');
+    expect(existsSync(path.join(project.dir, 'assets/source/references/mon-heros_2.png'))).toBe(true);
+    await expect(studio.importReference(path.join(temp(), 'notes.txt'))).rejects.toThrow(/référence/);
   });
 
   it('retire un projet sans supprimer ses fichiers', async () => {

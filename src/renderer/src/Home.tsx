@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Brief, GameKind, ProjectCard, Status } from '../../shared/api';
+import type { SettingsTab } from './Settings';
 
 /** Propositions seulement : les deux champs acceptent une autre réponse. */
 const GENRES: Record<GameKind, string[]> = {
@@ -15,7 +16,8 @@ const NO_BRIEF: Brief = { genre: '', style: '', description: '' };
 interface Props {
   status: Status | null;
   onOpen: (id: string, brief?: Brief) => void;
-  onSettings: () => void;
+  /** Ouvre les Réglages, sur l'onglet donné. */
+  onSettings: (tab?: SettingsTab) => void;
   onError: (error: unknown) => void;
 }
 
@@ -64,7 +66,7 @@ export function Home({ status, onOpen, onSettings, onError }: Props) {
     <main className="home">
       <header>
         <h1>Game Maker</h1>
-        <button onClick={onSettings}>Réglages</button>
+        <button onClick={() => onSettings()}>Réglages</button>
       </header>
 
       {status && !status.claude.ok && <p className="warning">Modèles : {status.claude.detail}</p>}

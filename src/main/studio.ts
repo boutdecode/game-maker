@@ -4,12 +4,17 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSyn
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { claudeAuth, locateClaude } from '../core/agent/claude';
-import { DEFAULT_OLLAMA_URL, isKnownModel, isOllamaModel, isOllamaUrl, listOllamaModels, ollamaName, OLLAMA_PREFIX } from '../core/agent/ollama';
+import { DEFAULT_OLLAMA_URL, deleteOllamaModel, isOllamaModel, isOllamaUrl, listOllamaModels, ollamaInventory, ollamaName, OLLAMA_PREFIX, pullOllamaModel, type Progress } from '../core/agent/ollama';
+import { catalogModel, LLM_SUGGESTIONS, MULTIMODAL } from '../core/models/catalog';
+import { COMFY_FOLDERS, comfyModels, comfyStatus, DEFAULT_COMFYUI_URL, isHttpUrl, missingNodes, objectInfo, type ObjectInfo } from '../core/models/comfyui';
+import { downloadFile, ggufVariants, searchGguf } from '../core/models/huggingface';
+import { DEFAULT_PIPELINE, pipelineProblem, type PipelineConfig } from '../core/models/pipeline';
+import { DEFAULT_MODEL_REF, isValidRef, migrateModel, servedName, type ModelRef } from '../core/models/providers';
 import { readQuota } from '../core/agent/quota';
 import { Coordinator, type Ticket } from '../core/agent/coordinator';
 import { DEFAULT_EFFORT, EFFORTS, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, MODES, plans, ROLE_EFFORTS, ROLES, type Effort, type Mode } from '../core/agent/roles';
 import { briefPrompt, type Brief } from '../core/brief';
-import { DEFAULT_MODEL, discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwner, readState, runRequest, threadOf } from '../core/agent/session';
+import { discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwner, readState, runRequest, threadOf } from '../core/agent/session';
 import { CAPTURES_DIR, listCaptures } from '../core/captures';
 import { debugPrompt, openLog } from '../core/debug';
 import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '../core/ideas';
@@ -25,7 +30,7 @@ import { findXvfb, Godot, parseErrors } from '../core/tools/godot';
 import { locateTools } from '../core/tools/locate';
 import { GameStream } from '../core/tools/stream';
 import type {
-  Activity, AssetType, BuildInfo, BuildResult, ChatItem, ChatTab, Folder, GameKind, Idea, IdeaDraft, IdeaStatus, LibraryFolder, LibrarySearch, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
+  Activity, AssetType, BuildInfo, BuildResult, ChatItem, ChatTab, Download, Folder, GameKind, GgufVariant, HfRepo, Idea, IdeaDraft, IdeaStatus, LibraryFolder, LibrarySearch, ModelsOverview, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
 } from '../shared/api';
 
 const MAX_TEXT = 2_000_000;
@@ -49,6 +54,8 @@ export class Studio implements StudioApi {
   private checking = false;
   private building: { abort: AbortController } | null = null;
   private installing: { abort: AbortController; percent: number } | null = null;
+  /** Téléchargements de modèles, en cours ou échoués (gardés pour montrer l'erreur). */
+  private readonly downloads = new Map<string, { download: Download; abort: AbortController }>();
   private readonly autosaveTimer: NodeJS.Timeout;
 
   constructor(
@@ -65,8 +72,8 @@ export class Studio implements StudioApi {
 
   async getSettings(): Promise<Settings> {
     const file = path.join(this.dataDir, 'settings.json');
-    const saved = existsSync(file) ? migrate(JSON.parse(readFileSync(file, 'utf8')) as Partial<Settings> & Legacy) : {};
-    return { model: DEFAULT_MODEL, models: {}, effort: DEFAULT_EFFORT, efforts: { ...ROLE_EFFORTS }, budgetUsd: 5, ...saved };
+    const saved = existsSync(file) ? migrate(JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : {};
+    return { model: DEFAULT_MODEL_REF, models: {}, effort: DEFAULT_EFFORT, efforts: { ...ROLE_EFFORTS }, budgetUsd: 5, ...saved };
   }
 
   async saveSettings(settings: Settings): Promise<void> {
@@ -79,26 +86,156 @@ export class Studio implements StudioApi {
     if (compact !== undefined && !(Number.isInteger(compact) && compact >= MIN_COMPACT_WINDOW && compact <= MAX_COMPACT_WINDOW)) {
       throw new Error(`La fenêtre de compaction doit être entre ${MIN_COMPACT_WINDOW / 1000} et ${MAX_COMPACT_WINDOW / 1000} milliers de tokens.`);
     }
-    if (![settings.model, ...Object.values(settings.models ?? {})].every((model) => model === undefined || isKnownModel(model))) {
-      throw new Error('Modèle inconnu : claude-… ou un modèle Ollama.');
+    if (![settings.model, ...Object.values(settings.models ?? {})].every((model) => model === undefined || isValidRef(model))) {
+      throw new Error('Modèle inconnu : choisissez un fournisseur (Anthropic, Ollama, Hugging Face) et un modèle valide.');
     }
     if (settings.ollama?.url && !isOllamaUrl(settings.ollama.url)) throw new Error('Adresse d’Ollama invalide (http://hôte:port).');
+    if (settings.comfyui?.url && !isHttpUrl(settings.comfyui.url)) throw new Error('Adresse de ComfyUI invalide (http://hôte:port).');
+    if (settings.comfyui?.modelsDir && !existsSync(settings.comfyui.modelsDir)) throw new Error('Dossier models/ de ComfyUI introuvable.');
+    if (settings.huggingface?.token !== undefined && !/^[\w-]*$/.test(settings.huggingface.token)) throw new Error('Jeton Hugging Face invalide.');
+    if (settings.pipeline) {
+      const problem = pipelineProblem(settings.pipeline);
+      if (problem) throw new Error(problem);
+      const custom = Object.values(settings.pipeline.workflows ?? {}).filter((file): file is string => Boolean(file));
+      const absent = custom.find((file) => !existsSync(file));
+      if (absent) throw new Error(`Workflow ComfyUI introuvable : ${absent}`);
+    }
     if (settings.libraryDir && !existsSync(settings.libraryDir)) throw new Error('Dossier bibliothèque introuvable.');
     mkdirSync(this.dataDir, { recursive: true });
     writeFileSync(path.join(this.dataDir, 'settings.json'), JSON.stringify(settings, null, 2));
   }
 
-  async ollamaModels(url?: string): Promise<string[]> {
-    if (url && !isOllamaUrl(url)) throw new Error('Adresse d’Ollama invalide (http://hôte:port).');
-    return listOllamaModels(url || (await this.getSettings()).ollama?.url || DEFAULT_OLLAMA_URL);
-  }
-
-  /** Modèle de chaque rôle et l'adresse d'Ollama, pour ceux qui y tournent. */
+  /** Modèle de chaque rôle, sous le nom transmis au CLI (`claude-…` ou `ollama/…`), et l'adresse d'Ollama. */
   private modelSetup(settings: Settings): { models: Record<RoleId, string>; ollama: { url: string } } {
     return {
-      models: Object.fromEntries(Object.keys(ROLES).map((id) => [id, settings.models[id as RoleId] || settings.model])) as Record<RoleId, string>,
+      models: Object.fromEntries(Object.keys(ROLES).map((id) => [id, servedName(settings.models[id as RoleId] ?? settings.model)])) as Record<RoleId, string>,
       ollama: { url: settings.ollama?.url || DEFAULT_OLLAMA_URL },
     };
+  }
+
+  /** Workflow graphique à donner aux demandes, s'il est activé. */
+  private pipelineConfig(settings: Settings): PipelineConfig | undefined {
+    const pipeline = { ...DEFAULT_PIPELINE, ...settings.pipeline };
+    return pipeline.enabled ? { ...pipeline, comfyUrl: settings.comfyui?.url || DEFAULT_COMFYUI_URL } : undefined;
+  }
+
+  // --- Modèles ----------------------------------------------------------
+
+  async modelsOverview(): Promise<ModelsOverview> {
+    const settings = await this.getSettings();
+    const ollamaUrl = settings.ollama?.url || DEFAULT_OLLAMA_URL;
+    const comfyUrl = settings.comfyui?.url || DEFAULT_COMFYUI_URL;
+    const reason = (error: unknown) => (error as Error).message;
+    const [ollama, comfy] = await Promise.all([
+      ollamaInventory(ollamaUrl).then((models) => ({ models }), (error: unknown) => ({ models: [], error: reason(error) })),
+      (async () => {
+        const { devices } = await comfyStatus(comfyUrl);
+        const [info, folders] = await Promise.all([
+          objectInfo(comfyUrl).catch((): ObjectInfo => ({})),
+          Promise.all(COMFY_FOLDERS.map(async (folder) => [folder, await comfyModels(comfyUrl, folder).catch(() => [])] as const)),
+        ]);
+        return { devices, info, models: Object.fromEntries(folders) as Record<string, string[]> };
+      })().catch((error: unknown) => ({ devices: [], info: null, models: {} as Record<string, string[]>, error: reason(error) })),
+    ]);
+    const local = this.localModels(settings.comfyui?.modelsDir);
+    return {
+      ollama: { url: ollamaUrl, ...ollama },
+      comfyui: { url: comfyUrl, error: 'error' in comfy ? comfy.error : undefined, devices: comfy.devices, models: comfy.models, modelsDir: settings.comfyui?.modelsDir },
+      catalog: MULTIMODAL.map((model) => ({
+        ...model,
+        installed: model.files.every((file) => comfy.models[file.folder]?.includes(file.file) || local.has(`${file.folder}/${file.file}`)),
+        missingNodes: comfy.info ? missingNodes(model.nodes, comfy.info) : [],
+      })),
+      suggestions: LLM_SUGGESTIONS,
+      huggingfaceToken: Boolean(settings.huggingface?.token),
+    };
+  }
+
+  /** Poids présents dans le dossier models/ réglé, même si ComfyUI ne répond pas : « dossier/fichier ». */
+  private localModels(modelsDir?: string): Set<string> {
+    const found = new Set<string>();
+    if (!modelsDir || !existsSync(modelsDir)) return found;
+    for (const folder of COMFY_FOLDERS) {
+      const dir = path.join(modelsDir, folder);
+      if (existsSync(dir)) for (const name of readdirSync(dir)) if (!name.endsWith('.part')) found.add(`${folder}/${name}`);
+    }
+    return found;
+  }
+
+  /** Suit un téléchargement dans l'activité ; une erreur y reste jusqu'à ce qu'on la retire. */
+  private track(id: string, label: string, run: (progress: Progress, signal: AbortSignal) => Promise<void>): void {
+    const current = this.downloads.get(id);
+    if (current && !current.download.error) throw new Error(`${label} est déjà en cours de téléchargement.`);
+    const abort = new AbortController();
+    const download: Download = { id, label, percent: null, status: 'Démarrage…' };
+    this.downloads.set(id, { download, abort });
+    void this.publishActivity();
+    let last = 0;
+    const progress: Progress = (fraction, status) => {
+      download.percent = fraction === null ? null : Math.round(fraction * 100);
+      download.status = status;
+      const now = Date.now();
+      if (now - last > 300) {
+        last = now;
+        void this.publishActivity();
+      }
+    };
+    void run(progress, abort.signal).then(
+      () => { this.downloads.delete(id); },
+      (error: unknown) => {
+        if (abort.signal.aborted) this.downloads.delete(id);
+        else download.error = (error as Error).message;
+      },
+    ).finally(() => void this.publishActivity());
+  }
+
+  async pullModel(name: string): Promise<void> {
+    const model = name.trim();
+    if (!/^[\w.:/-]+$/.test(model)) throw new Error('Nom de modèle invalide : « qwen3:8b » ou « hf.co/organisation/depot:Q4_K_M ».');
+    const url = (await this.getSettings()).ollama?.url || DEFAULT_OLLAMA_URL;
+    this.track(`ollama:${model}`, model, (progress, signal) => pullOllamaModel(url, model, progress, signal));
+  }
+
+  async deleteModel(name: string): Promise<void> {
+    await deleteOllamaModel((await this.getSettings()).ollama?.url || DEFAULT_OLLAMA_URL, name);
+  }
+
+  async searchHuggingface(query: string): Promise<HfRepo[]> {
+    if (!query.trim()) return [];
+    return searchGguf(query, (await this.getSettings()).huggingface?.token);
+  }
+
+  async huggingfaceVariants(repo: string): Promise<GgufVariant[]> {
+    return ggufVariants(repo, (await this.getSettings()).huggingface?.token);
+  }
+
+  async downloadCatalog(id: string): Promise<void> {
+    const model = catalogModel(id);
+    if (!model) throw new Error(`Modèle inconnu : ${id}`);
+    const settings = await this.getSettings();
+    if (model.files.length === 0) {
+      throw new Error(`${model.label} télécharge ses poids lui-même au premier usage : installez l’extension ${model.extension?.name ?? ''} dans ComfyUI.`);
+    }
+    const modelsDir = settings.comfyui?.modelsDir;
+    if (!modelsDir) throw new Error('Renseignez le dossier models/ de ComfyUI dans Réglages › Workflow graphique : Game Maker y écrit les poids.');
+    if (model.gated && !settings.huggingface?.token) throw new Error(`${model.label} demande un jeton Hugging Face et l’acceptation de sa licence.`);
+    const token = settings.huggingface?.token;
+    this.track(`catalog:${id}`, model.label, async (progress, signal) => {
+      for (const [index, file] of model.files.entries()) {
+        await downloadFile(file.repo, file.file, path.join(modelsDir, file.folder, path.basename(file.file)), {
+          token, signal,
+          onProgress: (fraction, status) => progress(fraction === null ? null : (index + fraction) / model.files.length, status),
+        });
+      }
+    });
+  }
+
+  async cancelDownload(id: string): Promise<void> {
+    const entry = this.downloads.get(id);
+    if (!entry) return;
+    entry.abort.abort();
+    this.downloads.delete(id);
+    await this.publishActivity();
   }
 
   async status(): Promise<Status> {
@@ -133,7 +270,9 @@ export class Studio implements StudioApi {
       try {
         locateClaude(settings.claude || undefined);
         const installed = await listOllamaModels(url);
-        const missing = local.filter((model) => !installed.includes(model));
+        // Sans étiquette, Ollama installe « :latest ».
+        const tagged = (model: string) => (/:[^/]+$/.test(model) ? model : `${model}:latest`);
+        const missing = local.filter((model) => !installed.map(tagged).includes(tagged(model)));
         parts.push({
           ok: missing.length === 0,
           subscription: false,
@@ -174,6 +313,7 @@ export class Studio implements StudioApi {
       checking: this.checking,
       building: this.building !== null,
       installing: this.installing?.percent ?? null,
+      downloads: [...this.downloads.values()].map(({ download }) => ({ ...download })),
     };
   }
 
@@ -554,6 +694,7 @@ export class Studio implements StudioApi {
           models,
           ollama,
           efforts: Object.fromEntries(Object.keys(ROLES).map((id) => [id, settings.efforts[id as RoleId] || settings.effort])),
+          pipeline: this.pipelineConfig(settings),
           effort,
           maxBudgetUsd: settings.budgetUsd,
           abort,
@@ -983,6 +1124,20 @@ export class Studio implements StudioApi {
     return imported;
   }
 
+  async importReference(file: string): Promise<string> {
+    const project = this.project();
+    const extension = path.extname(file).toLowerCase();
+    if (!['.png', '.jpg', '.jpeg', '.webp'].includes(extension)) throw new Error('Image de référence attendue : .png, .jpg ou .webp.');
+    const base = slugify(path.basename(file, extension)) || 'reference';
+    let relative = `assets/source/references/${base}${extension}`;
+    for (let index = 2; existsSync(path.join(project.dir, relative)); index += 1) relative = `assets/source/references/${base}_${index}${extension}`;
+    const target = resolveInside(project.dir, relative);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, readFileSync(file));
+    this.emit({ type: 'files', projectId: project.id });
+    return relative;
+  }
+
   private async library(): Promise<AssetLibrary | null> {
     const { libraryDir } = await this.getSettings();
     return libraryDir && existsSync(libraryDir) ? new AssetLibrary(libraryDir, this.dataDir) : null;
@@ -1037,24 +1192,34 @@ export class Studio implements StudioApi {
     await this.stop();
     this.abandonGame();
     await this.stopBuild();
+    for (const { abort } of this.downloads.values()) abort.abort();
     await this.autosave();
   }
 }
 
-/** Réglages enregistrés avant le choix du fournisseur par rôle : un interrupteur global. */
-interface Legacy {
-  provider?: 'claude' | 'ollama';
-  ollama?: { url?: string; model?: string; models?: Partial<Record<RoleId, string>> };
-}
-
-function migrate(saved: Partial<Settings> & Legacy): Partial<Settings> {
-  const { provider, ollama, ...rest } = saved;
-  if (!ollama && provider === undefined) return saved;
-  const prefixed = (model?: string) => (model ? OLLAMA_PREFIX + model : undefined);
-  const migrated: Partial<Settings> = { ...rest, ...(ollama?.url ? { ollama: { url: ollama.url } } : {}) };
+/**
+ * Réglages d'anciennes versions : un interrupteur global Ollama (`provider`), puis des modèles
+ * en chaînes (`claude-…`, `ollama/<nom>`) avant le couple fournisseur et modèle.
+ */
+function migrate(saved: Record<string, unknown>): Partial<Settings> {
+  const { provider, ollama, model, models, ...rest } = saved as {
+    provider?: 'claude' | 'ollama';
+    ollama?: { url?: string; model?: string; models?: Partial<Record<RoleId, string>> };
+    model?: unknown;
+    models?: Partial<Record<RoleId, unknown>>;
+  } & Record<string, unknown>;
+  const migrated: Partial<Settings> = { ...(rest as Partial<Settings>), ...(ollama?.url ? { ollama: { url: ollama.url } } : {}) };
+  let chosen: unknown = model;
+  let perRole: Partial<Record<RoleId, unknown>> = models ?? {};
   if (provider === 'ollama') {
-    if (ollama?.model) migrated.model = prefixed(ollama.model);
-    migrated.models = Object.fromEntries(Object.entries(ollama?.models ?? {}).filter(([, model]) => model).map(([id, model]) => [id, prefixed(model)]));
+    const prefixed = (name?: string) => (name ? OLLAMA_PREFIX + name : undefined);
+    if (ollama?.model) chosen = prefixed(ollama.model);
+    perRole = Object.fromEntries(Object.entries(ollama?.models ?? {}).filter(([, name]) => name).map(([id, name]) => [id, prefixed(name)]));
   }
+  const ref = migrateModel(chosen);
+  if (ref) migrated.model = ref;
+  migrated.models = Object.fromEntries(Object.entries(perRole)
+    .map(([id, value]) => [id, migrateModel(value)] as const)
+    .filter((entry): entry is readonly [string, ModelRef] => entry[1] !== undefined));
   return migrated;
 }

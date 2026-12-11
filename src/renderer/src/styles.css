@@ -32,12 +32,9 @@ code, pre, textarea { font-family: ui-monospace, monospace; font-size: 12.5px; }
 .game-screen:fullscreen { aspect-ratio: auto; }
 .overlay { position: fixed; inset: 0; z-index: 10; background: #0009; display: grid; place-items: center; }
 .dialog { width: min(640px, 92vw); max-height: 90vh; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: grid; gap: 14px; }
-.dialog.settings { width: min(1280px, 96vw); }
 .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; align-items: end; }
 .settings-grid.paths { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .settings-grid .wide { grid-column: 1 / -1; }
-.dialog fieldset.roles { grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr); gap: 8px 16px; align-items: center; }
-.dialog fieldset.roles select { width: 100%; }
 .dialog h2 { margin: 0; }
 .dialog label { display: grid; gap: 4px; }
 .dialog fieldset { border: 1px solid var(--line); border-radius: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -232,3 +229,68 @@ details .md { color: var(--text); padding-top: 4px; }
 .quota .meter { height: 8px; border-radius: 4px; background: var(--panel); overflow: hidden; }
 .quota .meter > span { display: block; height: 100%; background: var(--accent); }
 .quota .meter > span.high { background: #d9534f; }
+
+/* Modèles, workflow graphique */
+.good { color: var(--good); }
+.dialog.settings { width: min(1100px, 96vw); height: 92vh; display: flex; flex-direction: column; overflow: hidden; }
+.settings-body { flex: 1; min-height: 0; overflow: auto; display: grid; gap: 14px; align-content: start; padding-right: 4px; }
+.models, .workflow { display: grid; gap: 14px; }
+.dialog .tabs.subtabs button { font-size: 12.5px; padding: 6px 12px; }
+.menu-root { position: relative; }
+.menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 12; display: grid; min-width: 200px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #0008; }
+.menu button { border: 0; background: none; text-align: left; padding: 6px 10px; }
+.menu button:hover { background: var(--bg); }
+.dialog h3 { margin: 0 0 6px; font-size: 15px; }
+.dialog .tabs { position: static; }
+.dialog .tabs button { flex: 0 0 auto; padding: 8px 16px; font-size: 13px; }
+.engines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.engine { display: grid; gap: 6px; align-content: start; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.engine h3 { margin: 0; }
+.engine ul { margin: 0; padding-left: 18px; }
+.engine code { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.dialog fieldset.agents { grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr); gap: 8px 14px; align-items: center; }
+.dialog fieldset.agents select { width: 100%; }
+.installed, .downloads { display: grid; gap: 18px; }
+.installed table { width: 100%; border-collapse: collapse; }
+.installed td { padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.installed ul, .suggestions, .repos { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.suggestions li, .repos li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.suggestions li .muted { flex: 1; }
+.repos .selected { color: var(--accent); }
+.variants { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 0 6px 16px; }
+.variant { display: inline-flex; gap: 6px; align-items: center; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; }
+.catalog { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.catalog-entry { display: grid; gap: 6px; align-content: start; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.catalog-entry .badge { justify-self: start; }
+.catalog-entry button { justify-self: start; }
+.progress { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.download { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto; gap: 10px; align-items: center; }
+.download .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.download progress { width: 100%; }
+.switch { display: flex !important; gap: 8px; align-items: center; font-weight: 600; }
+.switch input { width: auto; }
+.dialog fieldset.comfy { grid-template-columns: 1fr; }
+.dialog fieldset.comfy:disabled, .workflow-steps.dimmed { opacity: .55; }
+.dialog fieldset.choice { grid-template-columns: 1fr; }
+.dialog .psx-grid, .dialog fieldset.psx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; align-items: end; }
+
+.pipeline { display: grid; justify-items: center; gap: 4px; padding: 16px; background: #000; border: 1px solid var(--line); border-radius: 12px; }
+.pipeline .branches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.pipeline .step { display: grid; justify-items: center; gap: 2px; text-align: center; padding: 10px 14px; border: 1px solid transparent; border-radius: 10px; width: 100%; transition: border-color .2s, background .2s, opacity .2s; }
+.pipeline .step strong { font-size: 15px; }
+.pipeline .step .muted { font-size: 12.5px; }
+.pipeline .step.final { background: #2e2e2e; border-color: #444; }
+.pipeline .step.dimmed { opacity: .4; }
+.pipeline .step.active { border-color: var(--accent); background: #5b8cff1a; }
+.pipeline .step.active strong::after { content: ' …'; }
+.pipeline .step.done strong::before { content: '✓ '; color: var(--good); }
+.pipeline .arrow { color: var(--muted); font-size: 12px; }
+.pipeline .step-icon { margin-bottom: 4px; }
+.pipeline .step-slot { display: grid; gap: 6px; justify-items: stretch; width: min(360px, 100%); margin-top: 8px; text-align: left; }
+.pipeline .step-slot .check { justify-self: center; }
+
+.generation { position: fixed; z-index: 9; left: 16px; bottom: 16px; width: min(420px, 90vw); max-height: 80vh; overflow: auto; display: grid; gap: 8px; padding-bottom: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 32px #0008; }
+.generation .pipeline { margin: 0 8px; padding: 8px; }
+.generation .pipeline .step { padding: 4px 8px; }
+.generation .step-icon { display: none; }
+.generation .warning { margin: 0 12px; }

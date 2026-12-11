@@ -14,11 +14,12 @@ import { syncAgents } from '../wiki';
 import { claudeEnv } from './claude';
 import { DEFAULT_OLLAMA_URL, isOllamaModel, ollamaEnv, ollamaName } from './ollama';
 import { startRouter, type Router } from './router';
+import type { PipelineConfig } from '../models/pipeline';
 import type { Ticket } from './coordinator';
 import { checkToolUse, relative, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
 import { estimateCost, tokensOf, type Usage } from './pricing';
-import { COMPACT_WINDOW, DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, IDEA_PROMPT, PARALLEL_PROMPT, PLANNING_PROMPT, SERIAL_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, plans, systemPrompt, type Effort, type Mode, type Role, type RoleId } from './roles';
+import { COMPACT_WINDOW, DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, IDEA_PROMPT, PARALLEL_PROMPT, PLANNING_PROMPT, SERIAL_PROMPT, PLANNING_TOOLS, ROLES, STUDIO_TOOLS, SUMMARY_PROMPT, TEAM, plans, systemPrompt, withPipeline, type Effort, type Mode, type Role, type RoleId } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 export { COMPACT_WINDOW };
@@ -87,6 +88,8 @@ export interface Request {
   /** Routeur d'une demande qui mêle Claude et Ollama (posé par runRequest, voir router.ts). */
   router?: string;
   efforts?: Partial<Record<RoleId, Effort>>;
+  /** Workflow graphique activé (ComfyUI) : le Graphiste et le chat direct en reçoivent les outils. */
+  pipeline?: PipelineConfig;
   /** Effort choisi pour cette demande seulement : il remplace celui de chaque rôle. */
   effort?: Effort;
   maxBudgetUsd?: number;
@@ -307,7 +310,8 @@ function providerEnv(request: Request, route: ReturnType<typeof routing>, model:
 /** `dispose` reçoit le nettoyage à faire à la fin de la demande (session Godot restée ouverte). */
 export function buildOptions(request: Request, summarize?: (summary: Summary) => void, dispose?: (cleanup: () => Promise<void>) => void): Options {
   const { project, role: mainRole } = request;
-  const role: Role = ROLES[mainRole];
+  const generative = request.pipeline?.enabled === true;
+  const role: Role = withPipeline(ROLES[mainRole], generative);
   const planning = isPlanning(request);
   const team = isTeam(request);
   const route = routing(request);
@@ -337,7 +341,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
 
   syncAgents(project.dir);
   const memory = projectMemory(project.dir);
-  const agents: Record<string, AgentDefinition> = Object.fromEntries(TEAM.map((member) => [member.id, {
+  const agents: Record<string, AgentDefinition> = Object.fromEntries(TEAM.map((teammate) => withPipeline(teammate, generative)).map((member) => [member.id, {
     description: member.description,
     prompt: systemPrompt(member, project.kind, memory),
     tools: [...BUILTINS, ...member.tools.map((name) => STUDIO_PREFIX + name)],
@@ -381,6 +385,8 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
           request.onEvent({ type: 'capture', role: author, capture });
         },
         onDispose: dispose,
+        pipeline: generative ? request.pipeline : undefined,
+        signal: request.abort?.signal,
       }),
     },
     strictMcpConfig: true,

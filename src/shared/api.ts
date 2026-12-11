@@ -8,16 +8,21 @@ import type { Brief } from '../core/brief';
 import type { Asset, AssetType } from '../core/library/library';
 import type { Branches, CommitDetail, HistoryLine } from '../core/project/history';
 import type { GameKind, Project } from '../core/project/registry';
+import type { OllamaModel } from '../core/agent/ollama';
+import type { CatalogModel } from '../core/models/catalog';
+import type { GgufVariant, HfRepo } from '../core/models/huggingface';
+import type { PipelineSettings, PsxOptions } from '../core/models/pipeline';
+import type { ModelRef, Provider } from '../core/models/providers';
 
-export type { AgentEvent, Asset, Effort, Mode, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
+export type { AgentEvent, Asset, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
 
 export type ChatItem = Exclude<AgentEvent, { type: 'usage' }> | { type: 'user'; text: string } | { type: 'note'; text: string };
 
 export interface Settings {
   libraryDir?: string;
-  /** Modèle par défaut, puis par rôle : `claude-…`, ou `ollama/<nom>` pour un modèle local. */
-  model: string;
-  models: Partial<Record<RoleId, string>>;
+  /** Fournisseur et modèle par défaut, puis par rôle (voir providers.ts). */
+  model: ModelRef;
+  models: Partial<Record<RoleId, ModelRef>>;
   /** Effort par défaut, puis par rôle. */
   effort: Effort;
   efforts: Partial<Record<RoleId, Effort>>;
@@ -31,13 +36,52 @@ export interface Settings {
   parallel?: boolean;
   /** Tokens au-delà desquels la conversation est résumée (absent : COMPACT_WINDOW). */
   compactWindow?: number;
-  /** Adresse d'Ollama, qui sert les modèles préfixés `ollama/`. */
+  /** Adresse d'Ollama, qui sert les modèles Ollama et Hugging Face. */
   ollama?: OllamaSettings;
+  /** Jeton pour les modèles soumis à licence ; n'est envoyé qu'à huggingface.co. */
+  huggingface?: { token?: string };
+  comfyui?: ComfySettings;
+  /** Workflow graphique génératif ; absent : désactivé (voir DEFAULT_PIPELINE). */
+  pipeline?: PipelineSettings;
 }
 
 export interface OllamaSettings {
   /** Absent : DEFAULT_OLLAMA_URL. */
   url?: string;
+}
+
+export interface ComfySettings {
+  /** Absent : DEFAULT_COMFYUI_URL. */
+  url?: string;
+  /** Dossier models/ de ComfyUI, sur la machine de Game Maker : nécessaire pour y télécharger des poids. */
+  modelsDir?: string;
+}
+
+/** Téléchargement de modèle en cours ou terminé en erreur. */
+export interface Download {
+  id: string;
+  label: string;
+  /** 0 à 100, ou null quand la taille est inconnue. */
+  percent: number | null;
+  status: string;
+  error?: string;
+}
+
+export interface ModelsOverview {
+  ollama: { url: string; error?: string; models: OllamaModel[] };
+  comfyui: {
+    url: string;
+    error?: string;
+    devices: string[];
+    /** Fichiers par dossier de models/. */
+    models: Record<string, string[]>;
+    modelsDir?: string;
+  };
+  /** Catalogue multimodal, avec l'état de chaque modèle sur le serveur ComfyUI. */
+  catalog: (CatalogModel & { installed: boolean; missingNodes: string[] })[];
+  suggestions: { name: string; description: string }[];
+  /** Un jeton Hugging Face est enregistré. */
+  huggingfaceToken: boolean;
 }
 
 export interface Status {
@@ -73,6 +117,8 @@ export interface Activity {
   building: boolean;
   /** Avancement, en pour cent, du téléchargement des modèles d'exportation. */
   installing: number | null;
+  /** Téléchargements de modèles (Ollama, Hugging Face, ComfyUI). */
+  downloads: Download[];
 }
 
 export interface BuildInfo {
@@ -154,8 +200,17 @@ export interface StudioApi {
   quota(): Promise<Quota>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
-  /** Modèles Ollama utilisables par les agents (appel d'outils), à l'adresse donnée ou réglée. */
-  ollamaModels(url?: string): Promise<string[]>;
+  /** Fournisseurs, modèles installés et catalogue, aux adresses réglées. */
+  modelsOverview(): Promise<ModelsOverview>;
+  /** Lance le téléchargement d'un modèle par Ollama : nom Ollama, ou `hf.co/org/depot:QUANT`. */
+  pullModel(name: string): Promise<void>;
+  deleteModel(name: string): Promise<void>;
+  searchHuggingface(query: string): Promise<HfRepo[]>;
+  huggingfaceVariants(repo: string): Promise<GgufVariant[]>;
+  /** Lance le téléchargement des poids d'un modèle du catalogue dans models/ de ComfyUI. */
+  downloadCatalog(id: string): Promise<void>;
+  /** Interrompt un téléchargement, ou retire de la liste celui qui a échoué. */
+  cancelDownload(id: string): Promise<void>;
   activity(): Promise<Activity>;
   listProjects(): Promise<ProjectCard[]>;
   createProject(name: string, kind: GameKind, parent: string): Promise<Project>;
@@ -217,6 +272,8 @@ export interface StudioApi {
   installTemplates(): Promise<void>;
   openBuildFolder(preset: string): Promise<void>;
   importAssets(files: string[]): Promise<string[]>;
+  /** Copie une image de référence dans assets/source/references/ et rend son chemin dans le projet. */
+  importReference(file: string): Promise<string>;
   /** Un niveau de la bibliothèque, lu à l'ouverture du dossier. */
   libraryFolder(dir: string, limit?: number): Promise<LibraryFolder | null>;
   librarySearch(query: string, type?: AssetType, limit?: number): Promise<LibrarySearch | null>;
@@ -226,11 +283,12 @@ export interface StudioApi {
 }
 
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
-  status: true, quota: true, getSettings: true, saveSettings: true, ollamaModels: true, activity: true,
+  status: true, quota: true, getSettings: true, saveSettings: true, activity: true,
+  modelsOverview: true, pullModel: true, deleteModel: true, searchHuggingface: true, huggingfaceVariants: true, downloadCatalog: true, cancelDownload: true,
   listProjects: true, createProject: true, describeGame: true, importProject: true, removeProject: true,
   untrustedRepository: true, trustRepository: true, openProject: true, refresh: true, folder: true, paths: true, captures: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
   newChat: true, renameChat: true, closeChat: true, send: true, newSession: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
-  openGodot: true, openBlender: true, importAssets: true,
+  openGodot: true, openBlender: true, importAssets: true, importReference: true,
   buildInfo: true, build: true, stopBuild: true, installTemplates: true, openBuildFolder: true,
   ideas: true, saveIdea: true, challengeIdea: true, setIdeaStatus: true, taskIdea: true,
   libraryFolder: true, librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,

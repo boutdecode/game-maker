@@ -24,24 +24,41 @@ def reset_scene():
 
 
 def import_model(model):
-    """Ajoute un .gltf, .glb ou .fbx à la scène, ou ouvre un .blend."""
+    """Ajoute un .gltf, .glb, .fbx, .obj, .ply ou .stl à la scène, ou ouvre un .blend."""
     extension = os.path.splitext(model)[1].lower()
     if extension in {".gltf", ".glb"}:
         bpy.ops.import_scene.gltf(filepath=model)
     elif extension == ".fbx":
         bpy.ops.import_scene.fbx(filepath=model)
+    elif extension == ".obj":
+        bpy.ops.wm.obj_import(filepath=model)
+    elif extension == ".ply":
+        bpy.ops.wm.ply_import(filepath=model)
+    elif extension == ".stl":
+        bpy.ops.wm.stl_import(filepath=model)
     elif extension == ".blend":
         bpy.ops.wm.open_mainfile(filepath=model)
     else:
         raise SystemExit("Format non pris en charge : " + extension)
 
 
-def export(output, size):
-    """Exporte la scène en glTF, ou rend un sprite de face en PNG."""
+def export(output, size, vertex_colors=False):
+    """Exporte la scène en glTF (.gltf séparé ou .glb), ou rend un sprite de face en PNG."""
     if not any(o.type in {"MESH", "CURVE", "FONT", "ARMATURE"} for o in bpy.context.scene.objects):
         raise SystemExit("Le script n'a créé aucun objet à exporter.")
     os.makedirs(os.path.dirname(output), exist_ok=True)
-    if output.endswith(".gltf"):
+    if output.endswith(".glb"):
+        options = {"filepath": output, "export_format": "GLB", "export_apply": True}
+        if vertex_colors:
+            # Selon la version de Blender, l'option s'appelle autrement : on essaie la plus récente.
+            for extra in ({"export_vertex_color": "ACTIVE"}, {"export_colors": True}, {}):
+                try:
+                    bpy.ops.export_scene.gltf(**options, **extra)
+                    return
+                except TypeError:
+                    continue
+        bpy.ops.export_scene.gltf(**options)
+    elif output.endswith(".gltf"):
         name = os.path.splitext(os.path.basename(output))[0]
         bpy.ops.export_scene.gltf(
             filepath=output,
@@ -56,7 +73,7 @@ def export(output, size):
     elif output.endswith(".png"):
         frame_and_render(output, size, orthographic=True, front=True)
     else:
-        raise SystemExit("La sortie doit finir par .gltf ou .png")
+        raise SystemExit("La sortie doit finir par .gltf, .glb ou .png")
 
 
 def _bounds(scene):

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Activity, Idea, LiveUsage, RoleId, Status, Workspace as Opened } from '../../shared/api';
+import type { Activity, Idea, LiveUsage, PipelineSettings, RoleId, Status, Workspace as Opened } from '../../shared/api';
 import { Build } from './Build';
 import { Captures } from './Captures';
 import { Chat } from './Chat';
@@ -9,12 +9,17 @@ import { GameView } from './GameView';
 import { Tree } from './Files';
 import { Commit, History } from './History';
 import { Ideas } from './Ideas';
+import { Generation, type GenerationRun } from './Generation';
 import { Library } from './Library';
+import { Menu } from './Menu';
 import { Markdown } from './Markdown';
 import { NewAsset } from './NewAsset';
 import { Preview } from './Preview';
 import { Resizer, usePanels } from './Resizer';
 import { kindOf } from './util';
+import type { SettingsTab } from './Settings';
+
+const GODOT_WARNING = 'L’éditeur exécute les scripts du projet avec vos droits';
 
 interface Props {
   opened: Opened;
@@ -23,7 +28,8 @@ interface Props {
   activity: Activity;
   status: Status | null;
   onClose: () => void;
-  onSettings: () => void;
+  /** Ouvre les Réglages, sur l'onglet donné. */
+  onSettings: (tab?: SettingsTab) => void;
   onError: (error: unknown) => void;
 }
 
@@ -39,6 +45,8 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   const [version, setVersion] = useState(0);
   const [showHidden, setShowHidden] = useState(() => localStorage.getItem('gm.hidden') === '1');
   const [tab, setTab] = useState<Tab>('files');
+  /** Modèle 3D en cours de génération par le workflow graphique. */
+  const [generation, setGeneration] = useState<GenerationRun | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
@@ -206,12 +214,13 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   const openFile = (path: string) => select({ host: 'project', path });
 
   /** Un nouveau sujet part dans son propre onglet : l'agent n'y relit pas une conversation sans rapport. */
-  const sendInNewChat = async (to: RoleId, request: string) => {
+  const sendInNewChat = async (to: RoleId, request: string): Promise<string> => {
     const id = await window.gm.newChat();
     setData((current) => ({ ...current, chats: [...current.chats, { id, title: 'Nouveau chat', items: {}, pending: null }] }));
     setActive(id);
     setRoles((current) => ({ ...current, [id]: to }));
     await window.gm.send(id, to, request);
+    return id;
   };
 
   /** Demande faite depuis le viewer ; un fichier de la bibliothèque est d'abord copié dans le projet. */
@@ -226,6 +235,12 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
     await sendInNewChat(to, request);
     setCreating(false);
     setBuilding(false);
+  };
+
+  const generate = async (request: string, file: string, settings: PipelineSettings, source: 'text' | 'reference') => {
+    const chat = await sendInNewChat('artist', request);
+    setGeneration({ projectId: project.id, chat, file, settings, source });
+    setCreating(false);
   };
 
   const editable = selection?.host === 'project' && kindOf(selection.path) === 'text';
@@ -249,9 +264,14 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
             </>}
         <button title="L’export exécute les scripts d’outil du projet avec vos droits" onClick={() => setBuilding(true)}>{activity.building ? 'Build en cours…' : 'Build'}</button>
         <button disabled={activity.checking} onClick={run(() => window.gm.check())}>{activity.checking ? 'Vérification…' : 'Vérifier'}</button>
-        <button title="L’éditeur exécute les scripts du projet avec vos droits" onClick={run(() => window.gm.openGodot())}>Ouvrir dans Godot</button>
-        {!window.gm.web && <button onClick={run(() => window.gm.openProjectFolder())}>Ouvrir le dossier</button>}
-        <button onClick={onSettings}>Réglages</button>
+        {window.gm.web
+          // Le dossier n'est pas sur la machine du navigateur : un seul choix, pas de menu.
+          ? <button title={GODOT_WARNING} onClick={run(() => window.gm.openGodot())}>Ouvrir dans Godot</button>
+          : <Menu label="Ouvrir" items={[
+              { label: 'Dans Godot', title: GODOT_WARNING, onSelect: run(() => window.gm.openGodot()) },
+              { label: 'Le dossier du projet', onSelect: run(() => window.gm.openProjectFolder()) },
+            ]} />}
+        <button onClick={() => onSettings()}>Réglages</button>
       </header>
 
       <aside>
@@ -320,7 +340,11 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
 
       {creating && (
         <NewAsset paths={paths} selected={selection?.host === 'project' ? selection.path : null}
-          busy={tabBusy} onCreate={create} onClose={() => setCreating(false)} onError={onError} />
+          busy={tabBusy} onCreate={create} onGenerate={generate} onClose={() => setCreating(false)} onError={onError} />
+      )}
+
+      {generation && (
+        <Generation key={generation.chat} run={generation} onShow={() => setActive(generation.chat)} onClose={() => setGeneration(null)} />
       )}
 
       {building && (

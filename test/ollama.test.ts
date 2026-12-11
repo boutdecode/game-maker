@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { locateClaude } from '../src/core/agent/claude';
-import { isKnownModel, isOllamaUrl, listOllamaModels, ollamaEnv } from '../src/core/agent/ollama';
+import { deleteOllamaModel, isOllamaUrl, listOllamaModels, ollamaEnv, ollamaInventory, pullOllamaModel } from '../src/core/agent/ollama';
 import { estimateCost } from '../src/core/agent/pricing';
 import { buildOptions, routing } from '../src/core/agent/session';
 import { locateTools } from '../src/core/tools/locate';
@@ -10,14 +10,38 @@ import { newProject } from './helpers';
 
 let server: Server;
 let url: string;
+let pulled: unknown;
+let deleted: string | undefined;
 
 beforeAll(async () => {
   server = createServer((request, response) => {
+    if (request.url === '/api/pull' || request.url === '/api/delete') {
+      let body = '';
+      request.on('data', (chunk: Buffer) => { body += chunk; });
+      request.on('end', () => {
+        const parsed = JSON.parse(body) as { model: string; stream?: boolean };
+        if (request.url === '/api/delete') {
+          deleted = parsed.model;
+          return void response.end();
+        }
+        pulled = parsed;
+        if (parsed.model === 'absent') {
+          response.writeHead(200);
+          return void response.end(`${JSON.stringify({ status: 'pulling manifest' })}\n${JSON.stringify({ error: 'modèle introuvable' })}\n`);
+        }
+        // Lignes coupées au hasard : le client doit les recoller.
+        const lines = [{ status: 'pulling manifest' }, { status: 'pulling a1', total: 10, completed: 5 }, { status: 'pulling a1', total: 10, completed: 10 }, { status: 'success' }]
+          .map((line) => JSON.stringify(line)).join('\n');
+        response.write(lines.slice(0, 30));
+        setTimeout(() => response.end(lines.slice(30)), 20);
+      });
+      return;
+    }
     if (request.url !== '/api/tags') return void response.writeHead(404).end();
     response.setHeader('content-type', 'application/json');
     response.end(JSON.stringify({
       models: [
-        { name: 'qwen:27b', capabilities: ['completion', 'tools'] },
+        { name: 'qwen:27b', size: 1024, capabilities: ['completion', 'tools'], details: { family: 'qwen3', parameter_size: '27B', quantization_level: 'Q4_K_M' } },
         { name: 'embed', capabilities: ['embedding'] },
         { name: 'ancien' },
       ],
@@ -76,11 +100,20 @@ describe('Ollama', () => {
     expect(routing({ ...request, role: 'developer' as const })).toBe('ollama');
   });
 
-  it('reconnaît les noms de modèles', () => {
-    expect(isKnownModel('claude-opus-5-5')).toBe(true);
-    expect(isKnownModel('ollama/qwen:27b')).toBe(true);
-    expect(isKnownModel('ollama/')).toBe(false);
-    expect(isKnownModel('qwen:27b')).toBe(false);
+  it('détaille les modèles installés, appel d’outils compris', async () => {
+    const inventory = await ollamaInventory(url);
+    expect(inventory.map((model) => [model.name, model.tools])).toEqual([['ancien', true], ['embed', false], ['qwen:27b', true]]);
+    expect(inventory.find((model) => model.name === 'qwen:27b')).toMatchObject({ size: 1024, detail: 'qwen3 · 27B · Q4_K_M' });
+  });
+
+  it('télécharge un modèle en suivant l’avancement, et le supprime', async () => {
+    const steps: (number | null)[] = [];
+    await pullOllamaModel(url, 'hf.co/org/depot:Q4_K_M', (fraction) => steps.push(fraction));
+    expect(pulled).toEqual({ model: 'hf.co/org/depot:Q4_K_M', stream: true });
+    expect(steps).toEqual([null, 0.5, 1, null]);
+    await expect(pullOllamaModel(url, 'absent', () => {})).rejects.toThrow(/introuvable/);
+    await deleteOllamaModel(url, 'qwen:27b');
+    expect(deleted).toBe('qwen:27b');
   });
 
   it('ne compte rien pour un modèle local', () => {

@@ -1,0 +1,8 @@
+{
+  "1": { "class_type": "LoadImage", "inputs": { "image": "{{image}}" } },
+  "2": { "class_type": "TripoSRModelLoader", "inputs": { "model": "model.ckpt", "chunk_size": 8192 } },
+  "3": { "class_type": "TripoSRSampler", "inputs": {
+    "model": ["2", 0], "reference_image": ["1", 0], "reference_mask": ["1", 1], "geometry_resolution": 256, "threshold": 25
+  } },
+  "4": { "class_type": "TripoSRViewer", "inputs": { "mesh": ["3", 0] } }
+}

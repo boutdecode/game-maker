@@ -1,5 +1,7 @@
 /** Pilote l'application compilée, sans fenêtre visible et avec un modèle simulé. */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -83,6 +85,17 @@ const answer = (paths: string[]) =>
   }, paths);
 
 const click = (name: string | RegExp) => page.getByRole('button', { name }).first().click();
+/** Le bouton « Fermer » d'un dialogue ou du suivi, pas ceux des onglets (« Fermer <titre> »). */
+const close = () => page.getByRole('button', { name: 'Fermer', exact: true }).first().click();
+/** Ouvre les Réglages sur l'onglet donné. */
+const openSettings = async (tab: string) => {
+  await click('Réglages');
+  await page.getByRole('tab', { name: tab }).click();
+};
+const saveSettings = async () => {
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await page.locator('.dialog.settings').waitFor({ state: 'detached' });
+};
 const see = (text: string | RegExp) => page.getByText(text).first().waitFor({ timeout: 90_000 });
 /** Capture pour relecture : sans écran, elle échoue parfois, et ce n'est pas ce qu'on teste. */
 const shot = (name: string) => page.screenshot({ path: path.join(shots, `${name}.png`), timeout: 10_000 })
@@ -234,7 +247,8 @@ describe('application', () => {
     await app.evaluate(({ shell }) => {
       shell.openPath = async (dir) => { (globalThis as { openedDir?: string }).openedDir = dir; return ''; };
     });
-    await click('Ouvrir le dossier');
+    await page.getByRole('button', { name: 'Ouvrir ▾' }).click();
+    await page.getByRole('menuitem', { name: 'Le dossier du projet' }).click();
     await expect.poll(() => app.evaluate(() => (globalThis as { openedDir?: string }).openedDir)).toBe(path.join(parent, 'cristaux'));
   });
 
@@ -432,6 +446,93 @@ describe('application', () => {
     expect(await page.locator('.dialog').count()).toBe(0);
     await page.getByText(/travaille…/).waitFor({ state: 'detached' });
     await page.getByLabel('Parler à').selectOption('director');
+  });
+
+  it('choisit le fournisseur et le modèle d’un agent dans l’onglet Modèles des Réglages', async () => {
+    // La barre du projet reste sur une ligne : les écrans de modèles sont des onglets des Réglages.
+    const header = page.locator('.workspace > header');
+    expect(await header.getByRole('button', { name: /^(Modèles|Workflow graphique)$/ }).count()).toBe(0);
+    expect(await header.locator('button').evaluateAll((buttons) => new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().top))).size)).toBe(1);
+    await openSettings('Modèles');
+    await see('PyTorch / ComfyUI');
+    await see('Qwen pour Claude Code');
+    await page.getByLabel('Fournisseur : Testeur').selectOption('anthropic');
+    await page.getByLabel('Modèle : Testeur').selectOption('claude-haiku-5-5');
+    await shot('5a-modeles');
+    await saveSettings();
+    await openSettings('Modèles');
+    await expect.poll(() => page.getByLabel('Modèle : Testeur').inputValue()).toBe('claude-haiku-5-5');
+    await page.getByRole('button', { name: 'Télécharger', exact: true }).click();
+    await see('Génération multimodale (ComfyUI)');
+    await click('Annuler');
+  });
+
+  it('génère un modèle 3D par le workflow graphique et suit ses étapes', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const comfy = createServer((request, response) => {
+      request.resume();
+      request.on('end', () => {
+        const url = new URL(request.url!, 'http://comfy');
+        const send = (value: unknown) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+        if (url.pathname === '/system_stats') return send({ devices: [{ name: 'GPU simulé', vram_total: 8 * 2 ** 30 }] });
+        if (url.pathname === '/object_info') {
+          return send(Object.fromEntries(['CheckpointLoaderSimple', 'CLIPTextEncode', 'EmptyLatentImage', 'KSampler', 'VAEDecode', 'SaveImage'].map((name) => [name, { input: {} }])));
+        }
+        if (url.pathname.startsWith('/models/')) return send(url.pathname.endsWith('checkpoints') ? ['flux1-schnell-fp8.safetensors'] : []);
+        if (url.pathname === '/prompt') return send({ prompt_id: 'p1' });
+        if (url.pathname === '/history/p1') {
+          return send({ p1: { outputs: { 7: { images: [{ filename: 'i.png', subfolder: '', type: 'output' }] } }, status: { status_str: 'success', completed: true } } });
+        }
+        if (url.pathname === '/view') return void response.end(png);
+        response.writeHead(404).end();
+      });
+    });
+    await new Promise<void>((resolve) => comfy.listen(0, '127.0.0.1', resolve));
+    try {
+      await openSettings('Workflow graphique');
+      await see('Désactivé : le Graphiste crée les modèles 3D avec Blender uniquement');
+      await page.getByRole('switch').check();
+      await page.getByLabel('Adresse du serveur ComfyUI').fill(`http://127.0.0.1:${(comfy.address() as AddressInfo).port}`);
+      await click('Enregistrer et vérifier');
+      await see('GPU simulé');
+      await shot('5b-workflow-graphique');
+      await saveSettings();
+
+      const turns: Block[] = [
+        { type: 'tool_use', name: 'mcp__studio__text_to_image', input: { prompt: 'a green slime', output: 'assets/source/images/slime.png' } },
+        { type: 'text', text: 'Image du slime prête.' },
+      ];
+      fake.script = () => [turns.shift() ?? { type: 'text', text: 'fin' }];
+      await click('Nouvel asset…');
+      await page.getByLabel('Type d’asset').selectOption('model');
+      await expect.poll(() => page.getByLabel('Générative (workflow graphique)').isChecked()).toBe(true);
+      await page.getByLabel('Nom de l’asset').fill('Slime');
+      await page.getByLabel('Prompt textuel').fill('Un slime vert translucide');
+      await see('Image-to-3D');
+      await see('Graphiste créera assets/models/slime.glb');
+      await shot('5c-nouvel-asset-generatif');
+      await click('Créer');
+      await see('Génération en cours');
+      await see('Image du slime prête.');
+      await expect.poll(() => page.locator('.generation .step.done').allInnerTexts()).toEqual(expect.arrayContaining([expect.stringContaining('Text-to-Image')]));
+      expect(fake.offered.get('artist')).toEqual(expect.arrayContaining(['mcp__studio__text_to_image']));
+      expect(readFileSync(path.join(parent, 'cristaux/assets/source/images/slime.png'))).toEqual(png);
+      expect(await page.locator('.chat .msg.user').last().innerText()).toMatch(/psx_process vers assets\/models\/slime\.glb/);
+      await page.getByText(/travaille…/).waitFor({ state: 'detached' });
+      await close();
+
+      // Désactivé, le dialogue revient au script Blender seul.
+      await openSettings('Workflow graphique');
+      await page.getByRole('switch').uncheck();
+      await saveSettings();
+      await click('Nouvel asset…');
+      await page.getByLabel('Type d’asset').selectOption('model');
+      expect(await page.getByLabel('Générative (workflow graphique)').count()).toBe(0);
+      await close();
+      await page.getByLabel('Parler à').selectOption('director');
+    } finally {
+      comfy.close();
+    }
   });
 
   it('challenge une idée, la retient et l’inscrit dans les tâches', async () => {

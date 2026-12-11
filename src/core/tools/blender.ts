@@ -3,6 +3,7 @@ import path from 'node:path';
 import { appRoot, resolveInside } from '../paths';
 import { sandboxed } from '../sandbox';
 import type { RunReport } from './godot';
+import type { PsxOptions } from '../models/pipeline';
 
 const scriptsDir = path.join(appRoot, 'src/core/tools/blender');
 
@@ -97,6 +98,21 @@ export class Blender {
     return this.run('image.py', [
       resolveInside(this.projectDir, script), target, resolveInside(this.projectDir, preview), tile ? '1' : '0',
     ], target);
+  }
+
+  /** Traitement PSX d'un modèle généré : décimation, UV, textures réduites, couleurs aux sommets ; sortie .glb ou .gltf. */
+  psx(model: string, output: string, options: PsxOptions): Promise<RunReport> {
+    const target = resolveInside(this.projectDir, output);
+    return this.run('psx.py', [
+      resolveInside(this.projectDir, model), target, String(options.triangles), String(options.textureSize),
+      options.vertexColors ? '1' : '0', options.uv ? '1' : '0',
+    ], target);
+  }
+
+  /** Convertit un maillage (.obj, .ply, .stl…) en .glb ou .gltf. */
+  convert(model: string, output: string): Promise<RunReport> {
+    const target = resolveInside(this.projectDir, output);
+    return this.run('convert.py', [resolveInside(this.projectDir, model), target], target);
   }
 
   audio(script: string, output: string): Promise<RunReport> {

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Activity, Brief, Status, Workspace as Opened } from '../../shared/api';
 import { Home } from './Home';
-import { Settings } from './Settings';
+import { Settings, type SettingsTab } from './Settings';
 import { message } from './util';
 import { Workspace } from './Workspace';
 
-const IDLE: Activity = { busy: null, runs: [], playing: false, streaming: false, mouseCaptured: false, checking: false, building: false, installing: null };
+const IDLE: Activity = { busy: null, runs: [], playing: false, streaming: false, mouseCaptured: false, checking: false, building: false, installing: null, downloads: [] };
 
 export function App() {
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -13,7 +13,9 @@ export function App() {
   const [briefing, setBriefing] = useState<string>();
   const [activity, setActivity] = useState<Activity>(IDLE);
   const [status, setStatus] = useState<Status | null>(null);
-  const [settings, setSettings] = useState(false);
+  /** Onglet des Réglages ouverts, ou null. */
+  const [settings, setSettings] = useState<SettingsTab | null>(null);
+  const openSettings = useCallback((tab: SettingsTab = 'general') => setSettings(tab), []);
   const [error, setError] = useState<string | null>(null);
 
   const report = useCallback((cause: unknown) => setError(message(cause)), []);
@@ -63,11 +65,11 @@ export function App() {
       )}
       {opened ? (
         <Workspace key={opened.project.id} opened={opened} briefing={briefing} activity={activity} status={status}
-          onClose={() => setOpened(null)} onSettings={() => setSettings(true)} onError={report} />
+          onClose={() => setOpened(null)} onSettings={openSettings} onError={report} />
       ) : (
-        <Home status={status} onOpen={open} onSettings={() => setSettings(true)} onError={report} />
+        <Home status={status} onOpen={open} onSettings={openSettings} onError={report} />
       )}
-      {settings && <Settings status={status} onClose={() => { setSettings(false); checkStatus(); }} onError={report} />}
+      {settings && <Settings status={status} activity={activity} tab={settings} onClose={() => { setSettings(null); checkStatus(); }} onError={report} />}
     </>
   );
 }

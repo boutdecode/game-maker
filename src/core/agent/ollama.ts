@@ -14,9 +14,6 @@ export const isOllamaModel = (model: string): boolean => model.startsWith(OLLAMA
 /** Nom du modèle chez Ollama, sans le préfixe. */
 export const ollamaName = (model: string): string => (isOllamaModel(model) ? model.slice(OLLAMA_PREFIX.length) : model);
 
-/** Un modèle réglable : Claude, ou Ollama avec un nom. */
-export const isKnownModel = (model: string): boolean => model.startsWith('claude-') || (isOllamaModel(model) && ollamaName(model).trim() !== '');
-
 /**
  * Plafond de sortie par réponse. Sans lui, le CLI accorde 128k tokens à un modèle qu'il
  * ne connaît pas : un modèle local parti en boucle tourne des heures avant d'échouer.
@@ -25,24 +22,98 @@ export const isKnownModel = (model: string): boolean => model.startsWith('claude
 export const OLLAMA_MAX_OUTPUT_TOKENS = 16384;
 
 interface Tags {
-  models?: { name: string; capabilities?: string[] }[];
+  models?: { name: string; size?: number; capabilities?: string[]; details?: { family?: string; parameter_size?: string; quantization_level?: string } }[];
+}
+
+/** Un modèle installé dans Ollama. */
+export interface OllamaModel {
+  name: string;
+  /** Octets sur le disque. */
+  size: number;
+  /** Sait appeler des outils : les agents ne travaillent qu'avec ces modèles. */
+  tools: boolean;
+  /** Famille, taille et quantisation, quand Ollama les donne : « qwen3 · 30.5B · Q4_K_M ». */
+  detail: string;
+}
+
+const unreachable = (url: string) => new Error(`Ollama ne répond pas sur ${url}. Lancez « ollama serve ».`);
+
+async function call(url: string, route: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {
+  const { timeoutMs, ...rest } = init;
+  let response: Response;
+  try {
+    response = await fetch(new URL(route, url), { ...rest, signal: rest.signal ?? (timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined) });
+  } catch (error) {
+    if ((error as Error).name === 'AbortError' && rest.signal?.aborted) throw new Error('Téléchargement annulé.', { cause: error });
+    throw unreachable(url);
+  }
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    let detail = text;
+    try {
+      detail = (JSON.parse(text) as { error?: string }).error ?? text;
+    } catch {
+      // Réponse brute.
+    }
+    throw new Error(`Ollama a répondu ${response.status} sur ${url}${detail ? ` : ${detail.slice(0, 300)}` : '.'}`);
+  }
+  return response;
+}
+
+/** Tous les modèles installés, appel d'outils ou non. */
+export async function ollamaInventory(url = DEFAULT_OLLAMA_URL, timeoutMs = 5000): Promise<OllamaModel[]> {
+  const tags = (await (await call(url, '/api/tags', { timeoutMs })).json()) as Tags;
+  return (tags.models ?? []).map((model) => ({
+    name: model.name,
+    size: model.size ?? 0,
+    // Une ancienne version d'Ollama ne déclare pas les capacités : on garde le modèle.
+    tools: !model.capabilities || model.capabilities.includes('tools'),
+    detail: [model.details?.family, model.details?.parameter_size, model.details?.quantization_level].filter(Boolean).join(' · '),
+  })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Modèles installés capables d'appeler des outils : les agents ne travaillent qu'avec eux. */
 export async function listOllamaModels(url = DEFAULT_OLLAMA_URL, timeoutMs = 5000): Promise<string[]> {
-  let response: Response;
+  return (await ollamaInventory(url, timeoutMs)).filter((model) => model.tools).map((model) => model.name);
+}
+
+/** Avancement d'un téléchargement, de 0 à 1 quand la taille est connue. */
+export type Progress = (fraction: number | null, status: string) => void;
+
+/**
+ * Télécharge un modèle : un nom de la bibliothèque Ollama (`qwen3:8b`) ou un dépôt
+ * Hugging Face (`hf.co/org/depot:Q4_K_M`). Ollama répond en NDJSON, une ligne par étape.
+ */
+export async function pullOllamaModel(url: string, name: string, onProgress: Progress, signal?: AbortSignal): Promise<void> {
+  const response = await call(url, '/api/pull', { method: 'POST', body: JSON.stringify({ model: name, stream: true }), signal });
+  if (!response.body) throw new Error('Ollama n’a rien renvoyé.');
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let success = false;
+  const handle = (line: string) => {
+    if (!line.trim()) return;
+    const event = JSON.parse(line) as { status?: string; total?: number; completed?: number; error?: string };
+    if (event.error) throw new Error(`Ollama : ${event.error}`);
+    if (event.status === 'success') success = true;
+    onProgress(event.total ? (event.completed ?? 0) / event.total : null, event.status ?? '');
+  };
   try {
-    response = await fetch(new URL('/api/tags', url), { signal: AbortSignal.timeout(timeoutMs) });
-  } catch {
-    throw new Error(`Ollama ne répond pas sur ${url}. Lancez « ollama serve ».`);
+    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+      buffer += decoder.decode(chunk, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      lines.forEach(handle);
+    }
+  } catch (error) {
+    if (signal?.aborted) throw new Error('Téléchargement annulé.', { cause: error });
+    throw error;
   }
-  if (!response.ok) throw new Error(`Ollama a répondu ${response.status} sur ${url}.`);
-  const tags = (await response.json()) as Tags;
-  return (tags.models ?? [])
-    // Une ancienne version d'Ollama ne déclare pas les capacités : on garde le modèle.
-    .filter((model) => !model.capabilities || model.capabilities.includes('tools'))
-    .map((model) => model.name)
-    .sort();
+  handle(buffer);
+  if (!success) throw new Error(`Téléchargement de ${name} interrompu.`);
+}
+
+export async function deleteOllamaModel(url: string, name: string): Promise<void> {
+  await call(url, '/api/delete', { method: 'DELETE', body: JSON.stringify({ model: name }), timeoutMs: 30_000 });
 }
 
 export function isOllamaUrl(url: string): boolean {

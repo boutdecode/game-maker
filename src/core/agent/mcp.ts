@@ -5,6 +5,9 @@ import type { CaptureKind } from '../captures';
 import { resolveInside } from '../paths';
 import { Blender, formatStats, VIEWS, type ModelReport } from '../tools/blender';
 import { deleteFiles } from '../tools/files';
+import { Generator } from '../tools/generate';
+import { IMAGE_TO_3D } from '../models/catalog';
+import { MAX_TRIANGLES, MIN_TRIANGLES, TEXTURE_SIZES, type PipelineConfig } from '../models/pipeline';
 import { Godot, type GodotSession, type PlayReport, type RunReport, type Step } from '../tools/godot';
 import type { ToolPaths } from '../tools/locate';
 import type { AssetLibrary } from '../library/library';
@@ -37,6 +40,10 @@ export interface StudioOptions {
   capture?: (source: string, kind: CaptureKind, label: string, tool: string) => void;
   /** Reçoit le nettoyage à faire à la fin de la demande (session Godot restée ouverte). */
   onDispose?: (dispose: () => Promise<void>) => void;
+  /** Workflow graphique activé : ses outils (ComfyUI puis Blender) sont offerts. */
+  pipeline?: PipelineConfig;
+  /** Interrompt une génération ComfyUI en cours avec la demande. */
+  signal?: AbortSignal;
 }
 
 /** Une session oubliée par l'agent s'arrête d'elle-même. */
@@ -86,7 +93,7 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
 /** Une erreur en entraîne souvent des dizaines d'autres : les premières suffisent. */
 const MAX_ERRORS = 30;
 
-export function studioServer(projectDir: string, paths: ToolPaths, { library, planning, summarize, capture, onDispose }: StudioOptions = {}) {
+export function studioServer(projectDir: string, paths: ToolPaths, { library, planning, summarize, capture, onDispose, pipeline, signal }: StudioOptions = {}) {
   const godot = new Godot(paths.godot, projectDir);
   const blender = new Blender(paths.blender, projectDir);
 
@@ -191,12 +198,73 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
       }),
   ] : [];
 
+  const generator = pipeline ? new Generator(projectDir, pipeline, blender) : undefined;
+  /** Image d'un fichier du projet, renvoyée à l'agent et gardée parmi les captures. */
+  const imageOf = (file: string, kind: CaptureKind, label: string, tool: string): Content[] => {
+    if (!exists(file)) return [];
+    capture?.(file, kind, label, tool);
+    return [{ type: 'image', data: readFileSync(resolveInside(projectDir, file)).toString('base64'), mimeType: 'image/png' }];
+  };
+  const pipelineTools = generator && pipeline ? [
+    tool('text_to_image', 'Workflow graphique, étape 1 : génère une image avec ComfyUI (FLUX ou SDXL) à partir d’une description, et la renvoie. '
+      + 'Pour un futur modèle 3D : un seul objet entier, centré, fond uni clair.',
+      {
+        prompt: z.string().min(3).describe('Description en anglais : sujet, forme, matières, couleurs, style'),
+        output: under('assets/source/images/', 'png'),
+        width: z.number().int().min(256).max(2048).multipleOf(64).default(1024),
+        height: z.number().int().min(256).max(2048).multipleOf(64).default(1024),
+        seed: z.number().int().min(0).optional().describe('Graine, pour reproduire une image'),
+      },
+      guarded(async ({ prompt, output, width, height, seed }) => {
+        forget(output);
+        const generated = await generator.textToImage(prompt, output, { width, height, seed }, signal);
+        return { content: [{ type: 'text' as const, text: `Image : ${generated.file}\n${generated.notes.join('\n')}` }, ...imageOf(output, 'image', output, 'text_to_image')], isError: false };
+      })),
+    tool('image_to_3d', 'Workflow graphique, étape 2 : reconstruit un modèle 3D texturé à partir d’une image du projet (ComfyUI : Stable Fast 3D, TRELLIS ou TripoSR), '
+      + 'puis renvoie ses statistiques et un aperçu. Le résultat est lourd : passe-le ensuite à psx_process.',
+      {
+        image: z.string().regex(/\.(png|jpe?g|webp)$/i, 'attendu : une image .png, .jpg ou .webp du projet'),
+        output: under('assets/source/models/', 'glb'),
+        engine: z.enum(IMAGE_TO_3D).optional().describe(`Moteur ; par défaut celui des réglages (${pipeline.imageTo3d})`),
+        seed: z.number().int().min(0).optional(),
+      },
+      guarded(async ({ image, output, engine, seed }) => {
+        forget(output);
+        const generated = await generator.imageTo3d(image, output, { engine, seed }, signal);
+        return inTurn(async () => {
+          const preview = '.godot/gamemaker/preview.png';
+          forget(preview);
+          const previewed = modelReport(await blender.preview(output, preview), { tool: 'image_to_3d', image: preview, kind: 'model', label: output });
+          // Un aperçu raté n'annule pas la génération : le modèle est là.
+          return { content: [{ type: 'text' as const, text: `Modèle : ${generated.file}\n${generated.notes.join('\n')}` }, ...previewed.content], isError: false };
+        });
+      })),
+    tool('psx_process', 'Workflow graphique, étape 3 : traitement PSX d’un modèle avec Blender (décimation jusqu’au budget de triangles, dépliage UV si absent, '
+      + 'textures basse résolution filtrées au plus proche, couleurs aux sommets), puis export .glb ou .gltf. Renvoie statistiques et aperçu.',
+      {
+        model: z.string().regex(/\.(glb|gltf|obj|ply|fbx)$/i, 'attendu : un modèle .glb, .gltf, .obj, .ply ou .fbx'),
+        output: under('assets/models/', 'glb|gltf'),
+        triangles: z.number().int().min(MIN_TRIANGLES).max(MAX_TRIANGLES).default(pipeline.psx.triangles),
+        textureSize: z.number().int().refine((size) => (TEXTURE_SIZES as readonly number[]).includes(size), `parmi ${TEXTURE_SIZES.join(', ')}`).default(pipeline.psx.textureSize),
+        vertexColors: z.boolean().default(pipeline.psx.vertexColors),
+        uv: z.boolean().default(pipeline.psx.uv),
+      },
+      ({ model, output, triangles, textureSize, vertexColors, uv }) => inTurn(async () => {
+        const processed = await blender.psx(model, output, { triangles, textureSize, vertexColors, uv });
+        if (!processed.ok) return report(processed);
+        const preview = '.godot/gamemaker/preview.png';
+        forget(preview);
+        return modelReport(await blender.preview(output, preview, ['front', 'three_quarter']), { tool: 'psx_process', image: preview, kind: 'model', label: output });
+      })),
+  ] : [];
+
   return createSdkMcpServer({
     name: 'studio',
     version: '0.1.0',
     tools: [
       ...planningTools,
       ...summaryTools,
+      ...pipelineTools,
       tool('godot_check', 'Importe les ressources et vérifie tous les scripts, scènes et shaders.', {},
         () => inTurn(async () => report(await godot.check()))),
       tool('godot_reimport', 'Force le réimport Godot des assets donnés (cache .godot/imported périmé ou corrompu, réglages .import modifiés). Sans fichier, importe seulement ce qui a changé.',

@@ -263,6 +263,51 @@ describe('Blender', () => {
     expect((await new Godot(tools.godot, dir).check()).errors).toEqual([]);
   });
 
+  it('ramène un modèle dense au style PSX : triangles, texture réduite, couleurs aux sommets, GLB', async () => {
+    const { dir } = await newProject();
+    const blender = new Blender(tools.blender, dir);
+    put(dir, 'assets/source/boule.py', `import bpy
+bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32)
+image = bpy.data.images.new("peau", 256, 256)
+image.pixels = [0.0, 1.0, 0.0, 1.0] * 65536
+image.pack()
+material = bpy.data.materials.new("m")
+material.use_nodes = True
+node = material.node_tree.nodes.new("ShaderNodeTexImage")
+node.image = image
+material.node_tree.links.new(node.outputs["Color"], material.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+bpy.context.object.data.materials.append(material)
+`);
+    expect((await blender.build('assets/source/boule.py', 'assets/source/models/boule.gltf')).errors).toEqual([]);
+    const processed = await blender.psx('assets/source/models/boule.gltf', 'assets/models/boule.glb', { triangles: 300, textureSize: 32, vertexColors: true, uv: true });
+    expect(processed.errors, processed.log).toEqual([]);
+
+    const glb = readFileSync(path.join(dir, 'assets/models/boule.glb'));
+    expect(glb.toString('latin1', 0, 4)).toBe('glTF');
+    const jsonLength = glb.readUInt32LE(12);
+    const gltf = JSON.parse(glb.toString('utf8', 20, 20 + jsonLength));
+    const bin = 20 + jsonLength + 8;
+    const view = gltf.bufferViews[gltf.images[0].bufferView];
+    const png = glb.subarray(bin + (view.byteOffset ?? 0));
+    expect(Math.max(png.readUInt32BE(16), png.readUInt32BE(20))).toBeLessThanOrEqual(32);
+    expect(gltf.samplers?.[0]?.magFilter).toBe(9728);
+    expect(gltf.meshes[0].primitives[0].attributes).toHaveProperty('COLOR_0');
+    const stats = (await blender.inspect('assets/models/boule.glb')).stats!;
+    expect(stats.triangles).toBeLessThanOrEqual(330);
+    expect(stats.triangles).toBeGreaterThan(100);
+  });
+
+  it('convertit un maillage OBJ sans matériau en GLB coloré aux sommets', async () => {
+    const { dir } = await newProject();
+    put(dir, 'assets/source/models/tri.obj', 'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n');
+    const blender = new Blender(tools.blender, dir);
+    const converted = await blender.convert('assets/source/models/tri.obj', 'assets/source/models/tri.glb');
+    expect(converted.errors, converted.log).toEqual([]);
+    const processed = await blender.psx('assets/source/models/tri.glb', 'assets/models/tri.gltf', { triangles: 1000, textureSize: 64, vertexColors: true, uv: true });
+    expect(processed.errors, processed.log).toEqual([]);
+    expect((await blender.inspect('assets/models/tri.gltf')).stats!.triangles).toBe(4);
+  });
+
   it('signale un script qui échoue', async () => {
     const { dir } = await newProject();
     put(dir, 'assets/source/x.py', 'raise RuntimeError("raté")');

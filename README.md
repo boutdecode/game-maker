@@ -44,7 +44,7 @@ npm start          # compile puis lance l'application
 npm run dev        # mode développement, avec rechargement
 ```
 
-Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et éditeur, bibliothèque partagée, tâches, aperçu 3D / image / son, console, et le chat avec le chef de projet ou un rôle. Les assets se glissent dans la fenêtre. Réglages : dossier bibliothèque, modèle et effort par rôle, budget, chemins des outils.
+Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et éditeur, bibliothèque partagée, tâches, aperçu 3D / image / son, console, et le chat avec le chef de projet ou un rôle. Les assets se glissent dans la fenêtre. **Réglages**, en trois onglets : **Général** (dossier bibliothèque, budget, compaction, chemins des outils), **Modèles** (fournisseur, modèle et effort par agent, modèles installés et téléchargements) et **Workflow graphique** (génération 3D par ComfyUI, voir plus bas). **Ouvrir ▾** ouvre le projet dans Godot ou son dossier.
 
 ### Accès depuis un autre ordinateur
 
@@ -133,11 +133,41 @@ Dans un onglet, chaque rôle garde sa conversation d'une demande à l'autre, et 
 
 - **↺ Nouvelle conversation** fait repartir le rôle affiché de zéro dans l'onglet ; l'historique reste visible. Pour un nouveau sujet, utilisez-le ou ouvrez un onglet.
 - Au-delà de 120 000 tokens environ, la conversation est résumée automatiquement.
-- Sonnet est le modèle par défaut ; Opus consomme bien plus. L'effort (réflexion du modèle) se règle par défaut et par rôle, et peut être changé pour une seule demande à côté du bouton **Envoyer**.
+- Sonnet est le modèle par défaut ; Opus consomme bien plus. L'effort (réflexion du modèle) se règle par défaut et par rôle dans l'onglet **Modèles** des Réglages, et peut être changé pour une seule demande à côté du bouton **Envoyer**.
+
+### Modèles
+
+L'onglet **Modèles** des Réglages règle, pour chaque agent et par défaut, un fournisseur, un modèle et un effort :
+
+- **Anthropic** : Claude, par le CLI `claude` et son authentification.
+- **Ollama** : un modèle installé dans Ollama (adresse réglable, `http://localhost:11434` par défaut).
+- **Hugging Face** : un dépôt GGUF (`organisation/depot:QUANT`). Ollama le télécharge et le sert sous le nom `hf.co/organisation/depot:QUANT` ; il faut donc Ollama.
+
+Seuls les modèles qui savent appeler des outils conviennent aux agents ; les autres sont signalés. Un modèle local ne coûte rien. Lancez Ollama avec `OLLAMA_CONTEXT_LENGTH=65536` (au moins 32768), sinon l'agent perd ses consignes.
+
+Onglet **Télécharger** : un nom Ollama (`qwen3:8b`), une recherche dans les dépôts GGUF de Hugging Face avec choix de la quantisation, et le catalogue de la génération multimodale (FLUX, SDXL, Stable Fast 3D, TRELLIS, TripoSR). L'avancement s'affiche et un téléchargement s'annule. Le jeton Hugging Face sert aux modèles soumis à licence ; il est gardé dans les réglages de Game Maker et n'est envoyé qu'à huggingface.co.
+
+Les réglages d'avant cette version (`claude-…`, `ollama/<nom>`) sont repris automatiquement.
+
+### Workflow graphique
+
+Désactivé par défaut : le Graphiste crée alors ses modèles 3D avec Blender seul, par script. Activé dans l'onglet **Workflow graphique** des Réglages, il ajoute une chaîne générative pour les modèles organiques ou détaillés :
+
+1. **Prompt textuel** : description de l'objet ou du personnage.
+2. **Text-to-Image** (FLUX schnell ou SDXL), ou une **image de référence** fournie.
+3. **Image-to-3D** : Stable Fast 3D, TRELLIS ou TripoSR.
+4. **Blender, traitement PSX** : décimation jusqu'au budget de triangles, dépliage UV si absent, textures basse résolution filtrées au plus proche, couleurs aux sommets.
+5. **Export GLB ou glTF** pour Godot.
+
+Les étapes 2 et 3 tournent sur un serveur [ComfyUI](https://github.com/comfyanonymous/ComfyUI) (PyTorch, GPU conseillé), local ou sur une autre machine : renseignez son adresse (`http://127.0.0.1:8188` par défaut). Pour télécharger les poids depuis Game Maker, indiquez aussi le dossier `models/` de ComfyUI, s'il est sur la même machine. Text-to-Image n'utilise que des nœuds de base ; chaque moteur 3D demande son extension ComfyUI : [stable-fast-3d](https://github.com/Stability-AI/stable-fast-3d), [ComfyUI-SimpleTrellis2](https://github.com/starsFriday/ComfyUI-SimpleTrellis2) ou [ComfyUI-Flowty-TripoSR](https://github.com/flowtyone/ComfyUI-Flowty-TripoSR). L'onglet indique les nœuds manquants.
+
+Les workflows fournis sont dans `src/core/tools/comfyui/`. Ceux des extensions 3D suivent leur documentation, sans avoir été essayés sur un vrai serveur : si l'un échoue, exportez de ComfyUI un workflow qui marche (format API) et donnez son chemin dans **Workflows ComfyUI personnalisés**. Les marqueurs `{{prompt}}`, `{{seed}}`, `{{image}}`… y sont remplacés, et les entrées absentes prennent leur valeur par défaut.
+
+Dans **Nouvel asset…**, un **Modèle 3D** se crée alors de façon procédurale ou générative ; en génératif, le schéma du workflow suit l'avancement du Graphiste. Le Graphiste a aussi les outils `text_to_image`, `image_to_3d` et `psx_process` dans ses autres demandes.
 
 ### Images
 
-Le graphiste crée les images par le code : sprites rendus avec Blender, textures, masques et particules calculés au pixel, SVG. Il n'y a pas de générateur d'images : les illustrations détaillées sont à importer. Dans l'onglet **Fichiers**, **Nouvel asset…** demande un asset (image, modèle ou son) à l'agent qui convient, à l'emplacement choisi, dans un nouvel onglet de chat. Les demandes faites depuis l'aperçu d'un fichier ouvrent aussi le leur.
+Le graphiste crée les images par le code : sprites rendus avec Blender, textures, masques et particules calculés au pixel, SVG. Sans le workflow graphique, il n'y a pas de générateur d'images : les illustrations détaillées sont à importer. Dans l'onglet **Fichiers**, **Nouvel asset…** demande un asset (image, modèle ou son) à l'agent qui convient, à l'emplacement choisi, dans un nouvel onglet de chat. Les demandes faites depuis l'aperçu d'un fichier ouvrent aussi le leur.
 
 ### Aperçu des scènes
 
