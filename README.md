@@ -44,7 +44,7 @@ npm start          # compile puis lance l'application
 npm run dev        # mode développement, avec rechargement
 ```
 
-Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et éditeur, bibliothèque partagée, tâches, aperçu 3D / image / son, console, et le chat avec le chef de projet ou un rôle. Les assets se glissent dans la fenêtre. **Réglages**, en quatre onglets : **Général** (dossier bibliothèque, budget, compaction, chemins des outils), **Agents** (agents personnalisés, voir plus bas), **Modèles** (fournisseur, modèle et effort par agent, modèles installés et téléchargements) et **Workflow graphique** (génération 3D par ComfyUI, voir plus bas). **Ouvrir ▾** ouvre le projet dans Godot ou son dossier.
+Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et éditeur, bibliothèque partagée, tâches, aperçu 3D / image / son, console, et le chat avec le chef de projet ou un rôle. Les assets se glissent dans la fenêtre. Une image collée (Ctrl+V) ou glissée dans le champ de demande est enregistrée dans `.gamemaker/attachments/` et citée avec `@` : l'agent la regarde. **Réglages**, en quatre onglets : **Général** (dossier bibliothèque, budget, compaction, chemins des outils), **Agents** (agents personnalisés, voir plus bas), **Modèles** (fournisseur, modèle et effort par agent, modèles installés et téléchargements) et **Workflow graphique** (génération 3D par ComfyUI, voir plus bas). **Ouvrir ▾** ouvre le projet dans Godot ou son dossier.
 
 ### Accès depuis un autre ordinateur
 

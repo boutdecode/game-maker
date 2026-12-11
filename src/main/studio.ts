@@ -15,7 +15,7 @@ import { Coordinator, type Ticket } from '../core/agent/coordinator';
 import { agentsProblem, DEFAULT_EFFORT, EFFORTS, isBuiltin, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, MODES, plans, ROLE_EFFORTS, roleTitle, roster, type Effort, type Mode, type Roster } from '../core/agent/roles';
 import { briefPrompt, type Brief } from '../core/brief';
 import { discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwner, readState, runRequest, threadOf } from '../core/agent/session';
-import { CAPTURES_DIR, listCaptures } from '../core/captures';
+import { CAPTURES_DIR, listCaptures, saveAttachment } from '../core/captures';
 import { debugPrompt, openLog } from '../core/debug';
 import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '../core/ideas';
 import { importExternal } from '../core/library/external';
@@ -520,6 +520,12 @@ export class Studio implements StudioApi {
 
   async captures() {
     return listCaptures(this.project().dir);
+  }
+
+  /** Enregistre une image collée ou glissée dans le chat (`data` en base64) et rend son chemin. */
+  async attachImage(name: string, data: string): Promise<string> {
+    if (typeof name !== 'string' || typeof data !== 'string') throw new Error('Image invalide.');
+    return saveAttachment(this.project().dir, name, Buffer.from(data, 'base64'));
   }
 
   /** Dossier des captures du projet ouvert, créé au besoin. */

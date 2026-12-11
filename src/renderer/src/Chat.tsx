@@ -128,6 +128,22 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
     setRenaming(null);
   };
 
+  /** Enregistre les images dans le projet ; l'agent les lit via leur mention. */
+  const attachImages = async (files: File[]) => {
+    try {
+      return await Promise.all(files.map(async (file) => {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        const ext = file.type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png';
+        return window.gm.attachImage(/\.[a-z0-9]+$/i.test(file.name) ? file.name : `image.${ext}`, btoa(binary));
+      }));
+    } catch (error) {
+      onError(error);
+      return [];
+    }
+  };
+
   const send = async () => {
     if (!text.trim() || working) return;
     try {
@@ -207,8 +223,8 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
         </div>
       )}
       <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
-        <Mentions key={active} value={text} paths={paths} onChange={setText} onSubmit={() => void send()}
-          placeholder={waiting?.plan ? 'Vos remarques sur le plan…' : 'Votre demande (@ pour citer un fichier, Ctrl+Entrée pour envoyer)'} />
+        <Mentions key={active} value={text} paths={paths} onChange={setText} onSubmit={() => void send()} onImages={attachImages}
+          placeholder={waiting?.plan ? 'Vos remarques sur le plan…' : 'Votre demande (@ pour citer un fichier, collez ou glissez une image, Ctrl+Entrée pour envoyer)'} />
         <div className="send">
           {planner && (
             <select aria-label="Mode" value={mode} disabled={waiting !== null}

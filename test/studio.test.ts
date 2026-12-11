@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PIPELINE } from '../src/core/models/pipeline';
@@ -21,6 +21,19 @@ describe('service de l’application', () => {
   it('nomme le dossier à partir du nom du jeu', async () => {
     const { project } = await setup();
     expect(path.basename(project.dir)).toBe('eloise-les-cristaux');
+  });
+
+  it('enregistre les images jointes à une demande dans .gamemaker/attachments', async () => {
+    const { studio, project } = await setup();
+    const data = Buffer.from('fausse image').toString('base64');
+    const [first, second] = await Promise.all([studio.attachImage('Capture d’écran.PNG', data), studio.attachImage('Capture d’écran.PNG', data)]);
+    expect(first).toMatch(/^\.gamemaker\/attachments\/.+-capture-d-cran\.png$/);
+    expect(second).not.toBe(first);
+    expect(readFileSync(path.join(project.dir, first!), 'utf8')).toBe('fausse image');
+    await expect(studio.attachImage('script.sh', data)).rejects.toThrow(/Format/);
+    await expect(studio.attachImage('vide.png', '')).rejects.toThrow(/vide/);
+    await expect(studio.attachImage('grosse.png', Buffer.alloc(11 * 1024 * 1024).toString('base64'))).rejects.toThrow(/trop grosse/);
+    await studio.dispose();
   });
 
   it('fait déclarer sûr un dossier d’un autre utilisateur, puis crée son historique', async () => {

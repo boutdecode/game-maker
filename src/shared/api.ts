@@ -232,6 +232,8 @@ export interface StudioApi {
   /** Fichiers et dossiers du projet, sans les masqués ; les dossiers finissent par « / ». */
   paths(): Promise<string[]>;
   captures(): Promise<Capture[]>;
+  /** Enregistre une image jointe à une demande (`data` en base64) et rend son chemin dans le projet. */
+  attachImage(name: string, data: string): Promise<string>;
   history(): Promise<HistoryLine[]>;
   commitDetail(hash: string): Promise<CommitDetail>;
   branches(): Promise<Branches>;
@@ -290,7 +292,7 @@ export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   status: true, quota: true, getSettings: true, saveSettings: true, activity: true,
   modelsOverview: true, pullModel: true, deleteModel: true, searchHuggingface: true, huggingfaceVariants: true, downloadCatalog: true, cancelDownload: true,
   listProjects: true, createProject: true, describeGame: true, importProject: true, removeProject: true,
-  untrustedRepository: true, trustRepository: true, openProject: true, refresh: true, folder: true, paths: true, captures: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
+  untrustedRepository: true, trustRepository: true, openProject: true, refresh: true, folder: true, paths: true, captures: true, attachImage: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
   newChat: true, renameChat: true, closeChat: true, send: true, newSession: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true,
   openGodot: true, openBlender: true, importAssets: true, importReference: true,
   buildInfo: true, build: true, stopBuild: true, installTemplates: true, openBuildFolder: true,

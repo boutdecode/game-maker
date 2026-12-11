@@ -19,6 +19,27 @@ export interface Capture {
 }
 
 export const CAPTURES_DIR = '.gamemaker/captures';
+/** Images collées ou glissées dans le champ de demande. */
+export const ATTACHMENTS_DIR = '.gamemaker/attachments';
+const ATTACHMENT_TYPES = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
+const MAX_ATTACHMENT = 10 * 1024 * 1024;
+
+/** Enregistre une image jointe à une demande et rend son chemin relatif au projet. */
+export function saveAttachment(projectDir: string, name: string, data: Buffer): string {
+  const ext = path.extname(name).slice(1).toLowerCase() || 'png';
+  if (!ATTACHMENT_TYPES.includes(ext)) throw new Error(`Format d’image non pris en charge : ${ext}`);
+  if (data.length === 0) throw new Error('Image vide.');
+  if (data.length > MAX_ATTACHMENT) throw new Error('Image trop grosse (10 Mio au plus).');
+  const folder = resolveInside(projectDir, ATTACHMENTS_DIR);
+  mkdirSync(folder, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const base = path.basename(name, path.extname(name)).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'image';
+  let file = `${stamp}-${base}.${ext}`;
+  for (let i = 2; existsSync(path.join(folder, file)); i++) file = `${stamp}-${base}-${i}.${ext}`;
+  // wx : deux envois au même instant ne s'écrasent pas.
+  writeFileSync(path.join(folder, file), data, { flag: 'wx' });
+  return `${ATTACHMENTS_DIR}/${file}`;
+}
 const KEPT = 200;
 
 const index = (projectDir: string) => path.join(projectDir, CAPTURES_DIR, 'index.jsonl');
