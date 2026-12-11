@@ -29,6 +29,7 @@ describe('serveur web', () => {
     writeFileSync(path.join(renderer, 'index.html'), '<html>interface</html>');
     mkdirSync(path.join(renderer, 'assets'));
     writeFileSync(path.join(renderer, 'assets/app.js'), 'console.log(1)');
+    writeFileSync(path.join(renderer, 'manifest.webmanifest'), '{}');
     writeFileSync(path.join(project, 'icone.svg'), '<svg/>');
     web = createWebServer({ studio, rendererDir: renderer, uploadsDir: uploads });
     await new Promise<void>((resolve) => web.server.listen(0, '127.0.0.1', resolve));
@@ -78,6 +79,7 @@ describe('serveur web', () => {
     const script = await fetch(`${base}/assets/app.js`);
     expect(script.headers.get('content-type')).toContain('text/javascript');
     expect((await fetch(`${base}/assets/absent.js`)).status).toBe(404);
+    expect((await fetch(`${base}/manifest.webmanifest`)).headers.get('content-type')).toBe('application/manifest+json');
     expect((await fetch(`${base}/..%2f..%2f..%2fetc%2fpasswd`)).status).toBe(403);
   });
 

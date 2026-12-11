@@ -58,6 +58,8 @@ Sans fenêtre : l'interface est servie sur le réseau (port 7300 par défaut, to
 
 « Jouer » diffuse le jeu dans le navigateur. Godot tourne sur le serveur dans un écran virtuel de 1280×720, et son image arrive en MJPEG dans un panneau flottant, redimensionnable et passable en plein écran. Cliquez dans l'image pour lui envoyer le clavier et la souris. Il faut `Xvfb` et `ffmpeg` sur le serveur (`sudo apt install xvfb ffmpeg`, ou les chemins dans `GAME_MAKER_XVFB` et `GAME_MAKER_FFMPEG`). Limites : pas de son, rendu OpenGL logiciel s'il n'y a pas de GPU accessible, souris capturée (`MOUSE_MODE_CAPTURED`) mal gérée, et quelques images de latence.
 
+L'interface s'installe comme une application (PWA) sur une tablette ou un téléphone : « Installer l'application » dans Chrome, « Sur l'écran d'accueil » dans Safari. Chrome n'autorise l'installation qu'en HTTPS (ou sur `localhost`) : placez Game Maker derrière un proxy qui en fournit, par exemple `tailscale serve --bg 7300` ou Caddy (`caddy reverse-proxy --from game-maker.local --to localhost:7300`). Safari sur iOS l'accepte aussi en HTTP.
+
 **Aucun mot de passe** : toute machine qui atteint le port peut piloter les agents, lire et modifier vos projets. À réserver à un réseau de confiance (ou restreindre avec `--host`).
 
 ## Ligne de commande
