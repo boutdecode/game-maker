@@ -283,9 +283,12 @@ describe('garde-fou', () => {
     expect(remove('artist', ['assets/sprites/debug/a.png', 'docs/_rangee.tmp', 'arms_inspect.py'])).toBeNull();
     expect(remove('tester', ['scripts/sonde.gd'])).toBeNull();
     expect(remove('developer', ['docs/GDD.md'])).toBeNull();
-    for (const file of ['.gamemaker/state.json', 'assets/library/a.png', '.git/config']) {
+    for (const file of ['.gamemaker/state.json', 'assets/external/a.fbx', '.git/config', 'assets/library/../external/a.fbx']) {
       expect(remove('developer', [file]), file).toMatch(/protégés/);
     }
+    for (const role of ['developer', 'artist', 'sound']) expect(remove(role, ['assets/library/a.png']), role).toBeNull();
+    expect(remove('tester', ['assets/library/a.png'])).toMatch(/protégés/);
+    expect(remove('developer', ['assets/library'])).toMatch(/protégés/);
     expect(remove('developer', ['project.godot'])).toMatch(/project.godot/);
     expect(remove('sound', ['assets/a.png', 'docs/GDD.md'])).toMatch(/Game designer/);
     expect(remove('developer', ['../x'])).not.toBeNull();
@@ -371,6 +374,8 @@ describe('bibliothèque', () => {
     expect(read(lib.root, 'ennemis/slime/slime.bin')).toBe('bin');
     put(lib.root, 'ennemis/slime/slime.bin', 'nouvelle version');
     expect(lib.outdated(b.dir)).toEqual(['ennemis/slime/slime.bin']);
+    deleteFiles(b.dir, ['assets/library/ennemis/slime/slime.bin']);
+    expect(lib.outdated(b.dir)).toEqual([]);
   });
 
   it('réécrit les chemins res:// des scènes d’effets', async () => {
@@ -437,5 +442,13 @@ describe('suppression de fichiers', () => {
     expect(existsSync(path.join(dir, 'assets/sprites/garde.png'))).toBe(true);
     expect(existsSync(path.join(dir, 'docs'))).toBe(true);
     expect(existsSync(path.join(dir, 'vide'))).toBe(true);
+  });
+
+  it('garde un dossier protégé même vidé', async () => {
+    const { dir } = await newProject();
+    put(dir, 'assets/library/fx/a.png', 'x');
+    deleteFiles(dir, ['assets/library/fx/a.png']);
+    expect(existsSync(path.join(dir, 'assets/library/fx'))).toBe(false);
+    expect(existsSync(path.join(dir, 'assets/library'))).toBe(true);
   });
 });

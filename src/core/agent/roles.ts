@@ -253,7 +253,7 @@ ${readOnly
   : WRITES_EVERYWHERE.includes(role.id)
     ? `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')}.`
     : `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')} et les zones réservées à d'autres rôles : ${reservedZones(role)}.`}
-${readOnly ? '' : 'Une fois tes vérifications faites, supprime avec file_delete les fichiers temporaires, scripts et images de contrôle dont le jeu n\'a pas besoin, et retire-les des docs qui les citent (docs/ASSETS.md…) ; ne demande pas à l\'utilisateur de le faire.\n'}D'autres agents modifient peut-être le projet en même temps : ne corrige pas les erreurs de fichiers sans rapport avec ta demande, signale-les.
+${readOnly ? '' : 'Une fois tes vérifications faites, supprime avec file_delete les fichiers temporaires, scripts et images de contrôle dont le jeu n\'a pas besoin, et retire-les des docs qui les citent (docs/ASSETS.md…) ; ne demande pas à l\'utilisateur de le faire.\n'}${!readOnly && role.tools.includes('library_import') ? 'Cela vaut aussi pour les copies de assets/library que le jeu n\'utilise pas (candidats écartés) : tu ne peux pas les modifier, mais file_delete les supprime. Vérifie d\'abord que rien ne les référence, y compris comme dépendance (texture, shader).\n' : ''}D'autres agents modifient peut-être le projet en même temps : ne corrige pas les erreurs de fichiers sans rapport avec ta demande, signale-les.
 Mémoire commune de l'équipe : docs/PLAN.md (plan validé), docs/GDD.md, docs/TASKS.md, docs/BUGS.md, docs/ASSETS.md.
 ${WIKI_READ}${readOnly ? '' : ` ${WIKI_WRITE}`}
 Réponds en français.${projectRules(memory)}`;

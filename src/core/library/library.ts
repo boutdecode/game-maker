@@ -153,7 +153,8 @@ export class AssetLibrary {
     if (!existsSync(recordFile)) return [];
     const record = JSON.parse(readFileSync(recordFile, 'utf8')) as Record<string, string>;
     return Object.entries(record)
-      .filter(([rel, hash]) => existsSync(path.join(this.root, rel)) && sha(path.join(this.root, rel)) !== hash)
+      .filter(([rel, hash]) => existsSync(path.join(projectDir, 'assets/library', rel))
+        && existsSync(path.join(this.root, rel)) && sha(path.join(this.root, rel)) !== hash)
       .map(([rel]) => rel);
   }
 

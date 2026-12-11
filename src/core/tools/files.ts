@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { resolveInside } from '../paths';
+import { PROTECTED_DIRS } from '../protected';
 
 /** Un fichier et ceux que Godot et Blender y attachent (import, uid, données d'un glTF). */
 export const companions = (files: string[]) => files.flatMap((file) => [
@@ -13,7 +14,7 @@ export interface Deletion {
 }
 
 /**
- * Supprime des fichiers du projet avec leurs compagnons, puis les dossiers qu'ils laissent vides.
+ * Supprime des fichiers du projet avec leurs compagnons, puis les dossiers qu'ils laissent vides (sauf les dossiers protégés).
  * Les dossiers eux-mêmes ne sont pas acceptés : on supprime fichier par fichier.
  */
 export function deleteFiles(projectDir: string, files: string[]): Deletion {
@@ -39,7 +40,8 @@ export function deleteFiles(projectDir: string, files: string[]): Deletion {
   }
   for (const parent of parents) {
     for (let dir = parent; dir !== root && dir.startsWith(`${root}${path.sep}`); dir = path.dirname(dir)) {
-      if (!existsSync(dir) || readdirSync(dir).length > 0) break;
+      // Le bac à sable ne protège que les dossiers qui existent.
+      if (PROTECTED_DIRS.includes(rel(dir)) || !existsSync(dir) || readdirSync(dir).length > 0) break;
       rmdirSync(dir);
     }
   }

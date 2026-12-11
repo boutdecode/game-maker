@@ -83,7 +83,9 @@ export function checkToolUse(
       if (files.length === 0 || files.some((file) => typeof file !== 'string')) return 'Chemins des fichiers manquants.';
       for (const file of files as string[]) {
         if (relative(projectDir, file) === 'project.godot') return 'On ne supprime pas project.godot.';
-        if (!canWrite(role, projectDir, file)) return denial(role, projectDir, file);
+        // Qui peut importer de la bibliothèque peut retirer ses copies, sans pouvoir les modifier.
+        const imported = (role.tools as string[]).includes('library_import') && relative(projectDir, file).startsWith('assets/library/');
+        if (!imported && !canWrite(role, projectDir, file)) return denial(role, projectDir, file);
       }
       return null;
     }
