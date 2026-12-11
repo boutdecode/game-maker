@@ -725,6 +725,7 @@ export class Studio implements StudioApi {
           abort,
           branches: settings.branches,
           parallel: settings.parallel ?? true,
+          directorModel: settings.directorModel ?? false,
           compactWindow: settings.compactWindow,
           onWarning: (text) => this.log(project, text),
           onEvent: (event) => {

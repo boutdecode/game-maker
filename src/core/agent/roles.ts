@@ -169,6 +169,7 @@ export function withPipeline(role: Role, enabled: boolean): Role {
 
 /** Ajouté à la consigne du chef de projet selon le réglage « rôles en parallèle ». */
 export const PARALLEL_PROMPT = `Les rôles indépendants (par exemple artist et sound) peuvent travailler en même temps : lance-les dans le même message, puis attends leurs rapports avant de lancer ceux qui en dépendent.`;
+export const NO_MODEL_PROMPT = `Ne précise jamais le paramètre model en déléguant : le modèle de chaque rôle est fixé par l'utilisateur.`;
 export const SERIAL_PROMPT = `Délègue à un seul rôle à la fois : ne lance jamais deux rôles dans le même message.`;
 
 /** Identifiants de l'équipe, à citer dans les consignes du chef de projet. */

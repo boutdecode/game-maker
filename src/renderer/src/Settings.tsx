@@ -139,6 +139,11 @@ function General({ values, status, onChange, onModels }: { values: Values; statu
         Rôles en parallèle : le chef de projet peut en lancer plusieurs en même temps (plus rapide, consomme plus vite)
       </label>
 
+      <label className="check">
+        <input type="checkbox" checked={values.directorModel ?? false} onChange={(e) => onChange({ directorModel: e.target.checked })} />
+        Modèle des rôles : le chef de projet peut en changer à la délégation (par défaut, les modèles réglés ici s'appliquent toujours)
+      </label>
+
       <div className="settings-grid paths">
         {(['claude', 'godot', 'blender'] as const).map((tool) => (
           <label key={tool}>Chemin de {tool} (vide : détection automatique)

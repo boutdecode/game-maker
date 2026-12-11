@@ -36,6 +36,8 @@ export interface Settings {
   branches?: boolean;
   /** Le chef de projet peut lancer plusieurs rôles en même temps (absent : oui). */
   parallel?: boolean;
+  /** Le chef de projet peut choisir le modèle d'un rôle qu'il délègue (absent : non). */
+  directorModel?: boolean;
   /** Tokens au-delà desquels la conversation est résumée (absent : COMPACT_WINDOW). */
   compactWindow?: number;
   /** Adresse d'Ollama, qui sert les modèles Ollama et Hugging Face. */

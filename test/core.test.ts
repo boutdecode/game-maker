@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkToolUse } from '../src/core/agent/guard';
+import { checkToolUse, withoutModel } from '../src/core/agent/guard';
 import { agentId, agentsProblem, roster, type CustomAgent } from '../src/core/agent/roles';
 import { deleteFiles } from '../src/core/tools/files';
 import { importTargets } from '../src/core/tools/godot';
@@ -491,5 +491,16 @@ describe('suppression de fichiers', () => {
     deleteFiles(dir, ['assets/library/fx/a.png']);
     expect(existsSync(path.join(dir, 'assets/library/fx'))).toBe(false);
     expect(existsSync(path.join(dir, 'assets/library'))).toBe(true);
+  });
+});
+
+describe('modèle d’une délégation', () => {
+  it('retire model des appels Agent et Task, et rien d’autre', () => {
+    const call = { description: 'code', subagent_type: 'developer', model: 'sonnet' };
+    expect(withoutModel('Agent', call)).toEqual({ description: 'code', subagent_type: 'developer' });
+    expect(withoutModel('Task', call)).not.toHaveProperty('model');
+    expect(withoutModel('Write', { model: 'x' })).toEqual({ model: 'x' });
+    const plain = { subagent_type: 'developer' };
+    expect(withoutModel('Agent', plain)).toBe(plain);
   });
 });

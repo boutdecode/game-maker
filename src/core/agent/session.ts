@@ -16,10 +16,10 @@ import { DEFAULT_OLLAMA_URL, isOllamaModel, ollamaEnv, ollamaName } from './olla
 import { startRouter, type Router } from './router';
 import type { PipelineConfig } from '../models/pipeline';
 import type { Ticket } from './coordinator';
-import { checkToolUse, relative, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
+import { checkToolUse, relative, withoutModel, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
 import { estimateCost, tokensOf, type Usage } from './pricing';
-import { COMPACT_WINDOW, DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, ideaPrompt, PARALLEL_PROMPT, planningPrompt, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId } from './roles';
+import { COMPACT_WINDOW, DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, ideaPrompt, NO_MODEL_PROMPT, PARALLEL_PROMPT, planningPrompt, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 export { COMPACT_WINDOW };
@@ -101,6 +101,8 @@ export interface Request {
   branches?: boolean;
   /** Le chef de projet peut lancer plusieurs rôles en même temps (par défaut : oui). */
   parallel?: boolean;
+  /** Le chef de projet peut choisir le modèle d'un rôle qu'il délègue (par défaut : non). */
+  directorModel?: boolean;
   /** Tokens au-delà desquels la conversation est résumée (par défaut : COMPACT_WINDOW). */
   compactWindow?: number;
   /** Reçoit les échecs de l'historique git, qui n'arrêtent pas la demande. */
@@ -337,6 +339,11 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
       ?? reserve(request, input.tool_name, input.tool_input);
     if (!reason) {
       if (input.tool_name.startsWith(STUDIO_PREFIX)) authors.set(input.tool_name.slice(STUDIO_PREFIX.length), actor as RoleId);
+      // Le modèle d'un rôle est un réglage de l'utilisateur : le chef de projet ne le change pas, sauf autorisation.
+      const updatedInput = withoutModel(input.tool_name, input.tool_input);
+      if (!request.directorModel && updatedInput !== input.tool_input) {
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput } };
+      }
       return {};
     }
     request.onEvent({ type: 'denied', role: actor, name: input.tool_name, reason });
@@ -360,7 +367,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
   const appended = planning ? `${directPrompt(project.kind, memory)}\n${DIRECT_PLANNING_PROMPT}` : `${directPrompt(project.kind, memory)}\n${SUMMARY_PROMPT}`;
   const parallel = request.parallel ?? true;
   const members = teamPrompt(team.custom);
-  const director = leads ? { ...role, prompt: [role.prompt, parallel ? PARALLEL_PROMPT : SERIAL_PROMPT, members].filter(Boolean).join('\n') } : role;
+  const director = leads ? { ...role, prompt: [role.prompt, parallel ? PARALLEL_PROMPT : SERIAL_PROMPT, request.directorModel ? '' : NO_MODEL_PROMPT, members].filter(Boolean).join('\n') } : role;
   const planner = { ...role, prompt: [request.challenge ? ideaPrompt(team.team) : planningPrompt(team.team), members].filter(Boolean).join('\n') };
   const prompt = direct ? '' : systemPrompt(planning ? planner : director, project.kind, memory, planning, team);
   const model = modelFor(mainRole);

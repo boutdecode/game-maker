@@ -30,6 +30,14 @@ function denial(role: Role, projectDir: string, target: string, team: Roster): s
   return `${rel} est réservé à : ${ownersOf(rel, team).map((owner) => owner.title).join(', ')}. ${role.title} ne peut pas y écrire ; demande-le à ce rôle.`;
 }
 
+/** Retire `model` d'une délégation (outil Agent/Task) ; rend l'entrée telle quelle s'il n'y en a pas. */
+export function withoutModel(tool: string, input: unknown): Record<string, unknown> {
+  const args = (input ?? {}) as Record<string, unknown>;
+  if ((tool !== 'Agent' && tool !== 'Task') || args.model === undefined) return args;
+  const { model: _model, ...rest } = args;
+  return rest;
+}
+
 /**
  * Décide si un appel d'outil est permis. Retourne la raison du refus, ou null.
  * Tout ce qui n'est pas explicitement autorisé est refusé.
