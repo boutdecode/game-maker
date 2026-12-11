@@ -67,11 +67,14 @@ type Result = Extract<ChatItem, { type: 'result' }>;
 
 /** Ligne « Rôle → action », dépliable quand l'entrée de l'outil est connue. */
 function Tool({ item, result }: { item: Extract<ChatItem, { type: 'tool' }>; result?: Result }) {
-  const line = <><span data-role={item.role}><RoleName id={item.role} /></span> → {item.name} <code>{item.detail.split('/').slice(-2).join('/')}</code></>;
+  const when = item.at && new Date(item.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'medium' });
+  const content = <><span data-role={item.role}><RoleName id={item.role} /></span> → {item.name} <code>{item.detail.split('/').slice(-2).join('/')}</code></>;
+  // Date d'exécution en popover, affichée après une seconde de survol (voir .has-when).
+  const line = when ? <span className="has-when">{content}<span className="when" role="tooltip">{when}</span></span> : content;
   if (!item.input) return <div className="step">{line}</div>;
   return (
     <details className="step tool">
-      <summary title="Voir ce que fait l’agent">{line}</summary>
+      <summary title={when ? undefined : 'Voir ce que fait l’agent'}>{line}</summary>
       <div className="label">Entrée</div>
       <pre>{item.input}</pre>
       <div className="label">Résultat</div>

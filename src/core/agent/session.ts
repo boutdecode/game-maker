@@ -48,8 +48,8 @@ export const isPending = (plan: PlanState | undefined): plan is PlanState => Boo
 
 export type AgentEvent =
   | { type: 'text'; role: RoleId; text: string }
-  /** `input` : entrée complète de l'outil, à déplier dans l'interface. */
-  | { type: 'tool'; role: RoleId; name: string; detail: string; id?: string; input?: string }
+  /** `input` : entrée complète de l'outil, à déplier dans l'interface ; `at` : moment de l'appel (ISO), absent des anciens historiques. */
+  | { type: 'tool'; role: RoleId; name: string; detail: string; id?: string; input?: string; at?: string }
   /** Ce que l'outil `id` a renvoyé. */
   | { type: 'result'; role: RoleId; id: string; output: string; error?: boolean }
   | { type: 'denied'; role: string; name: string; reason: string }
@@ -265,7 +265,7 @@ function prepare(request: Request, label: string): Promise<string | undefined> {
       const previous = threadOf(readState(project.dir), request.chat).plan?.branch;
       if (previous && history.branches().all.includes(previous)) history.switchTo(branch = previous);
       else branch = await history.createBranch(approved);
-      onEvent({ type: 'tool', role, name: 'git_branch', detail: branch });
+      onEvent({ type: 'tool', role, name: 'git_branch', detail: branch, at: new Date().toISOString() });
     }
     const checkpoints = new Checkpoints(project.dir);
     if (group.first) await checkpoints.save(label);
@@ -459,7 +459,7 @@ export function translator(mainRole: RoleId, onEvent: (event: AgentEvent) => voi
       if (block.name === 'Agent' || block.name === 'Task') delegations.set(block.id, input.subagent_type as RoleId);
       const detail = input.file_path ?? (Array.isArray(input.paths) ? input.paths.join(', ') : undefined) ?? input.subagent_type ?? input.output ?? input.id ?? input.pattern ?? input.query ?? '';
       shown.add(block.id);
-      onEvent({ type: 'tool', role, name: block.name.replace(STUDIO_PREFIX, ''), detail: String(detail), id: block.id, input: clip(JSON.stringify(input, null, 2)) });
+      onEvent({ type: 'tool', role, name: block.name.replace(STUDIO_PREFIX, ''), detail: String(detail), id: block.id, input: clip(JSON.stringify(input, null, 2)), at: new Date().toISOString() });
     }
   };
 }
