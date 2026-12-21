@@ -150,6 +150,14 @@ export class Godot {
     ]);
   }
 
+  /** Réduit des PNG du projet (paires [source, sortie]) pour que leur grand côté ne dépasse pas `max`. */
+  shrink(pairs: readonly (readonly [string, string])[], max: number): Promise<RunReport> {
+    return this.run([
+      '--headless', '--path', '.', '--script', path.join(scriptsDir, 'resize.gd'), '--', String(max),
+      ...pairs.flatMap(([source, output]) => [resolveInside(this.projectDir, source), resolveInside(this.projectDir, output)]),
+    ]);
+  }
+
   /**
    * Repli quand l'écran virtuel est indisponible : le jeu est seulement exécuté sans affichage.
    * Le résultat reste en échec, pour qu'aucun agent ne prenne cela pour une vue du jeu.

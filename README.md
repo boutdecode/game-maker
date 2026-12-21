@@ -197,7 +197,7 @@ Les agents vérifient le jeu sans vous : ils lancent une scène, rejouent un sc�
 
 ### Captures
 
-Chaque image regardée par un agent (jeu, modèle, sprite) apparaît dans le chat et dans l'onglet **Captures**, avec son auteur. Elles sont conservées dans `.gamemaker/captures/` du projet (les 200 dernières). Les captures du jeu demandent `xvfb`.
+Chaque image regardée par un agent (jeu, modèle, sprite) apparaît dans le chat et dans l'onglet **Captures**, avec son auteur. L'agent reçoit une copie réduite à 768 px de côté (environ quatre fois moins de tokens qu'une capture 1280×720), sauf s'il demande la pleine résolution ; l'onglet garde l'original. Elles sont conservées dans `.gamemaker/captures/` du projet (les 200 dernières). Les captures du jeu demandent `xvfb`.
 
 ### Historique
 

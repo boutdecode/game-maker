@@ -7,6 +7,7 @@ import { sandboxed } from '../src/core/sandbox';
 import { Blender, formatStats } from '../src/core/tools/blender';
 import { findXvfb, Godot, importTargets } from '../src/core/tools/godot';
 import { locateTools } from '../src/core/tools/locate';
+import { MAX_IMAGE_SIDE, pngSide } from '../src/core/agent/mcp';
 import { TEXTURED_CUBE, texturedFbx } from './fixtures';
 import { newProject } from './helpers';
 
@@ -54,6 +55,20 @@ describe('Godot', () => {
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([256, 128]);
     put(dir, 'assets/sprites/casse.svg', 'pas du SVG');
     expect((await godot.svg('assets/sprites/casse.svg', '.godot/gamemaker/casse.png')).ok).toBe(false);
+  });
+
+  it('réduit une image trop grande pour le modèle, sans toucher à l’original', async () => {
+    const { dir } = await newProject('2d');
+    const godot = new Godot(tools.godot, dir);
+    put(dir, 'assets/sprites/large.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="36"><rect width="64" height="36" fill="teal"/></svg>');
+    expect((await godot.svg('assets/sprites/large.svg', '.godot/gamemaker/large.png', 1280)).ok).toBe(true);
+    expect(pngSide(path.join(dir, '.godot/gamemaker/large.png'))).toBe(1280);
+    const shrunk = await godot.shrink([['.godot/gamemaker/large.png', '.godot/gamemaker/small/large.png']], MAX_IMAGE_SIDE);
+    expect(shrunk.errors, shrunk.log).toEqual([]);
+    const small = readFileSync(path.join(dir, '.godot/gamemaker/small/large.png'));
+    expect([small.readUInt32BE(16), small.readUInt32BE(20)]).toEqual([768, 432]);
+    expect(pngSide(path.join(dir, '.godot/gamemaker/large.png'))).toBe(1280);
+    expect(pngSide(path.join(dir, 'assets/sprites/large.svg'))).toBeUndefined();
   });
 
   it('force le réimport d’un asset au cache corrompu, que l’import seul ne répare pas', async () => {

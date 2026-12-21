@@ -1,5 +1,6 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, rmSync } from 'node:fs';
+import path from 'node:path';
 import { z } from 'zod';
 import type { CaptureKind } from '../captures';
 import { resolveInside } from '../paths';
@@ -51,6 +52,28 @@ export interface StudioOptions {
 /** Une session oubliée par l'agent s'arrête d'elle-même. */
 const SESSION_IDLE_MS = 10 * 60_000;
 const MAX_SHOTS = 8;
+/** Grand côté des images montrées au modèle, sauf demande de pleine résolution. */
+export const MAX_IMAGE_SIDE = 768;
+/** Copies réduites, refaites à chaque réponse. */
+const SMALL_DIR = '.godot/gamemaker/small';
+const FULL = z.boolean().default(false).describe('Captures en pleine résolution ; sinon réduites à 768 px de côté, bien moins coûteuses');
+
+/** Grand côté d'un PNG, lu dans son en-tête ; undefined si ce n'est pas un PNG lisible. */
+export function pngSide(file: string): number | undefined {
+  try {
+    const header = Buffer.alloc(24);
+    const fd = openSync(file, 'r');
+    try {
+      readSync(fd, header, 0, 24, 0);
+    } finally {
+      closeSync(fd);
+    }
+    if (header.readUInt32BE(0) !== 0x89504e47) return undefined;
+    return Math.max(header.readUInt32BE(16), header.readUInt32BE(20));
+  } catch {
+    return undefined;
+  }
+}
 
 const value = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 const nodeProperty = z.string().min(1).describe('« Chemin/Noeud:propriete » relatif à la scène jouée (« .:position », « Player:velocity:x »), ou absolu (« /root/Autoload:score »)');
@@ -101,8 +124,32 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
 
   const say = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], isError });
 
-  /** Image à joindre à une réponse ; vide si le modèle ne sait pas la lire (le fichier reste dans les captures). */
-  const picture = (file: string): Content[] => (images ? [{ type: 'image', data: readFileSync(resolveInside(projectDir, file)).toString('base64'), mimeType: 'image/png' }] : []);
+  /**
+   * Images à joindre à une réponse ; vide si le modèle ne sait pas les lire (les fichiers restent dans les captures).
+   * Au-delà de `MAX_IMAGE_SIDE`, le modèle en reçoit une copie réduite, sauf si `full` : une capture 1280×720 pèse
+   * environ 1 200 tokens, quatre fois moins réduite, et reste dans la conversation jusqu'à son résumé.
+   */
+  const pictures = async (files: string[], full = false): Promise<Content[]> => {
+    if (!images || !files.length) return [];
+    const sent = [...files];
+    const large = full ? [] : files.map((file, index) => [file, index] as const).filter(([file]) => (pngSide(resolveInside(projectDir, file)) ?? 0) > MAX_IMAGE_SIDE);
+    // Un dossier par réponse : des rôles en parallèle ne s'effacent pas leurs copies.
+    const dir = `${SMALL_DIR}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    try {
+      if (large.length) {
+        const pairs = large.map(([file, index]) => [file, `${dir}/${index}-${path.basename(file)}`] as const);
+        // Une réduction ratée n'empêche pas de voir l'image : elle part alors en entier.
+        const shrunk = await godot.shrink(pairs, MAX_IMAGE_SIDE).catch(() => undefined);
+        large.forEach(([, index], i) => {
+          const small = pairs[i]![1];
+          if (shrunk?.ok && exists(small)) sent[index] = small;
+        });
+      }
+      return sent.map((file) => ({ type: 'image', data: readFileSync(resolveInside(projectDir, file)).toString('base64'), mimeType: 'image/png' }));
+    } finally {
+      if (large.length) rmSync(resolveInside(projectDir, dir), { recursive: true, force: true });
+    }
+  };
   const exists = (file: string) => existsSync(resolveInside(projectDir, file));
   // Une image restée d'un essai précédent ne doit pas passer pour le résultat du suivant.
   const forget = (file: string) => rmSync(resolveInside(projectDir, file), { force: true });
@@ -112,23 +159,25 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
     const rest = errors.length - MAX_ERRORS;
     return [...errors.slice(0, MAX_ERRORS), ...(rest > 0 ? [`… et ${rest} erreur(s) de plus.`] : [])].join('\n');
   };
-  const report = (result: RunReport, shots: Shot[] = [], header = '') => {
+  const report = async (result: RunReport, shots: Shot[] = [], header = '', full = false) => {
     const content: Content[] = [{
       type: 'text',
       text: header + (result.ok ? `OK\n${result.log.slice(-2000)}` : `${errorText(result.errors)}\n--- journal ---\n${result.log.slice(-3000)}`),
     }];
     // Même avec des erreurs de script, l'image obtenue reste utile à regarder.
+    const shown: string[] = [];
     for (const { tool, image, kind, label } of shots) {
       if (!image || !exists(image)) continue;
-      content.push(...picture(image));
+      shown.push(image);
       capture?.(image, kind, result.ok ? label : `${label} (avec erreurs)`, tool);
     }
+    content.push(...await pictures(shown, full));
     return { content, isError: !result.ok };
   };
   const modelReport = (result: ModelReport, shot?: Shot, budget?: number) =>
     report(result, shot ? [shot] : [], result.stats ? `${formatStats(result.stats, budget)}\n\n` : '');
   /** Compte rendu d'un scénario : une ligne par étape, les erreurs, puis les captures. */
-  const played = (result: PlayReport, tool: string) => {
+  const played = async (result: PlayReport, tool: string, full = false) => {
     const steps = result.steps.map((line, index) => `${index + 1}. ${line}`).join('\n');
     const text = [
       result.ok ? 'OK' : 'ÉCHEC',
@@ -137,11 +186,9 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
       result.ok ? '' : `--- journal ---\n${result.log.slice(-1500)}`,
     ].filter(Boolean).join('\n\n');
     const content: Content[] = [{ type: 'text', text }];
-    for (const shot of result.shots) {
-      if (!exists(shot.file)) continue;
-      content.push(...picture(shot.file));
-      capture?.(shot.file, 'game', shot.label, tool);
-    }
+    const shown = result.shots.filter((shot) => exists(shot.file));
+    for (const shot of shown) capture?.(shot.file, 'game', shot.label, tool);
+    content.push(...await pictures(shown.map((shot) => shot.file), full));
     return { content, isError: !result.ok };
   };
   /** Une erreur d'argument (scène introuvable…) devient une réponse d'erreur, pas une exception. */
@@ -204,10 +251,10 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
 
   const generator = pipeline ? new Generator(projectDir, pipeline, blender) : undefined;
   /** Image d'un fichier du projet, renvoyée à l'agent et gardée parmi les captures. */
-  const imageOf = (file: string, kind: CaptureKind, label: string, tool: string): Content[] => {
+  const imageOf = async (file: string, kind: CaptureKind, label: string, tool: string): Promise<Content[]> => {
     if (!exists(file)) return [];
     capture?.(file, kind, label, tool);
-    return picture(file);
+    return pictures([file]);
   };
   const pipelineTools = generator && pipeline ? [
     tool('text_to_image', 'Workflow graphique, étape 1 : génère une image avec ComfyUI (FLUX ou SDXL) à partir d’une description, et la renvoie. '
@@ -222,7 +269,7 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
       guarded(async ({ prompt, output, width, height, seed }) => {
         forget(output);
         const generated = await generator.textToImage(prompt, output, { width, height, seed }, signal);
-        return { content: [{ type: 'text' as const, text: `Image : ${generated.file}\n${generated.notes.join('\n')}${images ? '' : '\nL’image n’est pas jointe : ton modèle ne lit pas les images. Continue avec ce fichier sans la regarder.'}` }, ...imageOf(output, 'image', output, 'text_to_image')], isError: false };
+        return { content: [{ type: 'text' as const, text: `Image : ${generated.file}\n${generated.notes.join('\n')}${images ? '' : '\nL’image n’est pas jointe : ton modèle ne lit pas les images. Continue avec ce fichier sans la regarder.'}` }, ...await imageOf(output, 'image', output, 'text_to_image')], isError: false };
       })),
     tool('image_to_3d', 'Workflow graphique, étape 2 : reconstruit un modèle 3D texturé à partir d’une image du projet (ComfyUI : Stable Fast 3D, TRELLIS, Hunyuan3D, TripoSR ou un modèle personnalisé), '
       + 'puis renvoie ses statistiques et un aperçu. Le résultat est lourd : passe-le ensuite à psx_process.',
@@ -238,7 +285,7 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
         return inTurn(async () => {
           const preview = '.godot/gamemaker/preview.png';
           forget(preview);
-          const previewed = modelReport(await blender.preview(output, preview), { tool: 'image_to_3d', image: preview, kind: 'model', label: output });
+          const previewed = await modelReport(await blender.preview(output, preview), { tool: 'image_to_3d', image: preview, kind: 'model', label: output });
           // Un aperçu raté n'annule pas la génération : le modèle est là.
           return { content: [{ type: 'text' as const, text: `Modèle : ${generated.file}\n${generated.notes.join('\n')}` }, ...previewed.content], isError: false };
         });
@@ -285,11 +332,11 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
         { frames: z.number().int().min(1).max(3600).default(300), scene: SCENE },
         guarded(({ frames, scene }) => inTurn(async () => report(await godot.runFrames(frames, scene))))),
       tool('godot_screenshot', 'Capture une image d’une scène (la principale par défaut) après N images (30 par seconde). Si aucun écran virtuel n\'est disponible, renvoie une erreur : cite-la telle quelle dans ton rapport.',
-        { frames: z.number().int().min(1).max(600).default(60), scene: SCENE },
-        guarded(({ frames, scene }) => inTurn(async () => {
+        { frames: z.number().int().min(1).max(600).default(60), scene: SCENE, full: FULL },
+        guarded(({ frames, scene, full }) => inTurn(async () => {
           const output = '.godot/gamemaker/screenshot.png';
           forget(output);
-          return report(await godot.screenshot(output, frames, scene), [{ tool: 'godot_screenshot', image: output, kind: 'game', label: `${scene ?? 'Jeu'} après ${frames} images` }]);
+          return report(await godot.screenshot(output, frames, scene), [{ tool: 'godot_screenshot', image: output, kind: 'game', label: `${scene ?? 'Jeu'} après ${frames} images` }], '', full);
         }))),
       tool('godot_test', 'Lance un script de test GDScript sans affichage : « extends SceneTree », il charge ce qu\'il teste, affiche « TEST FAILED: <raison> » pour chaque échec et appelle quit(). '
         + 'Les autoloads du projet sont disponibles à partir de la première image (await process_frame).',
@@ -297,8 +344,8 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
         ({ script }) => inTurn(async () => report(await godot.test(script)))),
       tool('godot_play', 'Joue une scène (la principale par défaut) selon un scénario d\'étapes : entrées clavier, souris et actions, lecture et modification de propriétés, appels de méthodes, arbre de scène, captures. '
         + 'Le jeu est en pause entre les étapes : seuls wait (N images) et les entrées (1 image chacune) le font avancer, le résultat est donc reproductible. Renvoie le résultat de chaque étape et les captures.',
-        { scene: SCENE, steps: STEPS },
-        guarded(({ scene, steps }) => inTurn(async () => played(await godot.play(steps as Step[], scene), 'godot_play')))),
+        { scene: SCENE, steps: STEPS, full: FULL },
+        guarded(({ scene, steps, full }) => inTurn(async () => played(await godot.play(steps as Step[], scene), 'godot_play', full)))),
       tool('godot_session_start', 'Ouvre une scène (la principale par défaut) et la garde en pause pour la déboguer pas à pas avec godot_session_do. Remplace la session déjà ouverte. '
         + 'Ferme-la avec godot_session_stop dès que tu as fini ; elle s\'arrête seule après 10 minutes sans commande. Les fichiers modifiés ne sont pris en compte qu\'en rouvrant la session.',
         { scene: SCENE },
@@ -310,13 +357,13 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
           return played(started.report, 'godot_session_start');
         }))),
       tool('godot_session_do', 'Envoie des étapes à la session ouverte (mêmes étapes que godot_play) et renvoie leurs résultats et captures. L\'état du jeu est conservé d\'un appel à l\'autre.',
-        { steps: STEPS },
-        async ({ steps }) => {
+        { steps: STEPS, full: FULL },
+        async ({ steps, full }) => {
           if (!session?.alive) return say('Aucune session ouverte : appelle godot_session_start.', true);
           touchSession();
           const result = await session.send(steps as Step[]);
           if (!session.alive) await stopSession();
-          return played(result, 'godot_session_do');
+          return played(result, 'godot_session_do', full);
         }),
       tool('godot_session_stop', 'Ferme la session Godot ouverte.', {},
         async () => {
