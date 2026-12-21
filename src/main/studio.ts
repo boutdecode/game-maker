@@ -16,7 +16,7 @@ import { readQuota } from '../core/agent/quota';
 import { Coordinator, type Ticket } from '../core/agent/coordinator';
 import { agentsProblem, DEFAULT_EFFORT, EFFORTS, isBuiltin, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, MODES, plans, ROLE_EFFORTS, roleTitle, roster, type Effort, type Mode, type Roster } from '../core/agent/roles';
 import { briefPrompt, type Brief } from '../core/brief';
-import { discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwner, readState, runRequest, threadOf } from '../core/agent/session';
+import { discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwner, readState, resumes, runRequest, threadOf } from '../core/agent/session';
 import { CAPTURES_DIR, listCaptures, saveAttachment } from '../core/captures';
 import { debugPrompt, openLog } from '../core/debug';
 import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '../core/ideas';
@@ -795,6 +795,10 @@ export class Studio implements StudioApi {
     run.done = (async () => {
       try {
         this.record(project, chat, role, { type: 'user', text: approved === undefined ? prompt : 'Plan validé.' });
+        const thread = threadOf(readState(project.dir), chat);
+        if (approved === undefined && thread.sessions[role] && !resumes({ role, approved, keepConversation: settings.keepConversation }, thread)) {
+          this.record(project, chat, role, { type: 'note', text: 'Nouvelle demande, nouveau contexte : l’agent ne relit pas la conversation ci-dessus (réglage « Reprendre la conversation »).' });
+        }
         await runRequest({
           project,
           chat,
@@ -820,6 +824,7 @@ export class Studio implements StudioApi {
           parallel: settings.parallel ?? true,
           directorModel: settings.directorModel ?? false,
           compactWindow: settings.compactWindow,
+          keepConversation: settings.keepConversation,
           onWarning: (text) => this.log(project, text),
           onEvent: (event) => {
             if (event.type === 'usage') {

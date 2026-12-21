@@ -137,8 +137,10 @@ Les idées sont gardées dans `.gamemaker/ideas.json` : propres à votre machine
 
 ### Consommation
 
-Dans un onglet, chaque rôle garde sa conversation d'une demande à l'autre, et chaque appel au modèle la relit en entier. Plus elle s'allonge, plus une demande consomme ; le chat affiche sa taille à la fin de chaque demande.
+Chaque appel au modèle relit toute la conversation de l'agent : plus elle s'allonge, plus une demande consomme. Le chat affiche sa taille à la fin de chaque demande.
 
+- Chaque nouvelle demande au chef de projet ou à Claude (direct) part d'un **contexte neuf** : l'historique reste visible, mais l'agent ne le relit pas. Seules les réponses à ses questions et les remarques sur son plan reprennent la conversation. L'exécution d'un plan validé part elle aussi d'un contexte neuf, avec le plan seul. Pour enchaîner des demandes sur le même sujet, cochez **Reprendre la conversation** dans l'onglet **Général** des Réglages.
+- Les autres rôles, parlés en direct, gardent leur conversation d'une demande à l'autre dans l'onglet.
 - **↺ Nouvelle conversation** fait repartir le rôle affiché de zéro dans l'onglet ; l'historique reste visible. Pour un nouveau sujet, utilisez-le ou ouvrez un onglet.
 - Au-delà de 120 000 tokens environ, la conversation est résumée automatiquement.
 - Sonnet est le modèle par défaut ; Opus consomme bien plus. L'effort (réflexion du modèle) se règle par défaut et par rôle dans l'onglet **Modèles** des Réglages, et peut être changé pour une seule demande à côté du bouton **Envoyer**.

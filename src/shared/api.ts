@@ -40,6 +40,8 @@ export interface Settings {
   directorModel?: boolean;
   /** Tokens au-delà desquels la conversation est résumée (absent : COMPACT_WINDOW). */
   compactWindow?: number;
+  /** Le chef de projet et Claude (direct) reprennent leur conversation à chaque demande (absent : non, contexte neuf par fonctionnalité). */
+  keepConversation?: boolean;
   /** Adresse d'Ollama, qui sert les modèles Ollama et Hugging Face. */
   ollama?: OllamaSettings;
   /** Jeton pour les modèles soumis à licence ; n'est envoyé qu'à huggingface.co. */

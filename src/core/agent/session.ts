@@ -19,7 +19,7 @@ import type { Ticket } from './coordinator';
 import { checkToolUse, relative, withoutModel, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
 import { estimateCost, tokensOf, type Usage } from './pricing';
-import { COMPACT_WINDOW, DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, ideaPrompt, NO_MODEL_PROMPT, PARALLEL_PROMPT, planningPrompt, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId } from './roles';
+import { COMPACT_WINDOW, DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, ideaPrompt, NO_MODEL_PROMPT, PARALLEL_PROMPT, planningPrompt, PLANNERS, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 export { COMPACT_WINDOW };
@@ -109,6 +109,13 @@ export interface Request {
   directorModel?: boolean;
   /** Tokens au-delà desquels la conversation est résumée (par défaut : COMPACT_WINDOW). */
   compactWindow?: number;
+  /**
+   * Le chef de projet et Claude (direct) reprennent leur conversation d'une demande à l'autre (par défaut : non,
+   * chaque fonctionnalité part d'un contexte neuf ; voir `resumes`).
+   */
+  keepConversation?: boolean;
+  /** Posé par runRequest : la session à reprendre, ou rien pour un contexte neuf. */
+  resume?: string;
   /** Reçoit les échecs de l'historique git, qui n'arrêtent pas la demande. */
   onWarning?: (text: string) => void;
   onEvent: (event: AgentEvent) => void;
@@ -172,6 +179,17 @@ export function forgetSession(projectDir: string, chat: string | undefined, role
 }
 
 const isPlanning = (request: Request) => plans(request.role, request.mode, request.approved);
+
+/**
+ * La demande reprend-elle la conversation du rôle dans l'onglet ? Un plan validé s'exécute dans un contexte neuf
+ * (il se suffit à lui-même) ; pour le chef de projet et Claude (direct), une nouvelle demande aussi, sauf si elle
+ * répond aux questions ou commente le plan en attente. Les autres rôles gardent leur conversation.
+ */
+export function resumes(request: Pick<Request, 'role' | 'approved' | 'keepConversation'>, thread: Thread): boolean {
+  if (request.approved !== undefined) return false;
+  if (!PLANNERS.includes(request.role) || request.keepConversation) return true;
+  return isPending(thread.plan) && planOwner(thread.plan) === request.role;
+}
 
 function planningFor(request: Request): Planning {
   const dir = request.project.dir;
@@ -417,7 +435,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     settingSources: [],
     skills: [],
     hooks: { PreToolUse: [{ hooks: [guard] }] },
-    resume: threadOf(readState(project.dir), request.chat).sessions[mainRole],
+    resume: request.resume,
     maxTurns: request.maxTurns ?? 100,
     // Le CLI compte un modèle local au tarif par défaut : dès qu'Ollama intervient, runRequest tient le budget.
     maxBudgetUsd: route === 'claude' ? request.maxBudgetUsd ?? 5 : undefined,
@@ -502,6 +520,9 @@ ${plan}`;
 export async function runRequest(request: Request): Promise<void> {
   const { project, role, onEvent, approved } = request;
   let prompt = request.prompt;
+  // Avant que la demande ne touche au plan en attente : c'est lui qui dit si l'on reprend la conversation.
+  const thread = threadOf(readState(project.dir), request.chat);
+  const resume = resumes(request, thread) ? thread.sessions[role] : undefined;
   /** Libellé de la demande ; absent en mode plan, qui ne modifie aucun fichier. */
   let label: string | undefined;
   if (isPlanning(request)) {
@@ -542,7 +563,7 @@ export async function runRequest(request: Request): Promise<void> {
     // L'utilisateur a pu interrompre pendant la sauvegarde.
     if (abort.signal.aborted) throw new Error('Demande interrompue.');
     if (route !== 'claude') router = await startRouter(request.ollama?.url ?? DEFAULT_OLLAMA_URL, undefined, route === 'ollama');
-    const options = buildOptions({ ...request, abort, router: router?.url }, (value) => { summary = value; }, (cleanup) => cleanups.push(cleanup));
+    const options = buildOptions({ ...request, abort, router: router?.url, resume }, (value) => { summary = value; }, (cleanup) => cleanups.push(cleanup));
     for await (const message of query({ prompt, options })) {
       translate(message);
       if (message.type === 'assistant') {

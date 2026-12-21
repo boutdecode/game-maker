@@ -140,6 +140,11 @@ function General({ values, status, onChange, onModels }: { values: Values; statu
       </label>
 
       <label className="check">
+        <input type="checkbox" checked={values.keepConversation ?? false} onChange={(e) => onChange({ keepConversation: e.target.checked })} />
+        Reprendre la conversation : le chef de projet et Claude (direct) relisent les demandes précédentes de l’onglet (par défaut, chaque demande part d’un contexte neuf, bien moins coûteux)
+      </label>
+
+      <label className="check">
         <input type="checkbox" checked={values.directorModel ?? false} onChange={(e) => onChange({ directorModel: e.target.checked })} />
         Modèle des rôles : le chef de projet peut en changer à la délégation (par défaut, les modèles réglés ici s'appliquent toujours)
       </label>
