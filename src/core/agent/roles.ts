@@ -40,10 +40,11 @@ export type Effort = (typeof EFFORTS)[number][0];
 
 export const DEFAULT_EFFORT: Effort = 'medium';
 /** Valeurs de départ par rôle ; les autres suivent `DEFAULT_EFFORT`. */
-export const ROLE_EFFORTS: Partial<Record<BuiltinRoleId, Effort>> = { tester: 'low' };
+// Concevoir des scénarios de test demande du raisonnement : le testeur suit l'effort par défaut.
+export const ROLE_EFFORTS: Partial<Record<BuiltinRoleId, Effort>> = {};
 
 /** Au-delà, la conversation est résumée : chaque appel ne relit plus tout l'historique. */
-export const COMPACT_WINDOW = 120_000;
+export const COMPACT_WINDOW = 80_000;
 export const MIN_COMPACT_WINDOW = 20_000;
 export const MAX_COMPACT_WINDOW = 1_000_000;
 

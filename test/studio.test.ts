@@ -166,7 +166,7 @@ describe('service de l’application', () => {
     await expect(studio.newSession('main', 'narrateur')).rejects.toThrow(/Rôle inconnu/);
 
     const model = { provider: 'ollama' as const, model: 'qwen3:8b' };
-    await studio.saveSettings({ ...settings, agents: [narrator], models: { narrateur: model }, efforts: { ...settings.efforts, narrateur: 'low' } });
+    await studio.saveSettings({ ...settings, agents: [narrator], models: { narrateur: model }, efforts: { ...settings.efforts, tester: 'low', narrateur: 'low' } });
     expect(events).toContainEqual({ type: 'settings' });
     const saved = await studio.getSettings();
     expect(saved.agents).toEqual([narrator]);

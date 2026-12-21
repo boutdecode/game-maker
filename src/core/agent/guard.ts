@@ -71,8 +71,7 @@ function sizeProblem(rel: string, absolute: string, args: Record<string, unknown
 export function withoutModel(tool: string, input: unknown): Record<string, unknown> {
   const args = (input ?? {}) as Record<string, unknown>;
   if ((tool !== 'Agent' && tool !== 'Task') || args.model === undefined) return args;
-  const { model: _model, ...rest } = args;
-  return rest;
+  return Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'model'));
 }
 
 /**
@@ -123,7 +122,7 @@ export function checkToolUse(
       if (role.id !== 'director') return 'Seul le chef de projet peut déléguer.';
       const target = text('subagent_type');
       if (!team.team.some((member) => member.id === target)) return `Rôle inconnu : ${target}`;
-      if (args.run_in_background === true) return 'Les rôles travaillent un par un, au premier plan.';
+      if (args.run_in_background === true) return 'Pas de rôle en arrière-plan : lance-le au premier plan (plusieurs rôles indépendants peuvent partir dans le même message).';
       return null;
     }
     if (studio === 'file_delete' && (role.tools as string[]).includes(studio)) {

@@ -56,7 +56,7 @@ const MAX_SHOTS = 8;
 export const MAX_IMAGE_SIDE = 768;
 /** Copies réduites, refaites à chaque réponse. */
 const SMALL_DIR = '.godot/gamemaker/small';
-const FULL = z.boolean().default(false).describe('Captures en pleine résolution ; sinon réduites à 768 px de côté, bien moins coûteuses');
+const FULL = z.boolean().default(false).describe('pleine résolution (sinon 768 px de côté, moins coûteux)');
 
 /** Grand côté d'un PNG, lu dans son en-tête ; undefined si ce n'est pas un PNG lisible. */
 export function pngSide(file: string): number | undefined {
@@ -76,34 +76,46 @@ export function pngSide(file: string): number | undefined {
 }
 
 const value = z.union([z.string(), z.number(), z.boolean(), z.null()]);
-const nodeProperty = z.string().min(1).describe('« Chemin/Noeud:propriete » relatif à la scène jouée (« .:position », « Player:velocity:x »), ou absolu (« /root/Autoload:score »)');
+// Descriptions courtes : ce schéma figure dans godot_play et godot_session_do, relus à chaque appel.
+const nodeProperty = z.string().min(1).describe('« Noeud:propriete » relatif à la scène (« .:position », « Player:velocity:x ») ou absolu (« /root/Auto:score »)');
 
 /** Étapes de `play.gd`. Le jeu est en pause entre les étapes : seuls wait et les entrées le font avancer. */
 const STEP = z.union([
-  z.object({ wait: z.number().int().min(1).max(3600).describe('Laisse tourner le jeu N images (60 par seconde)') }).strict(),
-  z.object({ press: z.string().min(1).describe('Appuie sur une action de l’InputMap et la garde enfoncée (1 image)') }).strict(),
-  z.object({ release: z.string().min(1).describe('Relâche une action (1 image)') }).strict(),
+  z.object({ wait: z.number().int().min(1).max(3600).describe('images à 60 par seconde') }).strict(),
+  z.object({ press: z.string().min(1).describe('action InputMap gardée enfoncée') }).strict(),
+  z.object({ release: z.string().min(1) }).strict(),
+  z.object({ key: z.string().min(1).describe('« Space », « A », « Left »…'), down: z.boolean().optional().describe('absent : appui bref') }).strict(),
   z.object({
-    key: z.string().min(1).describe('Touche clavier : « Space », « A », « Left », « Escape »…'),
-    down: z.boolean().optional().describe('true : appuie, false : relâche ; absent : appui bref (2 images)'),
-  }).strict(),
-  z.object({
-    click: z.tuple([z.number(), z.number()]).describe('Position [x, y] en pixels dans la fenêtre'),
-    button: z.number().int().min(1).max(9).optional().describe('1 gauche (défaut), 2 droit, 3 milieu'),
+    click: z.tuple([z.number(), z.number()]).describe('[x, y] en pixels'),
+    button: z.number().int().min(1).max(9).optional().describe('1 gauche, 2 droit, 3 milieu'),
     down: z.boolean().optional(),
   }).strict(),
   z.object({ get: nodeProperty }).strict(),
-  z.object({ set: nodeProperty, value: value.describe('Valeur Godot en texte (« Vector2(3, 4) », « Color(1, 0, 0) ») ou JSON') }).strict(),
-  z.object({ call: z.string().min(1).describe('« Chemin/Noeud:methode »'), args: z.array(value).max(10).default([]) }).strict(),
-  z.object({ eval: z.string().min(1).describe('Expression Godot évaluée sur la racine de la scène, ex. « get_child_count() »') }).strict(),
-  z.object({
-    tree: z.string().default('.').describe('Nœud dont afficher l’arbre (types, scripts, positions)'),
-    depth: z.number().int().min(0).max(10).default(3),
-  }).strict(),
-  z.object({ shot: z.string().min(1).describe('Capture l’écran, avec ce libellé') }).strict(),
+  z.object({ set: nodeProperty, value: value.describe('texte Godot (« Vector2(3, 4) ») ou JSON') }).strict(),
+  z.object({ call: z.string().min(1).describe('« Noeud:methode »'), args: z.array(value).max(10).default([]) }).strict(),
+  z.object({ eval: z.string().min(1).describe('expression Godot sur la racine de la scène') }).strict(),
+  z.object({ tree: z.string().default('.'), depth: z.number().int().min(0).max(10).default(3) }).strict(),
+  z.object({ shot: z.string().min(1).describe('libellé de la capture') }).strict(),
 ]);
 const STEPS = z.array(STEP).min(1).max(200)
   .refine((steps) => steps.filter((step) => 'shot' in step).length <= MAX_SHOTS, `${MAX_SHOTS} captures au plus`);
+
+/**
+ * Schéma montré au modèle : une ligne d'aide au lieu de l'union détaillée, deux fois plus légère dans chaque appel.
+ * Les étapes sont ensuite validées par `STEPS`, dont les erreurs reviennent à l'agent.
+ */
+const STEPS_INPUT = z.array(z.record(z.string(), z.unknown())).min(1).max(200).describe(
+  `Étapes : {wait:N} images à 60/s ; {press:"action"}, {release:"action"} (InputMap) ; {key:"Space", down?} ; {click:[x, y], button?, down?} ; `
+  + `{get:"Noeud:prop"} ; {set:"Noeud:prop", value} (texte Godot « Vector2(3, 4) » ou JSON) ; {call:"Noeud:methode", args?} ; {eval:"expression"} ; `
+  + `{tree:".", depth?} ; {shot:"libellé"} (${MAX_SHOTS} au plus). « Noeud:prop » : relatif à la scène (« .:position », « Player:velocity:x ») ou absolu (« /root/Auto:score »).`);
+
+/** Étapes validées, ou la raison du refus, à renvoyer à l'agent. */
+export function parseSteps(steps: unknown): { steps: Step[] } | { error: string } {
+  const parsed = STEPS.safeParse(steps);
+  if (parsed.success) return { steps: parsed.data as Step[] };
+  const issues = parsed.error.issues.slice(0, 5).map((issue) => `- étape ${issue.path.map(String).join('.') || '?'} : ${issue.message}`);
+  return { error: `Étapes invalides :\n${issues.join('\n')}` };
+}
 const SCENE = z.string().regex(/^(res:\/\/)?(?!.*\.\.)[\w\-./ ]+\.t?scn$/, 'attendu : une scène .tscn du projet').optional()
   .describe('Scène à lancer ; la scène principale par défaut');
 
@@ -342,10 +354,14 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
         + 'Les autoloads du projet sont disponibles à partir de la première image (await process_frame).',
         { script: z.string().regex(/^tests\/(?!.*\.\.)[\w\-./ ]+\.gd$/, 'attendu : tests/….gd') },
         ({ script }) => inTurn(async () => report(await godot.test(script)))),
-      tool('godot_play', 'Joue une scène (la principale par défaut) selon un scénario d\'étapes : entrées clavier, souris et actions, lecture et modification de propriétés, appels de méthodes, arbre de scène, captures. '
-        + 'Le jeu est en pause entre les étapes : seuls wait (N images) et les entrées (1 image chacune) le font avancer, le résultat est donc reproductible. Renvoie le résultat de chaque étape et les captures.',
-        { scene: SCENE, steps: STEPS, full: FULL },
-        guarded(({ scene, steps, full }) => inTurn(async () => played(await godot.play(steps as Step[], scene), 'godot_play', full)))),
+      tool('godot_play', 'Joue une scène (la principale par défaut) selon un scénario : entrées, lecture et écriture de propriétés, appels, arbre, captures. '
+        + 'Jeu en pause entre les étapes : seuls wait et les entrées (1 image chacune) le font avancer, d\'où un résultat reproductible.',
+        { scene: SCENE, steps: STEPS_INPUT, full: FULL },
+        guarded(({ scene, steps, full }) => {
+          const valid = parseSteps(steps);
+          if ('error' in valid) return Promise.resolve(say(valid.error, true));
+          return inTurn(async () => played(await godot.play(valid.steps, scene), 'godot_play', full));
+        })),
       tool('godot_session_start', 'Ouvre une scène (la principale par défaut) et la garde en pause pour la déboguer pas à pas avec godot_session_do. Remplace la session déjà ouverte. '
         + 'Ferme-la avec godot_session_stop dès que tu as fini ; elle s\'arrête seule après 10 minutes sans commande. Les fichiers modifiés ne sont pris en compte qu\'en rouvrant la session.',
         { scene: SCENE },
@@ -356,12 +372,14 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
           if (session) touchSession();
           return played(started.report, 'godot_session_start');
         }))),
-      tool('godot_session_do', 'Envoie des étapes à la session ouverte (mêmes étapes que godot_play) et renvoie leurs résultats et captures. L\'état du jeu est conservé d\'un appel à l\'autre.',
-        { steps: STEPS, full: FULL },
+      tool('godot_session_do', 'Envoie des étapes (celles de godot_play) à la session ouverte ; l\'état du jeu est conservé d\'un appel à l\'autre.',
+        { steps: STEPS_INPUT, full: FULL },
         async ({ steps, full }) => {
+          const valid = parseSteps(steps);
+          if ('error' in valid) return say(valid.error, true);
           if (!session?.alive) return say('Aucune session ouverte : appelle godot_session_start.', true);
           touchSession();
-          const result = await session.send(steps as Step[]);
+          const result = await session.send(valid.steps);
           if (!session.alive) await stopSession();
           return played(result, 'godot_session_do', full);
         }),
