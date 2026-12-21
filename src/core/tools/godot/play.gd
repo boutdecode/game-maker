@@ -6,6 +6,8 @@
 extends SceneTree
 
 const MAX_TREE_LINES := 300
+## Types qui savent se comparer à peu près (is_equal_approx).
+const APPROX_TYPES := [TYPE_VECTOR2, TYPE_VECTOR3, TYPE_VECTOR4, TYPE_COLOR, TYPE_QUATERNION, TYPE_RECT2, TYPE_PLANE, TYPE_BASIS, TYPE_TRANSFORM2D, TYPE_TRANSFORM3D, TYPE_AABB]
 ## En session, entre deux commandes, le jeu en pause ne doit pas occuper un cœur.
 const IDLE_FPS := 20
 
@@ -186,6 +188,19 @@ func _step(step: Dictionary) -> String:
 		var lines := []
 		_describe(node, 0, int(step.get("depth", 3)), lines)
 		return "\n".join(lines)
+	if step.has("expect"):
+		var target := _resolve(str(step["expect"]))
+		if target.has("error"):
+			return "✗ " + target["error"]
+		var actual = target["node"].get_indexed(target["property"])
+		var expected = _value(step.get("value"))
+		var op := str(step.get("op", "=="))
+		var verdict = _compare(actual, op, expected)
+		if verdict is String:
+			return "✗ %s : %s" % [step["expect"], verdict]
+		if not verdict:
+			return "✗ attendu %s %s %s, obtenu %s" % [step["expect"], op, var_to_str(expected), var_to_str(actual)]
+		return "✓ %s %s %s (%s)" % [step["expect"], op, var_to_str(expected), var_to_str(actual)]
 	if step.has("shot"):
 		if DisplayServer.get_name() == "headless":
 			return "✗ capture impossible : aucun affichage"
@@ -295,3 +310,33 @@ func _describe(node: Node, depth: int, max_depth: int, lines: Array) -> void:
 		_describe(child, depth + 1, max_depth, lines)
 	if lines.size() == MAX_TREE_LINES:
 		lines.append("… arbre tronqué")
+
+
+## Vrai ou faux ; une chaîne explique une comparaison impossible. Les nombres se comparent entre int et float.
+func _compare(actual: Variant, op: String, expected: Variant) -> Variant:
+	var numeric := (actual is int or actual is float) and (expected is int or expected is float)
+	if op == "~=":
+		if numeric:
+			return is_equal_approx(float(actual), float(expected))
+		if typeof(actual) == typeof(expected) and typeof(actual) in APPROX_TYPES:
+			return actual.is_equal_approx(expected)
+		return "~= compare des nombres ou des valeurs de même type (Vector2, Color…)"
+	if op == "==" or op == "!=":
+		var same := false
+		if numeric:
+			same = float(actual) == float(expected)
+		elif typeof(actual) == typeof(expected) or (_is_text(actual) and _is_text(expected)):
+			same = actual == expected
+		return same if op == "==" else not same
+	if not numeric:
+		return "%s compare des nombres" % op
+	match op:
+		">": return float(actual) > float(expected)
+		"<": return float(actual) < float(expected)
+		">=": return float(actual) >= float(expected)
+		"<=": return float(actual) <= float(expected)
+	return "comparaison inconnue : " + op
+
+
+func _is_text(value: Variant) -> bool:
+	return value is String or value is StringName

@@ -29,11 +29,13 @@ describe('contexte d’une demande', () => {
 
 describe('étapes de jeu', () => {
   it('valide côté serveur les étapes reçues avec le schéma allégé', async () => {
-    const { parseSteps } = await import('../src/core/agent/mcp');
+    const { parseSteps } = await import('../src/core/tools/steps');
     expect(parseSteps([{ wait: 10 }, { press: 'jump' }, { get: 'Player:position' }, { shot: 'saut' }])).toEqual({
       steps: [{ wait: 10 }, { press: 'jump' }, { get: 'Player:position' }, { shot: 'saut' }],
     });
     expect(parseSteps([{ tree: '.' }])).toEqual({ steps: [{ tree: '.', depth: 3 }] });
+    expect(parseSteps([{ expect: 'Player:hp', value: 3 }])).toEqual({ steps: [{ expect: 'Player:hp', op: '==', value: 3 }] });
+    expect('error' in parseSteps([{ expect: 'Player:hp', op: '≈', value: 3 }])).toBe(true);
     const refused = parseSteps([{ wait: 0 }, { voler: true }]);
     expect('error' in refused && refused.error).toMatch(/Étapes invalides[\s\S]*étape 0/);
     expect('error' in parseSteps(Array.from({ length: 9 }, () => ({ shot: 'x' })))).toBe(true);

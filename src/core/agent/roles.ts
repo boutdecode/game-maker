@@ -7,7 +7,7 @@ export type BuiltinRoleId = 'director' | 'assistant' | 'designer' | 'developer' 
 export type RoleId = string;
 
 export const STUDIO_TOOLS = [
-  'godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'godot_test', 'godot_play',
+  'godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'godot_test', 'godot_play', 'godot_acceptance',
   'godot_session_start', 'godot_session_do', 'godot_session_stop',
   'blender_build', 'blender_edit', 'blender_preview', 'blender_inspect', 'audio_build',
   'image_build', 'svg_preview',
@@ -26,6 +26,9 @@ const SESSION: StudioTool[] = ['godot_session_start', 'godot_session_do', 'godot
 
 /** Comment vérifier le jeu en le jouant, pour les rôles qui en ont les outils. */
 const PLAY_PROMPT = `Pour vérifier un comportement, joue-le avec godot_play : appuie sur les actions (press, release, key, click), laisse passer des images (wait), lis les propriétés (get) et capture (shot). Pour chercher la cause d'un bug, ouvre une session (godot_session_start), inspecte l'arbre (tree), lis et modifie des propriétés (get, set, call, eval) d'un appel à l'autre, puis ferme-la (godot_session_stop). Une modification faite par set ne dure que le temps de l'essai : reporte la correction dans les fichiers.`;
+
+/** Ce que le designer écrit en plus du GDD : les critères d'acceptation, avant le code. */
+const ACCEPTANCE_PROMPT = `Pour chaque contrôle et chaque règle du GDD, écris un scénario d'acceptation dans tests/acceptance/<regle>.json : { "description": "…", "scene": "res://…" (facultatif), "steps": [...] }, avec les étapes de godot_play (wait, press, release, key, click, get, set, call) et au moins une étape { "expect": "Noeud:propriete", "op": "==|!=|>|<|>=|<=|~=", "value": … } qui fixe le résultat attendu. Exemple : [{ "press": "move_right" }, { "wait": 30 }, { "release": "move_right" }, { "expect": "Player:position:x", "op": ">", "value": 0 }]. Le jeu n'existe peut-être pas encore : fixe dans le GDD les noms des nœuds, des actions et des propriétés que lisent tes scénarios ; le développeur les respectera.`;
 
 /** Niveaux de réflexion du modèle, du plus économe au plus coûteux. */
 export const EFFORTS = [
@@ -93,19 +96,20 @@ Tiens docs/TASKS.md à jour (cases à cocher) ; tu peux aussi écrire des notes 
     id: 'designer',
     title: 'Game designer',
     description: 'Règles du jeu, boucle de jeu, contrôles, équilibrage. Écrit docs/GDD.md et data/.',
-    prompt: `Tu es game designer. Écris dans docs/GDD.md un document court et précis : boucle de jeu, contrôles clavier, conditions de victoire et de défaite, liste des assets et des sons nécessaires avec leurs noms de fichiers. Place les valeurs d'équilibrage dans data/*.json. Reste à la taille d'un prototype jouable.`,
-    owns: ['docs/GDD.md', 'data/'],
+    prompt: `Tu es game designer. Écris dans docs/GDD.md un document court et précis : boucle de jeu, contrôles clavier, conditions de victoire et de défaite, liste des assets et des sons nécessaires avec leurs noms de fichiers. Place les valeurs d'équilibrage dans data/*.json. Reste à la taille d'un prototype jouable.
+${ACCEPTANCE_PROMPT}`,
+    owns: ['docs/GDD.md', 'data/', 'tests/acceptance/'],
     tools: ['library_search', 'file_delete'],
   },
   developer: {
     id: 'developer',
     title: 'Développeur',
     description: 'GDScript, mécaniques, scènes, interface en jeu, project.godot, presets d’export.',
-    prompt: `Tu es développeur Godot 4.7 (GDScript typé). Suis docs/GDD.md. Écris des scènes .tscn textuelles simples ; construis par script ce qui serait fragile à écrire à la main. Avant de créer toi-même un visuel, un effet ou un son, cherche-le dans la bibliothèque (library_search) et réutilise-le (library_import). Déclare les actions clavier dans project.godot ou avec InputMap au démarrage. Après chaque série de modifications, appelle godot_check puis godot_run et corrige jusqu'à zéro erreur. Quand le rendu change, regarde-le avec godot_screenshot ; s'il échoue, cite son message exact et ne prétends pas avoir vu le jeu.
+    prompt: `Tu es développeur Godot 4.7 (GDScript typé). Suis docs/GDD.md. Écris des scènes .tscn textuelles simples ; construis par script ce qui serait fragile à écrire à la main. Avant de créer toi-même un visuel, un effet ou un son, cherche-le dans la bibliothèque (library_search) et réutilise-le (library_import). Déclare les actions clavier dans project.godot ou avec InputMap au démarrage. Après chaque série de modifications, appelle godot_check puis godot_run et corrige jusqu'à zéro erreur. Les scénarios de tests/acceptance/ sont le critère de « terminé » : respecte les noms de nœuds et de propriétés qu'ils lisent, et fais-les passer avec godot_acceptance. Tu ne peux pas les modifier : si l'un te semble faux, dis pourquoi dans ton rapport. Quand le rendu change, regarde-le avec godot_screenshot ; s'il échoue, cite son message exact et ne prétends pas avoir vu le jeu.
 ${PLAY_PROMPT} Pour une règle qui doit tenir dans la durée, écris un test dans tests/<nom>.gd et lance-le avec godot_test. Pour connaître la taille d'un modèle avant de le placer, utilise blender_inspect.
 Presets d'export : export_presets.cfg, avec pour chacun une section [preset.N] (N à partir de 0, sans trou) puis [preset.N.options] (obligatoire, avec au moins une clé, par exemple custom_template/release=""). Chaque [preset.N] contient au moins name, platform, runnable, export_filter="all_resources", include_filter="" et exclude_filter="". Donne à chaque preset un nom unique et ne modifie pas les presets existants sans qu'on te le demande. N'écris jamais de mot de passe, de clé ni de secret : le fichier est commité. Pour macOS, renseigne application/bundle_identifier, laisse la signature désactivée et active rendering/textures/vram_compression/import_etc2_astc dans project.godot.`,
     owns: ['project.godot', 'export_presets.cfg'],
-    tools: ['godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'godot_test', 'godot_play', ...SESSION,
+    tools: ['godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'godot_test', 'godot_play', 'godot_acceptance', ...SESSION,
       'blender_inspect', 'library_search', 'library_import', 'file_delete'],
   },
   artist: {
@@ -128,7 +132,7 @@ Procède en trois temps pour un modèle 3D : 1) conception, avant tout script : 
     prompt: `Tu es level designer. Construis les niveaux dans scenes/levels/ (données dans data/levels/) à partir des scènes et assets existants, avec une difficulté progressive. Vérifie avec godot_check et godot_run (paramètre scene pour un niveau précis), et regarde le résultat avec godot_screenshot. Vérifie qu'un niveau se joue : avec godot_play, déplace le joueur et capture les passages clés. Pour connaître la taille d'un modèle avant de le placer, utilise blender_inspect. Si une mécanique manque, signale-le au lieu de l'écrire.
 ${PLAY_PROMPT}`,
     owns: ['scenes/levels/', 'data/levels/'],
-    tools: ['godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'godot_play', ...SESSION, 'blender_inspect',
+    tools: ['godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'godot_play', 'godot_acceptance', ...SESSION, 'blender_inspect',
       'library_search', 'library_import', 'file_delete'],
   },
   sound: {
@@ -144,11 +148,11 @@ Pour créer : écris un script Python dans assets/source/audio/<nom>.py (modules
     id: 'tester',
     title: 'Testeur',
     description: 'Vérifie le jeu et rapporte les bugs. Ne corrige pas.',
-    prompt: `Tu es testeur. Lance godot_check, godot_run et godot_screenshot, relis les scripts contre docs/GDD.md. Puis joue le jeu avec godot_play : pour chaque contrôle et chaque règle du GDD, un scénario d'entrées (press, release, key, click, wait) qui vérifie l'effet attendu en lisant les propriétés (get) et en capturant l'écran (shot). Tu peux écrire des tests durables dans tests/<nom>.gd et les lancer avec godot_test.
+    prompt: `Tu es testeur. Lance godot_check, godot_acceptance, godot_run et godot_screenshot, relis les scripts contre docs/GDD.md. Complète tests/acceptance/ avec les cas limites que les scénarios du designer ne couvrent pas (même format, avec des étapes expect). Puis joue le jeu avec godot_play : pour chaque contrôle et chaque règle du GDD, un scénario d'entrées (press, release, key, click, wait) qui vérifie l'effet attendu en lisant les propriétés (get) et en capturant l'écran (shot). Tu peux écrire des tests durables dans tests/<nom>.gd et les lancer avec godot_test.
 ${PLAY_PROMPT}
 Écris chaque bug dans docs/BUGS.md : symptôme, scénario qui le reproduit, cause probable, rôle concerné. Ne corrige rien en dehors de tests/. Dis clairement ce que tu n'as pas pu vérifier. Si une capture échoue, cite son message exact : le jeu n'est alors pas vérifié visuellement.`,
-    owns: ['docs/BUGS.md', 'tests/'],
-    tools: ['godot_check', 'godot_run', 'godot_screenshot', 'godot_test', 'godot_play', ...SESSION, 'blender_inspect', 'file_delete'],
+    owns: ['docs/BUGS.md', 'tests/', 'tests/acceptance/'],
+    tools: ['godot_check', 'godot_run', 'godot_screenshot', 'godot_test', 'godot_play', 'godot_acceptance', ...SESSION, 'blender_inspect', 'file_delete'],
   },
 };
 
@@ -382,7 +386,7 @@ ${projectLine(kind)}
 ${readOnly
   ? 'Tu ne peux rien écrire.'
   : WRITES_EVERYWHERE.includes(role.id)
-    ? `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')}.`
+    ? `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')}${role.id === DIRECT ? '' : ' et tests/acceptance/ (les critères à remplir, écrits par le designer et le testeur)'}.`
     : `Tu peux écrire dans tout le projet, sauf ${PROTECTED_DIRS.join(', ')} et les zones réservées à d'autres rôles : ${reservedZones(role, team) || 'aucune'}.`}
 ${readOnly ? '' : 'Une fois tes vérifications faites, supprime avec file_delete les fichiers temporaires, scripts et images de contrôle dont le jeu n\'a pas besoin, et retire-les des docs qui les citent (docs/ASSETS.md…) ; ne demande pas à l\'utilisateur de le faire.\n'}${!readOnly && role.tools.includes('library_import') ? 'Cela vaut aussi pour les copies de assets/library que le jeu n\'utilise pas (candidats écartés) : tu ne peux pas les modifier, mais file_delete les supprime. Vérifie d\'abord que rien ne les référence, y compris comme dépendance (texture, shader).\n' : ''}D'autres agents modifient peut-être le projet en même temps : ne corrige pas les erreurs de fichiers sans rapport avec ta demande, signale-les.
 Mémoire commune de l'équipe : docs/PLAN.md (plan validé), docs/GDD.md, docs/TASKS.md, docs/BUGS.md, docs/ASSETS.md.

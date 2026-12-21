@@ -12,6 +12,7 @@ const TOOL_GROUPS: { title: string; tools: { label: string; tools: StudioTool[] 
       { label: 'godot_screenshot', tools: ['godot_screenshot'] },
       { label: 'godot_play', tools: ['godot_play'] },
       { label: 'godot_test', tools: ['godot_test'] },
+      { label: 'godot_acceptance', tools: ['godot_acceptance'] },
       { label: 'godot_reimport', tools: ['godot_reimport'] },
       { label: 'session de débogage', tools: ['godot_session_start', 'godot_session_do', 'godot_session_stop'] },
     ],

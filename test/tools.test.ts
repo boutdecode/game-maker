@@ -8,6 +8,7 @@ import { Blender, formatStats } from '../src/core/tools/blender';
 import { findXvfb, Godot, importTargets } from '../src/core/tools/godot';
 import { locateTools } from '../src/core/tools/locate';
 import { MAX_IMAGE_SIDE, pngSide } from '../src/core/agent/mcp';
+import { formatAcceptance, runAcceptance } from '../src/core/acceptance';
 import { TEXTURED_CUBE, texturedFbx } from './fixtures';
 import { newProject } from './helpers';
 
@@ -121,6 +122,46 @@ describe('Godot : scénarios, tests et sessions', () => {
     writeFileSync(settings, `${readFileSync(settings, 'utf8')}\n[autoload]\n\nPartie="*res://scripts/partie.gd"\n\n[input]\n\nsaut={"deadzone": 0.5, "events": []}\n`);
     return { dir, godot: new Godot(tools.godot, dir) };
   }
+
+  it('vérifie un résultat attendu avec expect', async () => {
+    const { godot } = await playable();
+    const report = await godot.play([
+      { wait: 10 },
+      { expect: '.:position:x', op: '>', value: 5 },
+      { expect: '.:sauts', value: 0 },
+      { expect: '/root/Partie:score', op: '~=', value: 7.0000001 },
+      { expect: '.:position', op: '~=', value: 'Vector2(10, 0.0000001)' },
+      { expect: 'Camera2D:position', op: '!=', value: 'Vector2(0, 0)' },
+    ]);
+    expect(report.errors, report.steps.join('\n')).toEqual([]);
+    expect(report.steps.slice(1).every((line) => line.startsWith('✓'))).toBe(true);
+
+    const failed = await godot.play([{ expect: '.:sauts', op: '>=', value: 1 }, { expect: '.:position', op: '>', value: 1 }, { expect: 'Absent:x', value: 1 }]);
+    expect(failed.ok).toBe(false);
+    expect(failed.steps[0]).toMatch(/^✗ attendu \.:sauts >= 1, obtenu 0/);
+    expect(failed.steps[1]).toMatch(/^✗ .*compare des nombres/);
+    expect(failed.steps[2]).toMatch(/^✗ nœud introuvable/);
+  });
+
+  it('joue les scénarios d’acceptation et dit lesquels passent', async () => {
+    const { dir, godot } = await playable();
+    put(dir, 'tests/acceptance/avance.json', JSON.stringify({ description: 'Le joueur avance', steps: [{ wait: 5 }, { expect: '.:position:x', op: '>', value: 0 }] }));
+    put(dir, 'tests/acceptance/saut.json', JSON.stringify({ description: 'Saut compté', steps: [{ press: 'saut' }, { shot: 'ignorée' }, { expect: '.:sauts', value: 2 }] }));
+    put(dir, 'tests/acceptance/rien.json', JSON.stringify({ steps: [{ wait: 1 }] }));
+    put(dir, 'tests/acceptance/casse.json', '{');
+    const report = await runAcceptance(godot, dir);
+    expect(report.results.map((result) => [result.file, result.ok])).toEqual([
+      ['tests/acceptance/avance.json', true],
+      ['tests/acceptance/casse.json', false],
+      ['tests/acceptance/rien.json', false],
+      ['tests/acceptance/saut.json', false],
+    ]);
+    const text = formatAcceptance(report);
+    expect(text).toContain('1/4 passent');
+    expect(text).toMatch(/✗ tests\/acceptance\/saut\.json \(Saut compté\)\n\s+ÉTAPE ✗ attendu \.:sauts == 2, obtenu 1/);
+    expect(text).toMatch(/rien\.json\n\s+Scénario invalide : aucune étape expect/);
+    expect((await runAcceptance(godot, dir, ['avance'])).total).toBe(1);
+  });
 
   it('joue un scénario image par image : entrées, propriétés, appels, arbre et captures', async () => {
     const { dir, godot } = await playable();

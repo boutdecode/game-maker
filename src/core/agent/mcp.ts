@@ -9,7 +9,10 @@ import { deleteFiles } from '../tools/files';
 import { Generator } from '../tools/generate';
 import { IMAGE_TO_3D } from '../models/catalog';
 import { MAX_TRIANGLES, MIN_TRIANGLES, TEXTURE_SIZES, type PipelineConfig } from '../models/pipeline';
-import { Godot, type GodotSession, type PlayReport, type RunReport, type Step } from '../tools/godot';
+import { Godot, type GodotSession, type PlayReport, type RunReport } from '../tools/godot';
+import { parseSteps, STEPS_INPUT } from '../tools/steps';
+import { ACCEPTANCE_DIR, formatAcceptance, runAcceptance } from '../acceptance';
+export { parseSteps };
 import type { ToolPaths } from '../tools/locate';
 import type { AssetLibrary } from '../library/library';
 
@@ -51,7 +54,6 @@ export interface StudioOptions {
 
 /** Une session oubliée par l'agent s'arrête d'elle-même. */
 const SESSION_IDLE_MS = 10 * 60_000;
-const MAX_SHOTS = 8;
 /** Grand côté des images montrées au modèle, sauf demande de pleine résolution. */
 export const MAX_IMAGE_SIDE = 768;
 /** Copies réduites, refaites à chaque réponse. */
@@ -75,47 +77,6 @@ export function pngSide(file: string): number | undefined {
   }
 }
 
-const value = z.union([z.string(), z.number(), z.boolean(), z.null()]);
-// Descriptions courtes : ce schéma figure dans godot_play et godot_session_do, relus à chaque appel.
-const nodeProperty = z.string().min(1).describe('« Noeud:propriete » relatif à la scène (« .:position », « Player:velocity:x ») ou absolu (« /root/Auto:score »)');
-
-/** Étapes de `play.gd`. Le jeu est en pause entre les étapes : seuls wait et les entrées le font avancer. */
-const STEP = z.union([
-  z.object({ wait: z.number().int().min(1).max(3600).describe('images à 60 par seconde') }).strict(),
-  z.object({ press: z.string().min(1).describe('action InputMap gardée enfoncée') }).strict(),
-  z.object({ release: z.string().min(1) }).strict(),
-  z.object({ key: z.string().min(1).describe('« Space », « A », « Left »…'), down: z.boolean().optional().describe('absent : appui bref') }).strict(),
-  z.object({
-    click: z.tuple([z.number(), z.number()]).describe('[x, y] en pixels'),
-    button: z.number().int().min(1).max(9).optional().describe('1 gauche, 2 droit, 3 milieu'),
-    down: z.boolean().optional(),
-  }).strict(),
-  z.object({ get: nodeProperty }).strict(),
-  z.object({ set: nodeProperty, value: value.describe('texte Godot (« Vector2(3, 4) ») ou JSON') }).strict(),
-  z.object({ call: z.string().min(1).describe('« Noeud:methode »'), args: z.array(value).max(10).default([]) }).strict(),
-  z.object({ eval: z.string().min(1).describe('expression Godot sur la racine de la scène') }).strict(),
-  z.object({ tree: z.string().default('.'), depth: z.number().int().min(0).max(10).default(3) }).strict(),
-  z.object({ shot: z.string().min(1).describe('libellé de la capture') }).strict(),
-]);
-const STEPS = z.array(STEP).min(1).max(200)
-  .refine((steps) => steps.filter((step) => 'shot' in step).length <= MAX_SHOTS, `${MAX_SHOTS} captures au plus`);
-
-/**
- * Schéma montré au modèle : une ligne d'aide au lieu de l'union détaillée, deux fois plus légère dans chaque appel.
- * Les étapes sont ensuite validées par `STEPS`, dont les erreurs reviennent à l'agent.
- */
-const STEPS_INPUT = z.array(z.record(z.string(), z.unknown())).min(1).max(200).describe(
-  `Étapes : {wait:N} images à 60/s ; {press:"action"}, {release:"action"} (InputMap) ; {key:"Space", down?} ; {click:[x, y], button?, down?} ; `
-  + `{get:"Noeud:prop"} ; {set:"Noeud:prop", value} (texte Godot « Vector2(3, 4) » ou JSON) ; {call:"Noeud:methode", args?} ; {eval:"expression"} ; `
-  + `{tree:".", depth?} ; {shot:"libellé"} (${MAX_SHOTS} au plus). « Noeud:prop » : relatif à la scène (« .:position », « Player:velocity:x ») ou absolu (« /root/Auto:score »).`);
-
-/** Étapes validées, ou la raison du refus, à renvoyer à l'agent. */
-export function parseSteps(steps: unknown): { steps: Step[] } | { error: string } {
-  const parsed = STEPS.safeParse(steps);
-  if (parsed.success) return { steps: parsed.data as Step[] };
-  const issues = parsed.error.issues.slice(0, 5).map((issue) => `- étape ${issue.path.map(String).join('.') || '?'} : ${issue.message}`);
-  return { error: `Étapes invalides :\n${issues.join('\n')}` };
-}
 const SCENE = z.string().regex(/^(res:\/\/)?(?!.*\.\.)[\w\-./ ]+\.t?scn$/, 'attendu : une scène .tscn du projet').optional()
   .describe('Scène à lancer ; la scène principale par défaut');
 
@@ -354,6 +315,13 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
         + 'Les autoloads du projet sont disponibles à partir de la première image (await process_frame).',
         { script: z.string().regex(/^tests\/(?!.*\.\.)[\w\-./ ]+\.gd$/, 'attendu : tests/….gd') },
         ({ script }) => inTurn(async () => report(await godot.test(script)))),
+      tool('godot_acceptance', `Joue les scénarios d'acceptation de ${ACCEPTANCE_DIR}/ (tous, ou ceux de only) et dit lesquels passent. `
+        + 'Un scénario : { "description", "scene"?, "steps" } avec des étapes expect qui fixent le résultat attendu.',
+        { only: z.array(z.string().min(1)).max(50).optional().describe('noms ou chemins de scénarios') },
+        ({ only }) => inTurn(async () => {
+          const result = await runAcceptance(godot, projectDir, only);
+          return say(formatAcceptance(result), result.passed < result.total);
+        })),
       tool('godot_play', 'Joue une scène (la principale par défaut) selon un scénario : entrées, lecture et écriture de propriétés, appels, arbre, captures. '
         + 'Jeu en pause entre les étapes : seuls wait et les entrées (1 image chacune) le font avancer, d\'où un résultat reproductible.',
         { scene: SCENE, steps: STEPS_INPUT, full: FULL },

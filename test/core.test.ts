@@ -260,6 +260,15 @@ describe('garde-fou', () => {
     expect(checkToolUse('developer', 'Glob', { pattern: '../**' }, dir)).not.toBeNull();
   });
 
+  it('réserve les scénarios d’acceptation au designer et au testeur : le développeur ne réécrit pas le contrat', () => {
+    expect(write('developer', 'tests/acceptance/saut.json')).toMatch(/réservé à : Game designer, Testeur/);
+    expect(write('designer', 'tests/acceptance/saut.json')).toBeNull();
+    expect(write('tester', 'tests/acceptance/saut.json')).toBeNull();
+    expect(write('assistant', 'tests/acceptance/saut.json')).toBeNull();
+    expect(write('developer', 'tests/unitaire.gd')).toBeNull();
+    expect(write('designer', 'tests/unitaire.gd')).toMatch(/Testeur/);
+  });
+
   it('borne la lecture : dossiers générés, binaires et gros fichiers sans limit', () => {
     const readIt = (file: string, extra: Record<string, unknown> = {}) => checkToolUse('developer', 'Read', { file_path: file, ...extra }, dir);
     for (const file of ['.godot/imported/a.ctex', 'build/linux/jeu.x86_64', '.gamemaker/state.json']) {

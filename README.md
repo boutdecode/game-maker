@@ -196,7 +196,9 @@ Le résultat est écrit dans `build/<preset>/`, quel que soit l'`export_path` du
 
 ### Ce que les agents testent eux-mêmes
 
-Les agents vérifient le jeu sans vous : ils lancent une scène, rejouent un scénario image par image (actions, touches, clics, lecture et modification de propriétés, appels de méthodes, arbre de scène, captures) ou gardent une scène ouverte pour la déboguer d'un appel à l'autre. Ils écrivent aussi des tests GDScript dans `tests/`. Côté Blender, ils obtiennent les statistiques d'un modèle (taille, triangles, matériaux, animations), le regardent sous plusieurs angles et le retouchent par script sans toucher à l'original. Le développeur, le level designer et le testeur jouent et déboguent ; le graphiste voit ses assets dans le jeu.
+Les agents vérifient le jeu sans vous : ils lancent une scène, rejouent un scénario image par image (actions, touches, clics, lecture et modification de propriétés, appels de méthodes, arbre de scène, captures) ou gardent une scène ouverte pour la déboguer d'un appel à l'autre. Ils écrivent aussi des tests GDScript dans `tests/`.
+
+**Scénarios d'acceptation.** Avant le code, le game designer écrit pour chaque contrôle et chaque règle du GDD un scénario dans `tests/acceptance/<regle>.json` : les étapes d'un scénario de jeu, plus des étapes `expect` qui fixent le résultat attendu (`{ "expect": "Player:position:x", "op": ">", "value": 0 }`, avec `==`, `!=`, `>`, `<`, `>=`, `<=` ou `~=` pour une égalité approchée). L'outil `godot_acceptance` les joue tous et dit lesquels passent. Le développeur doit les faire passer sans pouvoir les modifier ; le testeur les complète avec les cas limites. Côté Blender, ils obtiennent les statistiques d'un modèle (taille, triangles, matériaux, animations), le regardent sous plusieurs angles et le retouchent par script sans toucher à l'original. Le développeur, le level designer et le testeur jouent et déboguent ; le graphiste voit ses assets dans le jeu.
 
 ### Captures
 
@@ -218,7 +220,7 @@ Options de `ask` : `--library <dossier>` (ou `GAME_MAKER_LIBRARY`), `--budget <u
 
 ## Ce que le bac à sable protège, et ce qu'il ne protège pas
 
-- Les agents n'ont pas de shell, sauf **Claude (direct)** : ses commandes s'exécutent sans bac à sable, avec vos droits. Leurs écritures de fichiers sont limitées aux dossiers de leur rôle ; le Développeur écrit dans tout le projet, sauf `.git`, `.gamemaker`, `assets/external` et `assets/library`. Ils suppriment des fichiers (outil `file_delete`, jamais de dossier entier) selon les mêmes règles ; `undo` les rend. En plus, les rôles qui importent depuis la bibliothèque peuvent supprimer (sans les modifier) les copies de `assets/library`.
+- Les agents n'ont pas de shell, sauf **Claude (direct)** : ses commandes s'exécutent sans bac à sable, avec vos droits. Leurs écritures de fichiers sont limitées aux dossiers de leur rôle ; le Développeur écrit dans tout le projet, sauf `.git`, `.gamemaker`, `assets/external`, `assets/library` et les scénarios d'acceptation (`tests/acceptance/`). Ils suppriment des fichiers (outil `file_delete`, jamais de dossier entier) selon les mêmes règles ; `undo` les rend. En plus, les rôles qui importent depuis la bibliothèque peuvent supprimer (sans les modifier) les copies de `assets/library`.
 - Godot et Blender, lancés par un agent, tournent sans réseau et sans accès à votre dossier personnel.
 - **Le code généré qui s'exécute dans ce bac à sable peut écrire partout dans le projet**, au-delà des dossiers du rôle. `undo` permet de revenir en arrière.
 - **`play`, en débug ou non (et l'ouverture dans l'éditeur Godot) exécute le jeu avec tous vos droits.** Relisez le code avant, comme pour tout projet reçu d'un tiers.

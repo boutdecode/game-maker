@@ -13,10 +13,13 @@ export function relative(projectDir: string, target: string): string {
   return path.relative(realpathSync(projectDir), resolveInside(projectDir, target)).split(path.sep).join('/');
 }
 
+/** Le contrat que le développeur doit remplir : il ne peut pas le réécrire pour le faire passer. */
+const CONTRACTS: readonly string[] = ['tests/acceptance/'];
+
 export function canWrite(role: Role, projectDir: string, target: string, team: Roster = BUILTIN): boolean {
   const rel = relative(projectDir, target);
   if (PROTECTED_DIRS.some((dir) => rel === dir || rel.startsWith(`${dir}/`))) return false;
-  if (WRITES_EVERYWHERE.includes(role.id)) return true;
+  if (WRITES_EVERYWHERE.includes(role.id) && !(role.id !== DIRECT && CONTRACTS.some((zone) => rel.startsWith(zone)))) return true;
   const owners = ownersOf(rel, team);
   return owners.length === 0 || owners.some((owner) => owner.id === role.id);
 }
