@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkToolUse, withoutModel } from '../src/core/agent/guard';
+import { checkToolUse, MAX_READ_BYTES, withoutModel } from '../src/core/agent/guard';
 import { agentId, agentsProblem, roster, type CustomAgent } from '../src/core/agent/roles';
 import { deleteFiles, deletePaths, movePath } from '../src/core/tools/files';
 import { importTargets } from '../src/core/tools/godot';
@@ -258,6 +258,25 @@ describe('garde-fou', () => {
     }
     expect(checkToolUse('developer', 'Read', { file_path: '/etc/passwd' }, dir)).not.toBeNull();
     expect(checkToolUse('developer', 'Glob', { pattern: '../**' }, dir)).not.toBeNull();
+  });
+
+  it('borne la lecture : dossiers générés, binaires et gros fichiers sans limit', () => {
+    const readIt = (file: string, extra: Record<string, unknown> = {}) => checkToolUse('developer', 'Read', { file_path: file, ...extra }, dir);
+    for (const file of ['.godot/imported/a.ctex', 'build/linux/jeu.x86_64', '.gamemaker/state.json']) {
+      expect(readIt(file), file).toMatch(/dossier généré ou interne/);
+    }
+    for (const file of ['.godot/gamemaker/shots/play-shot-1.png', '.gamemaker/logs/partie.log', '.gamemaker/attachments/ref.png']) {
+      expect(readIt(file), file).toBeNull();
+    }
+    expect(readIt('assets/models/caisse.glb')).toMatch(/binaire.*blender_inspect/);
+    expect(checkToolUse('developer', 'Grep', { pattern: 'x', path: '.godot' }, dir)).toMatch(/dossier généré/);
+    expect(checkToolUse('developer', 'Grep', { pattern: 'x' }, dir)).toBeNull();
+
+    put(dir, 'assets/models/gros.gltf', `{"buffers":"${'a'.repeat(MAX_READ_BYTES)}"}`);
+    expect(readIt('assets/models/gros.gltf')).toMatch(/par morceaux.*blender_inspect/s);
+    expect(readIt('assets/models/gros.gltf', { offset: 1, limit: 50 })).toBeNull();
+    put(dir, 'scripts/petit.gd', 'extends Node\n');
+    expect(readIt('scripts/petit.gd')).toBeNull();
   });
 
   it('en mode plan, ne permet que la lecture, les questions et le plan', () => {

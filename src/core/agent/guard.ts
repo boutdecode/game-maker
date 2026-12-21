@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { resolveInside } from '../paths';
 import { PROTECTED_DIRS } from '../protected';
@@ -28,6 +28,43 @@ function denial(role: Role, projectDir: string, target: string, team: Roster): s
     return `Dossiers protégés, en lecture seule : ${PROTECTED_DIRS.join(', ')}.`;
   }
   return `${rel} est réservé à : ${ownersOf(rel, team).map((owner) => owner.title).join(', ')}. ${role.title} ne peut pas y écrire ; demande-le à ce rôle.`;
+}
+
+/** Dossiers générés ou internes : les lire ne renseigne pas l'agent et remplit son contexte. */
+const UNREADABLE_DIRS = ['.godot/', 'build/', '.gamemaker/'];
+/** Exceptions : captures, aperçus et pièces jointes à regarder, logs des parties de débug à lire par morceaux. */
+const READABLE_DIRS = ['.godot/gamemaker/', '.gamemaker/logs/', '.gamemaker/attachments/', '.gamemaker/captures/'];
+/** Fichiers binaires sans rien de lisible pour l'agent (les images, elles, se lisent). */
+const BINARY = /\.(glb|blend\d*|fbx|obj|ply|wav|ogg|mp3|ctex|scn|res|pck|zip|exe|so|dll|bin|ttf|otf|woff2?)$/i;
+/** Au-delà, un fichier se lit par morceaux (offset et limit) ou se cherche avec Grep. */
+export const MAX_READ_BYTES = 50_000;
+const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
+
+const inside = (rel: string, dirs: readonly string[]) => dirs.some((dir) => rel === dir.slice(0, -1) || rel.startsWith(dir));
+
+/** Ce qui empêche de lire ou de chercher dans ce chemin, ou null. */
+function readProblem(rel: string, tool: string): string | null {
+  if (inside(rel, UNREADABLE_DIRS) && !inside(rel, READABLE_DIRS)) {
+    return `${rel} : dossier généré ou interne, sans intérêt à lire (${UNREADABLE_DIRS.join(', ')}). Lis les sources du projet ; pour l'état du jeu, utilise godot_play (étape tree ou get).`;
+  }
+  if (tool === 'Read' && BINARY.test(rel)) {
+    return `${rel} est un fichier binaire. Pour un modèle, utilise blender_inspect ; pour un son, son fichier .import.`;
+  }
+  return null;
+}
+
+/** Un gros fichier lu sans `limit` entrerait en entier dans la conversation. */
+function sizeProblem(rel: string, absolute: string, args: Record<string, unknown>): string | null {
+  if (IMAGE.test(rel) || typeof args.limit === 'number') return null;
+  let size: number;
+  try {
+    size = statSync(absolute).size;
+  } catch {
+    return null;
+  }
+  if (size <= MAX_READ_BYTES) return null;
+  const hint = /\.gltf$/i.test(rel) ? ' Pour un modèle, blender_inspect donne taille, triangles et matériaux.' : '';
+  return `${rel} fait ${Math.round(size / 1000)} Ko : lis-le par morceaux (offset et limit, quelques centaines de lignes) ou cherche ce qu'il te faut avec Grep.${hint}`;
 }
 
 /** Retire `model` d'une délégation (outil Agent/Task) ; rend l'entrée telle quelle s'il n'y en a pas. */
@@ -65,14 +102,17 @@ export function checkToolUse(
 
   try {
     if (tool === 'Read') {
-      resolveInside(projectDir, text('file_path') ?? '');
-      return null;
+      const file = text('file_path') ?? '';
+      const absolute = resolveInside(projectDir, file);
+      const rel = relative(projectDir, file);
+      return readProblem(rel, tool) ?? sizeProblem(rel, absolute, args);
     }
     if (tool === 'Glob' || tool === 'Grep') {
-      resolveInside(projectDir, text('path') ?? '.');
+      const where = text('path') ?? '.';
+      resolveInside(projectDir, where);
       const pattern = tool === 'Glob' ? text('pattern') : text('glob');
       if (pattern && (path.isAbsolute(pattern) || pattern.includes('..'))) return 'Motif hors du projet.';
-      return null;
+      return readProblem(relative(projectDir, where), tool);
     }
     if (tool === 'Write' || tool === 'Edit' || tool === 'NotebookEdit') {
       const file = text(tool === 'NotebookEdit' ? 'notebook_path' : 'file_path');

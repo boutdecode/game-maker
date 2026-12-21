@@ -141,6 +141,7 @@ Chaque appel au modèle relit toute la conversation de l'agent : plus elle s'all
 
 - Chaque nouvelle demande au chef de projet ou à Claude (direct) part d'un **contexte neuf** : l'historique reste visible, mais l'agent ne le relit pas. Seules les réponses à ses questions et les remarques sur son plan reprennent la conversation. L'exécution d'un plan validé part elle aussi d'un contexte neuf, avec le plan seul. Pour enchaîner des demandes sur le même sujet, cochez **Reprendre la conversation** dans l'onglet **Général** des Réglages.
 - Les autres rôles, parlés en direct, gardent leur conversation d'une demande à l'autre dans l'onglet.
+- Les agents ne lisent ni `.godot/`, ni `build/`, ni `.gamemaker/` (sauf les logs, pièces jointes et captures), ni les fichiers binaires ; un fichier de plus de 50 Ko se lit par morceaux.
 - **↺ Nouvelle conversation** fait repartir le rôle affiché de zéro dans l'onglet ; l'historique reste visible. Pour un nouveau sujet, utilisez-le ou ouvrez un onglet.
 - Au-delà de 120 000 tokens environ, la conversation est résumée automatiquement.
 - Sonnet est le modèle par défaut ; Opus consomme bien plus. L'effort (réflexion du modèle) se règle par défaut et par rôle dans l'onglet **Modèles** des Réglages, et peut être changé pour une seule demande à côté du bouton **Envoyer**.
