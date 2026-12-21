@@ -3,11 +3,12 @@
  * est scénarisé, mais la délégation, le garde-fou et les outils MCP sont réels.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { claudeEnv, locateClaude } from '../src/core/agent/claude';
 import type { AgentEvent } from '../src/core/agent/session';
+import { RUNS_DIR, type RunUsage } from '../src/core/agent/usage';
 import { listCaptures } from '../src/core/captures';
 import { findXvfb } from '../src/core/tools/godot';
 import { locateTools } from '../src/core/tools/locate';
@@ -226,6 +227,15 @@ describe('équipe d’agents', () => {
     expect(events).toContainEqual(expect.objectContaining({ type: 'tool', role: 'sound', name: 'Write', detail: path.join(project.dir, 'assets/source/audio/saut.py') }));
     // En série, le son ne démarrerait qu'après le dernier tour du graphiste.
     expect(calls.indexOf('sound:0'), calls.join(' ')).toBeLessThan(calls.indexOf('artist:2'));
+    // Le bilan de la demande ventile la consommation par rôle.
+    const runs = readdirSync(path.join(project.dir, RUNS_DIR));
+    expect(runs).toHaveLength(1);
+    const run = JSON.parse(readFileSync(path.join(project.dir, RUNS_DIR, runs[0]!), 'utf8')) as RunUsage;
+    expect(Object.keys(run.agents).sort()).toEqual(['artist', 'director', 'sound']);
+    expect(run.agents.artist!.tools).toEqual({ Write: 2 });
+    expect(run.agents.director!.tools).toEqual({ Agent: 2 });
+    const done = events.at(-1) as Extract<AgentEvent, { type: 'done' }>;
+    expect(done.top?.map((consumer) => consumer.role).sort()).toEqual(['artist', 'director', 'sound']);
   });
 
   it('délègue tout de suite quand le chef de projet est en mode Edit', async () => {

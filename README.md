@@ -139,6 +139,8 @@ Les idées sont gardées dans `.gamemaker/ideas.json` : propres à votre machine
 
 Chaque appel au modèle relit toute la conversation de l'agent : plus elle s'allonge, plus une demande consomme. Le chat affiche sa taille à la fin de chaque demande.
 
+À la fin de chaque demande, le chat nomme aussi les agents qui ont le plus consommé (tokens, plus grand contexte relu, images reçues). Le bilan complet, agent par agent (tokens d'entrée, de cache et de sortie, outils appelés, refus, taille des résultats d'outils), est dans `.gamemaker/runs/` du projet ; les 50 derniers sont gardés.
+
 - Chaque nouvelle demande au chef de projet ou à Claude (direct) part d'un **contexte neuf** : l'historique reste visible, mais l'agent ne le relit pas. Seules les réponses à ses questions et les remarques sur son plan reprennent la conversation. L'exécution d'un plan validé part elle aussi d'un contexte neuf, avec le plan seul. Pour enchaîner des demandes sur le même sujet, cochez **Reprendre la conversation** dans l'onglet **Général** des Réglages.
 - Les autres rôles, parlés en direct, gardent leur conversation d'une demande à l'autre dans l'onglet.
 - Les agents ne lisent ni `.godot/`, ni `build/`, ni `.gamemaker/` (sauf les logs, pièces jointes et captures), ni les fichiers binaires ; un fichier de plus de 50 Ko se lit par morceaux.

@@ -19,6 +19,7 @@ import type { Ticket } from './coordinator';
 import { checkToolUse, relative, withoutModel, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
 import { estimateCost, tokensOf, type Usage } from './pricing';
+import { saveRun, UsageLog, type Consumer } from './usage';
 import { COMPACT_WINDOW, DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, ideaPrompt, NO_MODEL_PROMPT, PARALLEL_PROMPT, planningPrompt, PLANNERS, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
@@ -58,7 +59,8 @@ export type AgentEvent =
   | { type: 'capture'; role: RoleId; capture: Capture }
   /** `context` : tokens relus par le dernier appel de l'agent principal, soit la taille de sa conversation. */
   /** `durationMs` : durée de la demande ; `tokens` : tokens consommés, sous-agents compris. */
-  | { type: 'done'; ok: boolean; costUsd: number; error?: string; context?: number; durationMs?: number; tokens?: number }
+  /** `top` : les agents qui ont le plus consommé (voir usage.ts). */
+  | { type: 'done'; ok: boolean; costUsd: number; error?: string; context?: number; durationMs?: number; tokens?: number; top?: Consumer[] }
   /** Consommation de la demande en cours, sous-agents compris : `costUsd` est une estimation (voir pricing.ts). Non enregistré. */
   | { type: 'usage'; tokens: number; costUsd: number }
   /** Suite du raisonnement de l'agent, au fil de l'eau. Non enregistré. */
@@ -518,7 +520,12 @@ ${remarks ? `\nPrécision de l'utilisateur : ${remarks}\n` : ''}
 ${plan}`;
 
 export async function runRequest(request: Request): Promise<void> {
-  const { project, role, onEvent, approved } = request;
+  const { project, role, approved } = request;
+  const usage = new UsageLog(role);
+  const onEvent = (event: AgentEvent) => {
+    if (event.type === 'denied') usage.denied(event.role);
+    request.onEvent(event);
+  };
   let prompt = request.prompt;
   // Avant que la demande ne touche au plan en attente : c'est lui qui dit si l'on reprend la conversation.
   const thread = threadOf(readState(project.dir), request.chat);
@@ -543,6 +550,8 @@ export async function runRequest(request: Request): Promise<void> {
   }
   const translate = translator(role, onEvent);
   const started = Date.now();
+  /** Issue de la demande, pour son bilan de consommation. */
+  let outcome = { ok: false, costUsd: 0 };
   let reported = false;
   let summary: Summary | undefined;
   /** Compte rendu final, à défaut de résumé. */
@@ -563,9 +572,10 @@ export async function runRequest(request: Request): Promise<void> {
     // L'utilisateur a pu interrompre pendant la sauvegarde.
     if (abort.signal.aborted) throw new Error('Demande interrompue.');
     if (route !== 'claude') router = await startRouter(request.ollama?.url ?? DEFAULT_OLLAMA_URL, undefined, route === 'ollama');
-    const options = buildOptions({ ...request, abort, router: router?.url, resume }, (value) => { summary = value; }, (cleanup) => cleanups.push(cleanup));
+    const options = buildOptions({ ...request, onEvent, abort, router: router?.url, resume }, (value) => { summary = value; }, (cleanup) => cleanups.push(cleanup));
     for await (const message of query({ prompt, options })) {
       translate(message);
+      usage.record(message);
       if (message.type === 'assistant') {
         const { id, model, usage } = message.message;
         if (!message.parent_tool_use_id) context = contextSize(usage) ?? context;
@@ -592,8 +602,9 @@ export async function runRequest(request: Request): Promise<void> {
         if (ok && approved !== undefined) delete thread.plan;
       });
       reported = true;
+      outcome = { ok, costUsd };
       onEvent({
-        type: 'done', ok, costUsd, context, durationMs: Date.now() - started, tokens,
+        type: 'done', ok, costUsd, context, durationMs: Date.now() - started, tokens, top: usage.top(),
         error: ok ? undefined : message.subtype === 'success' ? message.result : message.subtype,
       });
     }
@@ -604,9 +615,18 @@ export async function runRequest(request: Request): Promise<void> {
       // Avec Ollama, le coût est notre estimation : les appels Claude déjà faits sont dus, même interrompus.
       const costUsd = route === 'claude' ? 0 : estimate;
       if (costUsd > 0) updateThread(project.dir, request.chat, (_thread, state) => { state.costUsd += costUsd; });
-      onEvent({ type: 'done', ok: false, costUsd, error: error_, durationMs: Date.now() - started, tokens });
+      outcome = { ok: false, costUsd };
+      onEvent({ type: 'done', ok: false, costUsd, error: error_, durationMs: Date.now() - started, tokens, top: usage.top() });
     }
   } finally {
+    try {
+      saveRun(project.dir, {
+        chat: request.chat ?? MAIN_CHAT, role, label: label ?? 'plan', startedAt: new Date(started).toISOString(),
+        durationMs: Date.now() - started, ...outcome, tokens, agents: usage.agents,
+      });
+    } catch (error) {
+      request.onWarning?.(`Bilan de consommation non écrit : ${(error as Error).message}`);
+    }
     await Promise.allSettled(cleanups.map((cleanup) => cleanup()));
     await router?.close();
     if (label) {
