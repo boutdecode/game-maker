@@ -96,7 +96,8 @@ describe('deux onglets', () => {
     expect(readFileSync(path.join(project.dir, 'scripts/pris.gd'), 'utf8')).toBe('# en cours\n');
     expect(subjects(project.dir)).toEqual(['feat: ma tâche', 'chore: création du projet']);
     const history = new History(project.dir);
-    expect(history.show(history.log()[0]!.commit!.hash).files.map((f) => f.path)).toEqual(['scripts/libre.gd']);
+    // Le .uid vient du contrôle de fin de demande (godot_check), qui importe le nouveau script.
+    expect(history.show(history.log()[0]!.commit!.hash).files.map((f) => f.path)).toEqual(['scripts/libre.gd', 'scripts/libre.gd.uid']);
     expect(new Checkpoints(project.dir).list().map((c) => c.label)).toEqual(['autre tâche + Ma tâche']);
     expect(threadOf(readState(project.dir), 'c2').sessions.developer).toBeTruthy();
     expect(readState(project.dir).sessions.developer).toBeUndefined();

@@ -20,6 +20,7 @@ import { checkToolUse, relative, withoutModel, STUDIO_PREFIX, SUMMARY_TOOL } fro
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
 import { estimateCost, tokensOf, type Usage } from './pricing';
 import { saveRun, UsageLog, type Consumer } from './usage';
+import { healthLine, healthReport, isHealthy, projectHealth } from './health';
 import { COMPACT_WINDOW, DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, ideaPrompt, NO_MODEL_PROMPT, PARALLEL_PROMPT, planningPrompt, PLANNERS, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
@@ -59,8 +60,10 @@ export type AgentEvent =
   | { type: 'capture'; role: RoleId; capture: Capture }
   /** `context` : tokens relus par le dernier appel de l'agent principal, soit la taille de sa conversation. */
   /** `durationMs` : durée de la demande ; `tokens` : tokens consommés, sous-agents compris. */
-  /** `top` : les agents qui ont le plus consommé (voir usage.ts). */
-  | { type: 'done'; ok: boolean; costUsd: number; error?: string; context?: number; durationMs?: number; tokens?: number; top?: Consumer[] }
+  /** `top` : les agents qui ont le plus consommé (voir usage.ts) ; `health` : l'état du projet vérifié à la fin. */
+  | { type: 'done'; ok: boolean; costUsd: number; error?: string; context?: number; durationMs?: number; tokens?: number; top?: Consumer[]; health?: string }
+  /** Contrôle fait par l'application après la délégation à `role`. */
+  | { type: 'health'; role: RoleId; line: string; ok: boolean }
   /** Consommation de la demande en cours, sous-agents compris : `costUsd` est une estimation (voir pricing.ts). Non enregistré. */
   | { type: 'usage'; tokens: number; costUsd: number }
   /** Suite du raisonnement de l'agent, au fil de l'eau. Non enregistré. */
@@ -118,6 +121,11 @@ export interface Request {
   keepConversation?: boolean;
   /** Posé par runRequest : la session à reprendre, ou rien pour un contexte neuf. */
   resume?: string;
+  /**
+   * L'application vérifie le projet (godot_check, scénarios d'acceptation) après chaque délégation et à la fin
+   * d'une demande qui écrit (par défaut : oui).
+   */
+  health?: boolean;
   /** Reçoit les échecs de l'historique git, qui n'arrêtent pas la demande. */
   onWarning?: (text: string) => void;
   onEvent: (event: AgentEvent) => void;
@@ -250,10 +258,10 @@ function reserve({ ticket, project }: Request, tool: string, input: unknown): st
 const MAX_BODY = 4000;
 
 /** Titre et corps du commit ; sans titre de l'agent, `fallback` en tient lieu. */
-function commitMessage(fallback: string, summary: Partial<Summary>): string {
+function commitMessage(fallback: string, summary: Partial<Summary>, health?: string): string {
   const title = summary.title?.trim().split('\n')[0] || fallback;
   const body = summary.body?.trim().slice(0, MAX_BODY);
-  return [conventional(title.slice(0, 80)), body].filter(Boolean).join('\n\n');
+  return [conventional(title.slice(0, 80)), body, health && `État : ${health}`].filter(Boolean).join('\n\n');
 }
 
 /** Première ligne du plan qui dit quelque chose du travail, sans sa mise en forme. */
@@ -376,6 +384,16 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     };
   };
 
+  /** Après une délégation, le chef de projet reçoit l'état réel du projet avec le rapport du rôle. */
+  const checkAfterDelegation: HookCallback = async (input) => {
+    if (input.hook_event_name !== 'PostToolUse' || (input.tool_name !== 'Agent' && input.tool_name !== 'Task')) return {};
+    const delegated = String((input.tool_input as { subagent_type?: unknown })?.subagent_type ?? 'inconnu');
+    const health = await projectHealth(request.tools.godot, project.dir).catch(() => undefined);
+    if (!health) return {};
+    request.onEvent({ type: 'health', role: delegated, line: healthLine(health), ok: isHealthy(health) });
+    return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: healthReport(health) } };
+  };
+
   syncAgents(project.dir);
   const memory = projectMemory(project.dir);
   const agents: Record<string, AgentDefinition> = Object.fromEntries(team.team.map((teammate) => withPipeline(teammate, generative)).map((member) => [member.id, {
@@ -436,7 +454,10 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     // Ni réglages, ni skills, ni mémoire de l'utilisateur ou du projet.
     settingSources: [],
     skills: [],
-    hooks: { PreToolUse: [{ hooks: [guard] }] },
+    hooks: {
+      PreToolUse: [{ hooks: [guard] }],
+      ...(leads && request.health !== false ? { PostToolUse: [{ matcher: 'Agent|Task', hooks: [checkAfterDelegation], timeout: 900 }] } : {}),
+    },
     resume: request.resume,
     maxTurns: request.maxTurns ?? 100,
     // Le CLI compte un modèle local au tarif par défaut : dès qu'Ollama intervient, runRequest tient le budget.
@@ -550,6 +571,8 @@ export async function runRequest(request: Request): Promise<void> {
   }
   const translate = translator(role, onEvent);
   const started = Date.now();
+  /** État du projet à la fin d'une demande qui écrit. */
+  let health: string | undefined;
   /** Issue de la demande, pour son bilan de consommation. */
   let outcome = { ok: false, costUsd: 0 };
   let reported = false;
@@ -601,10 +624,15 @@ export async function runRequest(request: Request): Promise<void> {
         // Un plan mené à bien est clos ; en cas d'échec il reste à valider pour reprendre.
         if (ok && approved !== undefined) delete thread.plan;
       });
+      // L'état réel du projet, vérifié ici et non par un agent : affiché et gardé dans le commit.
+      if (label && request.health !== false && !abort.signal.aborted) {
+        const checked = await projectHealth(request.tools.godot, project.dir).catch(() => undefined);
+        if (checked) health = healthLine(checked);
+      }
       reported = true;
       outcome = { ok, costUsd };
       onEvent({
-        type: 'done', ok, costUsd, context, durationMs: Date.now() - started, tokens, top: usage.top(),
+        type: 'done', ok, costUsd, context, durationMs: Date.now() - started, tokens, top: usage.top(), health,
         error: ok ? undefined : message.subtype === 'success' ? message.result : message.subtype,
       });
     }
@@ -631,7 +659,7 @@ export async function runRequest(request: Request): Promise<void> {
     await router?.close();
     if (label) {
       const fallback = (approved === undefined ? undefined : planTitle(approved)) ?? label;
-      await commitRequest(request, commitMessage(fallback, summary ?? { body: report }));
+      await commitRequest(request, commitMessage(fallback, summary ?? { body: report }, health));
     }
   }
 }

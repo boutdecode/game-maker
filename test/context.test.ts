@@ -41,3 +41,15 @@ describe('étapes de jeu', () => {
     expect('error' in parseSteps(Array.from({ length: 9 }, () => ({ shot: 'x' })))).toBe(true);
   });
 });
+
+describe('contrôle de l’application', () => {
+  it('résume l’état du projet et dit au chef de projet de ne pas conclure sur un échec', async () => {
+    const { healthLine, healthReport } = await import('../src/core/agent/health');
+    const sain = { ok: true, errors: [], acceptance: { passed: 2, total: 2, failing: [] } };
+    expect(healthLine(sain)).toBe('✅ godot_check · ✅ scénarios 2/2');
+    expect(healthReport(sain)).not.toMatch(/Ne considère pas/);
+    const malade = { ok: false, errors: ['SCRIPT ERROR: x'], acceptance: { passed: 1, total: 2, failing: ['tests/acceptance/saut.json'] } };
+    expect(healthLine(malade)).toBe('❌ godot_check (1 erreur) · ❌ scénarios 1/2');
+    expect(healthReport(malade)).toMatch(/SCRIPT ERROR: x[\s\S]*saut\.json[\s\S]*Ne considère pas cette tâche comme terminée/);
+  });
+});

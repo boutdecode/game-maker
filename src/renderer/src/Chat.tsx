@@ -96,9 +96,11 @@ export function Item({ item, results, onOpenFile }: { item: ChatItem; results: M
     case 'result': return null;
     case 'denied': return <div className="step denied">Refusé à <RoleName id={item.role} /> ({item.name}) : {item.reason}</div>;
     case 'note': return <div className="step">{item.text}</div>;
+    case 'health': return <div className={`step ${item.ok ? 'ok' : 'denied'}`} title="Vérifié par l’application, pas par l’agent">Contrôle après <RoleName id={item.role} /> : {item.line}</div>;
     case 'done': return (
       <div className={`step ${item.ok ? 'ok' : 'denied'}`}>
         {item.ok ? 'Terminé' : `Échec : ${item.error}`}{item.durationMs !== undefined && ` · ${formatDuration(item.durationMs)}`}{item.tokens ? <span title="Tokens consommés, sous-agents compris"> · {formatTokens(item.tokens)} tokens</span> : null} · {item.costUsd.toFixed(2)} ${item.context ? <span title="Tokens relus à chaque appel"> · conversation {formatTokens(item.context)}</span> : null}
+        {item.health && <div title="État du projet vérifié par l’application à la fin de la demande">{item.health}</div>}
         {item.top && item.top.length > 1 && (
           <div className="muted" title="Détail dans .gamemaker/runs/ du projet">
             Plus gros consommateurs : {item.top.map((consumer, index) => (

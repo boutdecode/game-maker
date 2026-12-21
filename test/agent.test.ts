@@ -236,6 +236,12 @@ describe('équipe d’agents', () => {
     expect(run.agents.director!.tools).toEqual({ Agent: 2 });
     const done = events.at(-1) as Extract<AgentEvent, { type: 'done' }>;
     expect(done.top?.map((consumer) => consumer.role).sort()).toEqual(['artist', 'director', 'sound']);
+    // L'application a vérifié le projet après chaque délégation, puis à la fin.
+    const checks = events.filter((event): event is Extract<AgentEvent, { type: 'health' }> => event.type === 'health');
+    expect(checks.map((check) => check.role).sort()).toEqual(['artist', 'sound']);
+    expect(checks.every((check) => check.ok && check.line === '✅ godot_check')).toBe(true);
+    expect(done.health).toBe('✅ godot_check');
+    expect(execFileSync('git', ['log', '-1', '--format=%B'], { cwd: project.dir }).toString()).toContain('État : ✅ godot_check');
   });
 
   it('délègue tout de suite quand le chef de projet est en mode Edit', async () => {
@@ -312,7 +318,7 @@ describe('équipe d’agents', () => {
     };
 
     await run('Ajoute un truc pour sauter');
-    expect(last()).toBe('feat: double saut du joueur\n\n- ajoute scripts/saut.gd');
+    expect(last()).toBe('feat: double saut du joueur\n\n- ajoute scripts/saut.gd\n\nÉtat : ✅ godot_check');
     expect(events).not.toContainEqual(expect.objectContaining({ type: 'tool', name: 'commit_summary' }));
 
     // Sans résumé : la demande donne le titre, le compte rendu le contenu.
@@ -321,7 +327,7 @@ describe('équipe d’agents', () => {
       { type: 'text', text: 'Le joueur court.' },
     );
     await run('Ajoute la course');
-    expect(last()).toBe('feat: ajoute la course\n\nLe joueur court.');
+    expect(last()).toBe('feat: ajoute la course\n\nLe joueur court.\n\nÉtat : ✅ godot_check');
 
     // Ménage : la suppression passe par l'outil, le garde et le commit de la demande.
     turns.push(

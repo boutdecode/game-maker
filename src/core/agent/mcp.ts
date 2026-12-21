@@ -82,7 +82,7 @@ const SCENE = z.string().regex(/^(res:\/\/)?(?!.*\.\.)[\w\-./ ]+\.t?scn$/, 'atte
 
 // Godot (cache d'import, images à chemin fixe) et Blender ne servent qu'une demande à la fois.
 let queue: Promise<unknown> = Promise.resolve();
-function inTurn<T>(run: () => Promise<T>): Promise<T> {
+export function inTurn<T>(run: () => Promise<T>): Promise<T> {
   const result = queue.then(run);
   queue = result.catch(() => {});
   return result;
