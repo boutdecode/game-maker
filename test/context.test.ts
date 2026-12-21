@@ -53,3 +53,15 @@ describe('contrôle de l’application', () => {
     expect(healthReport(malade)).toMatch(/SCRIPT ERROR: x[\s\S]*saut\.json[\s\S]*Ne considère pas cette tâche comme terminée/);
   });
 });
+
+describe('méthode du chef de projet', () => {
+  it('travaille par jalons jouables et ne pose de questions que si elles changent le plan', async () => {
+    const { ROLES, planningPrompt, BUILTIN } = await import('../src/core/agent/roles');
+    expect(ROLES.director.prompt).toMatch(/Greybox[\s\S]*Contenu[\s\S]*Finitions/);
+    expect(ROLES.director.prompt).not.toMatch(/Ordre habituel/);
+    expect(ROLES.director.prompt).toMatch(/fie-toi à ce contrôle/);
+    const planning = planningPrompt(BUILTIN.team);
+    expect(planning).toMatch(/Si la demande est claire, passe directement au point 2/);
+    expect(planning).toMatch(/jalons/);
+  });
+});

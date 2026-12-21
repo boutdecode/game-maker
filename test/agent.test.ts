@@ -145,12 +145,11 @@ describe('équipe d’agents', () => {
     };
     const hello = path.join(project.dir, 'scripts/hello.gd');
 
-    // 1. Le modèle tente d'agir et de sauter les questions : tout est refusé.
+    // 1. Le modèle tente d'agir, puis de proposer avant les réponses : tout est refusé.
     await run({
       director: [
         write('docs/TASKS.md'),
         delegate,
-        call('mcp__studio__propose_plan', { plan: 'Plan sans questions' }),
         call('mcp__studio__ask_questions', { questions: [{ question: 'Quel style ?', options: ['Pixel', 'Plat'] }] }),
         call('mcp__studio__propose_plan', { plan: 'Plan avant les réponses' }),
       ],
@@ -193,6 +192,11 @@ describe('équipe d’agents', () => {
     expect(new History(project.dir).log()[0]?.commit?.subject).toBe('feat: developer : hello.gd, sans musique');
     expect(readState(project.dir).plan).toBeUndefined();
     expect(readState(project.dir).sessions.director).toBeTruthy();
+
+    // 4. Demande claire : le plan peut venir sans questions.
+    await run({ director: [call('mcp__studio__propose_plan', { plan: '1. developer : score.gd' })] }, 'Ajoute un compteur de score en haut à gauche');
+    expect(readState(project.dir).plan).toMatchObject({ role: 'director', plan: '1. developer : score.gd' });
+    expect(events).toContainEqual({ type: 'plan', role: 'director', plan: '1. developer : score.gd' });
   });
 
   it('fait travailler en même temps les rôles lancés dans le même message', async () => {

@@ -224,7 +224,8 @@ function planningFor(request: Request): Planning {
       return null;
     }),
     propose: (text) => update((plan) => {
-      if (!plan.answered || plan.questions) return 'Pose d’abord tes questions et attends les réponses.';
+      // Les questions sont facultatives : seules celles qui attendent une réponse bloquent le plan.
+      if (plan.questions) return 'Des questions attendent une réponse : termine ton tour.';
       plan.plan = text;
       request.onEvent({ type: 'plan', role: request.role, plan: text });
       return null;

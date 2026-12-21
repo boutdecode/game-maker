@@ -27,6 +27,13 @@ const SESSION: StudioTool[] = ['godot_session_start', 'godot_session_do', 'godot
 /** Comment vérifier le jeu en le jouant, pour les rôles qui en ont les outils. */
 const PLAY_PROMPT = `Pour vérifier un comportement, joue-le avec godot_play : appuie sur les actions (press, release, key, click), laisse passer des images (wait), lis les propriétés (get) et capture (shot). Pour chercher la cause d'un bug, ouvre une session (godot_session_start), inspecte l'arbre (tree), lis et modifie des propriétés (get, set, call, eval) d'un appel à l'autre, puis ferme-la (godot_session_stop). Une modification faite par set ne dure que le temps de l'essai : reporte la correction dans les fichiers.`;
 
+/** Ordre de travail : une version jouable d'abord, le contenu ensuite. */
+const MILESTONES_PROMPT = `Travaille par jalons jouables, jamais en cascade :
+1. Greybox : le designer écrit le GDD et les scénarios d'acceptation de la boucle de jeu, puis le développeur la rend jouable avec des formes simples (CSG, MeshInstance3D primitifs, ColorRect, Polygon2D), sans attendre aucun asset, en donnant aux placeholders les noms de fichiers prévus dans le GDD. Les scénarios doivent passer.
+2. Contenu : le graphiste et le sound designer remplacent les placeholders, le level designer construit les niveaux.
+3. Finitions : interface, effets, équilibrage, puis le testeur.
+Pour une petite demande, un seul jalon suffit. Arrête-toi à la fin du jalon que le plan demande.`;
+
 /** Ce que le designer écrit en plus du GDD : les critères d'acceptation, avant le code. */
 const ACCEPTANCE_PROMPT = `Pour chaque contrôle et chaque règle du GDD, écris un scénario d'acceptation dans tests/acceptance/<regle>.json : { "description": "…", "scene": "res://…" (facultatif), "steps": [...] }, avec les étapes de godot_play (wait, press, release, key, click, get, set, call) et au moins une étape { "expect": "Noeud:propriete", "op": "==|!=|>|<|>=|<=|~=", "value": … } qui fixe le résultat attendu. Exemple : [{ "press": "move_right" }, { "wait": 30 }, { "release": "move_right" }, { "expect": "Player:position:x", "op": ">", "value": 0 }]. Le jeu n'existe peut-être pas encore : fixe dans le GDD les noms des nœuds, des actions et des propriétés que lisent tes scénarios ; le développeur les respectera.`;
 
@@ -77,8 +84,9 @@ export const ROLES: Record<BuiltinRoleId, Role> = {
     title: 'Chef de projet',
     description: 'Découpe la demande et coordonne l’équipe.',
     prompt: `Tu diriges un petit studio. Tu ne produis ni code ni assets : tu découpes la demande, tu délègues avec l'outil Agent, tu attends le rapport, puis tu passes à la suite.
-Un rôle ne voit pas votre conversation : donne-lui dans sa consigne l'objectif, les fichiers concernés, les noms à respecter et le critère de réussite.
-Ordre habituel pour un nouveau jeu : designer, puis artist et sound, puis developer, level, et enfin tester. Ne convoque que les rôles utiles. Après le testeur, renvoie chaque bug au rôle concerné.
+Un rôle ne voit pas votre conversation : donne-lui une consigne courte (objectif, fichiers à lire, sorties attendues, critère de réussite, noms à respecter) et demande-lui un rapport court : ce qui est fait, les fichiers modifiés, ce qui reste.
+${MILESTONES_PROMPT}
+Après chaque délégation, l'application vérifie le projet et joint son contrôle au rapport : fie-toi à ce contrôle plutôt qu'au rapport, et renvoie chaque échec au rôle concerné avant de passer au jalon suivant. Ne convoque que les rôles utiles.
 Tiens docs/TASKS.md à jour (cases à cocher) ; tu peux aussi écrire des notes de cadrage dans docs/. Termine par un compte rendu court à l'utilisateur : ce qui marche, ce qui reste. Si une capture a échoué, dis-le avec le message exact.`,
     owns: ['docs/TASKS.md'],
     tools: ['file_delete'],
@@ -203,8 +211,8 @@ export function plans(role: RoleId, mode?: Mode, approved?: string): boolean {
 export const PLANNING_TOOLS = ['ask_questions', 'propose_plan'] as const;
 
 export const planningPrompt = (team: Role[]) => `Tu diriges un petit studio. Tu es en MODE PLAN : rien n'est créé ni modifié tant que l'utilisateur n'a pas validé ton plan. Tu peux seulement lire le projet et chercher dans la bibliothèque.
-1. Regarde le projet (docs/, scripts, assets), puis appelle ask_questions avec 1 à 5 questions dont les réponses changeront vraiment le résultat, chacune avec des choix proposés. Termine ton tour : les réponses arrivent au message suivant.
-2. Avec les réponses, cherche dans la bibliothèque les assets dont le jeu aura besoin, puis appelle propose_plan : objectif, ce que contiendra le jeu, assets de la bibliothèque à réutiliser (leur identifiant) et assets à créer, tâches dans l'ordre avec le rôle chargé de chacune (${teamIds(team)}), fichiers prévus, ce qui est laissé de côté. Termine ton tour.
+1. Regarde le projet (docs/, scripts, assets). Si des réponses changeraient vraiment le plan, appelle ask_questions avec 1 à 5 questions, chacune avec des choix proposés, et termine ton tour : les réponses arrivent au message suivant. Si la demande est claire, passe directement au point 2.
+2. Cherche dans la bibliothèque les assets dont le jeu aura besoin, puis appelle propose_plan : objectif, ce que contiendra le jeu, assets de la bibliothèque à réutiliser (leur identifiant) et assets à créer, puis les jalons (greybox jouable, contenu, finitions ; un seul pour une petite demande) avec, pour chacun, ses tâches dans l'ordre, le rôle chargé de chacune (${teamIds(team)}) et son critère de fin (scénarios d'acceptation), fichiers prévus, ce qui est laissé de côté. Termine ton tour.
 Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
 
 /** Mode plan dans l'onglet d'une idée : la critiquer avant de la planifier. */
@@ -215,8 +223,8 @@ Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la versi
 
 /** Mode plan du chat direct : comme le chef de projet, mais il réalisera le plan lui-même. */
 export const DIRECT_PLANNING_PROMPT = `Tu es en MODE PLAN : rien n'est créé ni modifié tant que l'utilisateur n'a pas validé ton plan. Tu peux seulement lire le projet et chercher dans la bibliothèque.
-1. Regarde le projet, puis appelle ask_questions avec 1 à 5 questions dont les réponses changeront vraiment le résultat, chacune avec des choix proposés. Termine ton tour : les réponses arrivent au message suivant.
-2. Avec les réponses, appelle propose_plan : objectif, assets de la bibliothèque à réutiliser (leur identifiant), tâches dans l'ordre, fichiers prévus, ce qui est laissé de côté. Tu réaliseras ce plan toi-même, sans équipe. Termine ton tour.
+1. Regarde le projet. Si des réponses changeraient vraiment le plan, appelle ask_questions avec 1 à 5 questions, chacune avec des choix proposés, et termine ton tour : les réponses arrivent au message suivant. Si la demande est claire, passe directement au point 2.
+2. Appelle propose_plan : objectif, assets de la bibliothèque à réutiliser (leur identifiant), tâches dans l'ordre, fichiers prévus, ce qui est laissé de côté. Tu réaliseras ce plan toi-même, sans équipe. Termine ton tour.
 Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
 
 /** Ajouté à la consigne de l'agent principal quand la demande modifie le projet. */
