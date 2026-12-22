@@ -826,6 +826,7 @@ export class Studio implements StudioApi {
           compactWindow: settings.compactWindow,
           keepConversation: settings.keepConversation,
           workflow: settings.workflow,
+          idleTimeoutMs: settings.idleMinutes === undefined ? undefined : settings.idleMinutes * 60_000,
           onWarning: (text) => this.log(project, text),
           onEvent: (event) => {
             if (event.type === 'usage') {

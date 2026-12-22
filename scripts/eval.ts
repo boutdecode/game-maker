@@ -1,5 +1,5 @@
 /**
- * Banc d'évaluation : npm run eval -- [--only id,id] [--variant nom] [--budget usd] [--model id] [--workflow milestones|cascade]
+ * Banc d'évaluation : npm run eval -- [--only id,id] [--variant nom] [--budget usd] [--model id] [--workflow milestones|cascade] [--idle minutes]
  * Chaque fiche de eval/briefs/ va de la création du projet au jeu, sans personne au clavier ;
  * le bilan est écrit dans eval/results/<date>-<variante>.json. Consomme du budget Claude, comme l'application.
  */
@@ -19,6 +19,7 @@ const { values } = parseArgs({
     budget: { type: 'string', default: '5' },
     model: { type: 'string' },
     workflow: { type: 'string', default: 'milestones' },
+    idle: { type: 'string', default: '10' },
     briefs: { type: 'string', default: path.join(appRoot, 'eval/briefs') },
   },
 });
@@ -29,6 +30,8 @@ async function main(): Promise<void> {
   if (!auth.loggedIn) throw new Error('Claude Code n’est pas connecté : lancez « claude auth login ».');
   const budget = Number(values.budget);
   if (!(budget > 0)) throw new Error('Budget invalide.');
+  const idle = Number(values.idle);
+  if (!(idle >= 0)) throw new Error('Délai d’inactivité invalide.');
   const workflow = values.workflow as Workflow;
   if (!WORKFLOWS.some(([id]) => id === workflow)) throw new Error(`Méthode inconnue : ${workflow} (milestones ou cascade).`);
   const only = values.only?.split(',').map((id) => id.trim()).filter(Boolean);
@@ -44,7 +47,7 @@ async function main(): Promise<void> {
     console.log(`\n=== ${brief.id} (${brief.kind}) ===`);
     const result = await evaluateBrief(brief, {
       workDir,
-      base: { claude, tools: locateTools(), models, maxBudgetUsd: budget, workflow },
+      base: { claude, tools: locateTools(), models, maxBudgetUsd: budget, workflow, idleTimeoutMs: idle * 60_000 },
       onEvent: (_id, event) => {
         if (event.type === 'tool' && !['ask_questions', 'propose_plan'].includes(event.name)) console.log(`  ${roleTitle(event.role)} → ${event.name} ${event.detail}`);
         else if (event.type === 'health') console.log(`  contrôle après ${roleTitle(event.role)} : ${event.line}`);

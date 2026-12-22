@@ -19,6 +19,7 @@ import type { Ticket } from './coordinator';
 import { checkToolUse, relative, withoutModel, STUDIO_PREFIX, SUMMARY_TOOL } from './guard';
 import { studioServer, type Planning, type Question, type Summary } from './mcp';
 import { estimateCost, tokensOf, type Usage } from './pricing';
+import { IDLE_TIMEOUT_MS, idleMessage, Watchdog } from './watchdog';
 import { saveRun, UsageLog, type Consumer } from './usage';
 import { healthLine, healthReport, isHealthy, projectHealth } from './health';
 import { COMPACT_WINDOW, DIRECT, directorPrompt, directPlanningPrompt, directPrompt, ideaPrompt, NO_MODEL_PROMPT, PARALLEL_PROMPT, planningPrompt, PLANNERS, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId, type Workflow } from './roles';
@@ -96,6 +97,8 @@ export interface Request {
   ollama?: { url: string };
   /** Routeur d'une demande qui mêle Claude et Ollama (posé par runRequest, voir router.ts). */
   router?: string;
+  /** Posé par runRequest : le délai d'inactivité de la demande. */
+  watchdog?: Watchdog;
   efforts?: Partial<Record<RoleId, Effort>>;
   /** Workflow graphique activé (ComfyUI) : le Graphiste et le chat direct en reçoivent les outils. */
   pipeline?: PipelineConfig;
@@ -119,6 +122,8 @@ export interface Request {
    * chaque fonctionnalité part d'un contexte neuf ; voir `resumes`).
    */
   keepConversation?: boolean;
+  /** Interrompt la demande quand le modèle n'envoie plus rien pendant ce temps, hors outils (par défaut : IDLE_TIMEOUT_MS ; 0 : jamais). */
+  idleTimeoutMs?: number;
   /** Méthode du chef de projet et du mode plan (par défaut : jalons jouables). */
   workflow?: Workflow;
   /** Posé par runRequest : la session à reprendre, ou rien pour un contexte neuf. */
@@ -392,7 +397,8 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
   const checkAfterDelegation: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PostToolUse' || (input.tool_name !== 'Agent' && input.tool_name !== 'Task')) return {};
     const delegated = String((input.tool_input as { subagent_type?: unknown })?.subagent_type ?? 'inconnu');
-    const health = await projectHealth(request.tools.godot, project.dir).catch(() => undefined);
+    const check = () => projectHealth(request.tools.godot, project.dir).catch(() => undefined);
+    const health = await (request.watchdog ? request.watchdog.busy(check) : check());
     if (!health) return {};
     request.onEvent({ type: 'health', role: delegated, line: healthLine(health), ok: isHealthy(health) });
     return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: healthReport(health) } };
@@ -595,12 +601,17 @@ export async function runRequest(request: Request): Promise<void> {
   let overBudget = false;
   let router: Router | undefined;
   const cleanups: (() => Promise<void>)[] = [];
+  const idleMs = request.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
+  const watchdog = idleMs > 0 ? new Watchdog(idleMs, () => abort.abort()) : undefined;
+  const failure = (fallback: string) => overBudget ? `Budget dépassé (estimation : ${estimate.toFixed(2)} $ sur ${budget} $).`
+    : watchdog?.stalled ? idleMessage(idleMs) : fallback;
   try {
     // L'utilisateur a pu interrompre pendant la sauvegarde.
     if (abort.signal.aborted) throw new Error('Demande interrompue.');
     if (route !== 'claude') router = await startRouter(request.ollama?.url ?? DEFAULT_OLLAMA_URL, undefined, route === 'ollama');
-    const options = buildOptions({ ...request, onEvent, abort, router: router?.url, resume }, (value) => { summary = value; }, (cleanup) => cleanups.push(cleanup));
+    const options = buildOptions({ ...request, onEvent, abort, router: router?.url, resume, watchdog }, (value) => { summary = value; }, (cleanup) => cleanups.push(cleanup));
     for await (const message of query({ prompt, options })) {
+      watchdog?.record(message);
       translate(message);
       usage.record(message);
       if (message.type === 'assistant') {
@@ -618,6 +629,8 @@ export async function runRequest(request: Request): Promise<void> {
         }
       }
       if (message.type !== 'result') continue;
+      // Le modèle a fini : le contrôle de fin de demande n'est pas de l'inactivité.
+      watchdog?.stop();
       const ok = message.subtype === 'success' && !message.is_error;
       // Le CLI facture un modèle qu'il ne connaît pas au tarif par défaut : un modèle local ne coûte rien.
       const costUsd = route === 'claude' ? message.total_cost_usd : estimate;
@@ -637,13 +650,13 @@ export async function runRequest(request: Request): Promise<void> {
       outcome = { ok, costUsd };
       onEvent({
         type: 'done', ok, costUsd, context, durationMs: Date.now() - started, tokens, top: usage.top(), health,
-        error: ok ? undefined : message.subtype === 'success' ? message.result : message.subtype,
+        error: ok ? undefined : failure(message.subtype === 'success' ? message.result : message.subtype),
       });
     }
   } catch (error) {
     // Le SDK lève après un résultat d'erreur déjà signalé.
     if (!reported) {
-      const error_ = overBudget ? `Budget dépassé (estimation : ${estimate.toFixed(2)} $ sur ${budget} $).` : (error as Error).message;
+      const error_ = failure((error as Error).message);
       // Avec Ollama, le coût est notre estimation : les appels Claude déjà faits sont dus, même interrompus.
       const costUsd = route === 'claude' ? 0 : estimate;
       if (costUsd > 0) updateThread(project.dir, request.chat, (_thread, state) => { state.costUsd += costUsd; });
@@ -651,6 +664,7 @@ export async function runRequest(request: Request): Promise<void> {
       onEvent({ type: 'done', ok: false, costUsd, error: error_, durationMs: Date.now() - started, tokens, top: usage.top() });
     }
   } finally {
+    watchdog?.stop();
     try {
       saveRun(project.dir, {
         chat: request.chat ?? MAIN_CHAT, role, label: label ?? 'plan', startedAt: new Date(started).toISOString(),

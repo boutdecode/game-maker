@@ -199,6 +199,20 @@ describe('équipe d’agents', () => {
     expect(events).toContainEqual({ type: 'plan', role: 'director', plan: '1. developer : score.gd' });
   });
 
+  it('interrompt une demande quand le modèle ne répond plus', async () => {
+    const { runRequest } = await import('../src/core/agent/session');
+    const project = await newProject('2d');
+    fake.script = () => 'hang';
+    const events: AgentEvent[] = [];
+    const started = Date.now();
+    await runRequest({
+      project, role: 'developer', prompt: 'Écris hello.gd', idleTimeoutMs: 2000, claude: locateClaude(), tools: locateTools(),
+      onEvent: (event) => events.push(event),
+    });
+    expect(Date.now() - started).toBeLessThan(60_000);
+    expect(events.at(-1)).toMatchObject({ type: 'done', ok: false, error: expect.stringMatching(/Le modèle ne répond plus/) });
+  }, 90_000);
+
   it('en cascade, refuse un plan proposé avant les questions', async () => {
     const { runRequest, readState } = await import('../src/core/agent/session');
     const project = await newProject('2d');

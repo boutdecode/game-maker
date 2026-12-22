@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { COMPACT_WINDOW, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, WORKFLOWS } from '../../core/agent/roles';
 import type { Activity, ModelsOverview, Settings as Values, Status } from '../../shared/api';
+import { IDLE_TIMEOUT_MS } from '../../core/agent/watchdog';
 import { CustomAgents } from './CustomAgents';
 import { GraphicWorkflow } from './GraphicWorkflow';
 import { Models, type Section } from './Models';
@@ -126,6 +127,11 @@ function General({ values, status, onChange, onModels }: { values: Values; statu
           <input type="number" min={MIN_COMPACT_WINDOW / 1000} max={MAX_COMPACT_WINDOW / 1000} step="10"
             value={(values.compactWindow ?? COMPACT_WINDOW) / 1000}
             onChange={(e) => onChange({ compactWindow: e.target.value === '' ? undefined : Math.round(Number(e.target.value) * 1000) })} />
+        </label>
+
+        <label>Interrompre une demande quand le modèle ne répond plus depuis (minutes, hors outils ; 0 : jamais)
+          <input type="number" min="0" step="1" value={values.idleMinutes ?? IDLE_TIMEOUT_MS / 60_000}
+            onChange={(e) => onChange({ idleMinutes: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)) })} />
         </label>
 
         <label>Méthode du chef de projet

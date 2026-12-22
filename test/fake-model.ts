@@ -43,7 +43,8 @@ function sse(blocks: Block[]): string {
 }
 
 export class FakeModel {
-  script: (actor: string, step: number) => Block[] = () => [{ type: 'text', text: 'ok' }];
+  /** 'hang' : le flux s'ouvre puis ne dit plus rien, comme une API bloquée. */
+  script: (actor: string, step: number) => Block[] | 'hang' = () => [{ type: 'text', text: 'ok' }];
   readonly offered = new Map<string, string[]>();
   readonly toolResults: string[] = [];
   private server?: Server;
@@ -58,7 +59,12 @@ export class FakeModel {
           response.writeHead(200, { 'content-type': 'application/json' }).end('{"input_tokens":10}');
           return;
         }
-        response.writeHead(200, { 'content-type': 'text/event-stream' }).end(sse(this.reply(JSON.parse(raw) as Body)));
+        const blocks = this.reply(JSON.parse(raw) as Body);
+        if (blocks === 'hang') {
+          response.writeHead(200, { 'content-type': 'text/event-stream' }).write(sse([]).split('\n\n')[0] + '\n\n');
+          return;
+        }
+        response.writeHead(200, { 'content-type': 'text/event-stream' }).end(sse(blocks));
       });
     });
     await new Promise<void>((resolve) => this.server!.listen(0, '127.0.0.1', resolve));
@@ -70,10 +76,11 @@ export class FakeModel {
   }
 
   stop(): void {
+    this.server?.closeAllConnections();
     this.server?.close();
   }
 
-  private reply(body: Body): Block[] {
+  private reply(body: Body): Block[] | 'hang' {
     const system = JSON.stringify(body.system ?? '');
     const actor = system.includes('Tu diriges un petit studio') ? 'director'
       : system.includes('sans rôle ni équipe') ? 'assistant'
