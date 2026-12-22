@@ -1,5 +1,6 @@
 import { agentId, EFFORTS, isBuiltin, type CustomAgent, type StudioTool } from '../../core/agent/roles';
-import type { Effort, ModelsOverview, Settings } from '../../shared/api';
+import type { ReactNode } from 'react';
+import type { AgentModels, Effort, ModelsOverview, Settings } from '../../shared/api';
 import { ModelPicker } from './Models';
 
 /** Outils du studio, par famille ; la session de débogage se coche d'un bloc. */
@@ -42,6 +43,14 @@ interface Props {
   /** Agents déjà enregistrés : leur identifiant ne change plus (historique, modèle choisi). */
   saved: ReadonlySet<string>;
   onChange: (patch: Partial<Settings>) => void;
+  /** Renomme un agent non enregistré : son modèle et son effort le suivent, globaux et du projet. */
+  onRename: (agents: CustomAgent[], from: string, to: string) => void;
+  /** Choix de la portée des modèles et efforts (tous les projets ou le projet ouvert). */
+  scope?: ReactNode;
+  /** Modèles et efforts de la portée choisie ; `locked` : ils suivent les réglages globaux. */
+  target: AgentModels;
+  locked: boolean;
+  onTarget: (patch: Partial<AgentModels>) => void;
 }
 
 /** Identifiant libre dérivé du titre : ni un rôle du studio, ni un autre agent. */
@@ -53,7 +62,7 @@ function freeId(title: string, taken: (id: string) => boolean): string {
 }
 
 /** Onglet des Réglages : agents ajoutés à l'équipe du chef de projet. */
-export function CustomAgents({ values, overview, saved, onChange }: Props) {
+export function CustomAgents({ values, overview, saved, onChange, onRename, scope, target, locked, onTarget }: Props) {
   const agents = values.agents ?? [];
   const efforts = EFFORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>);
 
@@ -61,12 +70,8 @@ export function CustomAgents({ values, overview, saved, onChange }: Props) {
     const previous = agents[index]!;
     const next = agents.map((each, i) => (i === index ? agent : each));
     if (agent.id === previous.id) return onChange({ agents: next });
-    // L'identifiant suit le titre tant que l'agent n'est pas enregistré : son modèle et son effort le suivent.
-    const move = <T,>(record: Partial<Record<string, T>>) => {
-      const { [previous.id]: value, ...rest } = record;
-      return value === undefined ? rest : { ...rest, [agent.id]: value };
-    };
-    onChange({ agents: next, models: move(values.models), efforts: move(values.efforts) });
+    // L'identifiant suit le titre tant que l'agent n'est pas enregistré.
+    onRename(next, previous.id, agent.id);
   };
 
   const add = () => {
@@ -88,6 +93,8 @@ export function CustomAgents({ values, overview, saved, onChange }: Props) {
         et vous pouvez aussi lui parler directement dans le chat. Comme les autres rôles, il lit tout le projet et écrit partout
         sauf dans les dossiers protégés et les zones réservées aux autres.
       </p>
+
+      {agents.length > 0 && scope}
 
       {agents.map((agent, index) => {
         const fixed = saved.has(agent.id);
@@ -143,13 +150,15 @@ export function CustomAgents({ values, overview, saved, onChange }: Props) {
             </div>
 
             <div className="agents agent-model">
-              <ModelPicker label={agent.title} value={values.models[agent.id]} overview={overview} inherit
-                onChange={(ref) => onChange({ models: { ...values.models, [agent.id]: ref } })} />
-              <select aria-label={`Effort : ${agent.title}`} value={values.efforts[agent.id] ?? ''}
-                onChange={(e) => onChange({ efforts: { ...values.efforts, [agent.id]: (e.target.value || undefined) as Effort | undefined } })}>
-                <option value="">Effort par défaut</option>
-                {efforts}
-              </select>
+              <fieldset className="contents" disabled={locked}>
+                <ModelPicker label={agent.title} value={target.models[agent.id]} overview={overview} inherit
+                  onChange={(ref) => onTarget({ models: { ...target.models, [agent.id]: ref } })} />
+                <select aria-label={`Effort : ${agent.title}`} value={target.efforts[agent.id] ?? ''}
+                  onChange={(e) => onTarget({ efforts: { ...target.efforts, [agent.id]: (e.target.value || undefined) as Effort | undefined } })}>
+                  <option value="">Effort par défaut</option>
+                  {efforts}
+                </select>
+              </fieldset>
               <button type="button" className="link" onClick={() => remove(index)}>Supprimer</button>
             </div>
           </fieldset>

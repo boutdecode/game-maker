@@ -69,7 +69,7 @@ export function App() {
       ) : (
         <Home status={status} onOpen={open} onSettings={openSettings} onError={report} />
       )}
-      {settings && <Settings status={status} activity={activity} tab={settings} onClose={() => { setSettings(null); checkStatus(); }} onError={report} />}
+      {settings && <Settings status={status} activity={activity} project={opened?.project} tab={settings} onClose={() => { setSettings(null); checkStatus(); }} onError={report} />}
     </>
   );
 }

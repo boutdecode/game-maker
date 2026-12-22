@@ -26,6 +26,7 @@ import { appRoot, resolveInside } from '../core/paths';
 import { Checkpoints } from '../core/project/checkpoints';
 import { locked, trust, untrusted } from '../core/project/git';
 import { History, saveHistory, slugify } from '../core/project/history';
+import { readAgentModels, writeAgentModels, type AgentModels } from '../core/project/agentModels';
 import { ProjectRegistry } from '../core/project/registry';
 import { godotVersion, hasTemplate, installTemplates, outputFile, parsePresets, PLATFORMS, type Preset } from '../core/tools/export';
 import { deletePaths, movePath } from '../core/tools/files';
@@ -82,16 +83,10 @@ export class Studio implements StudioApi {
 
   async saveSettings(settings: Settings): Promise<void> {
     if (!(settings.budgetUsd > 0)) throw new Error('Le budget doit être positif.');
-    const known = (effort: unknown) => EFFORTS.some(([id]) => id === effort);
-    if (!known(settings.effort) || !Object.values(settings.efforts ?? {}).every((effort) => effort === undefined || known(effort))) {
-      throw new Error('Niveau d’effort inconnu.');
-    }
+    checkAgentModels(settings);
     const compact = settings.compactWindow;
     if (compact !== undefined && !(Number.isInteger(compact) && compact >= MIN_COMPACT_WINDOW && compact <= MAX_COMPACT_WINDOW)) {
       throw new Error(`La fenêtre de compaction doit être entre ${MIN_COMPACT_WINDOW / 1000} et ${MAX_COMPACT_WINDOW / 1000} milliers de tokens.`);
-    }
-    if (![settings.model, ...Object.values(settings.models ?? {})].every((model) => model === undefined || isValidRef(model))) {
-      throw new Error('Modèle inconnu : choisissez un fournisseur (Anthropic, Ollama, Hugging Face) et un modèle valide.');
     }
     if (settings.ollama?.url && !isOllamaUrl(settings.ollama.url)) throw new Error('Adresse d’Ollama invalide (http://hôte:port).');
     if (settings.comfyui?.url && !isHttpUrl(settings.comfyui.url)) throw new Error('Adresse de ComfyUI invalide (http://hôte:port).');
@@ -118,11 +113,32 @@ export class Studio implements StudioApi {
     const problem = agentsProblem(agents);
     if (problem) throw new Error(problem);
     // Modèle et effort d'un agent supprimé ne lui survivent pas.
-    const kept = (id: string) => isBuiltin(id) || agents.some((agent) => agent.id === id);
-    const keep = <T>(values: Partial<Record<string, T>> | undefined) => Object.fromEntries(Object.entries(values ?? {}).filter(([id]) => kept(id)));
-    const saved: Settings = { ...settings, models: keep(settings.models), efforts: keep(settings.efforts) };
+    const saved: Settings = { ...settings, ...keepKnown(settings, agents) };
     mkdirSync(this.dataDir, { recursive: true });
     writeFileSync(path.join(this.dataDir, 'settings.json'), JSON.stringify(saved, null, 2));
+    this.emit({ type: 'settings' });
+  }
+
+  /**
+   * Réglages qui s'appliquent au projet : les globaux, dont le projet peut remplacer
+   * en bloc les modèles et les efforts des agents (voir agentModels.ts).
+   */
+  private async effectiveSettings(project: Project | null = this.current): Promise<Settings> {
+    const settings = await this.getSettings();
+    const own = project ? readAgentModels(project.dir) : null;
+    return own ? { ...settings, ...keepKnown(own, settings.agents ?? []) } : settings;
+  }
+
+  /** Modèles et efforts propres au projet ouvert, ou null s'il suit les réglages globaux. */
+  async getProjectModels(): Promise<AgentModels | null> {
+    const own = readAgentModels(this.project().dir);
+    return own && keepKnown(own, (await this.getSettings()).agents ?? []);
+  }
+
+  async saveProjectModels(config: AgentModels | null): Promise<void> {
+    const project = this.project();
+    if (config) checkAgentModels(config);
+    writeAgentModels(project.dir, config && keepKnown(config, (await this.getSettings()).agents ?? []));
     this.emit({ type: 'settings' });
   }
 
@@ -309,7 +325,7 @@ export class Studio implements StudioApi {
   }
 
   async status(): Promise<Status> {
-    const settings = await this.getSettings();
+    const settings = await this.effectiveSettings();
     const found = (name: 'godot' | 'blender') => {
       try {
         return Boolean(locateTools({ godot: settings.godot, blender: settings.blender })[name]);
@@ -367,7 +383,7 @@ export class Studio implements StudioApi {
   }
 
   async quota() {
-    const settings = await this.getSettings();
+    const settings = await this.effectiveSettings();
     // Les modèles locaux n'entament aucun forfait.
     if (Object.values(this.modelSetup(settings).models).every(isOllamaModel)) return { available: false, plan: null, windows: [] };
     return readQuota(locateClaude(settings.claude || undefined));
@@ -771,7 +787,7 @@ export class Studio implements StudioApi {
 
   /** `prepare` s'exécute une fois la demande acceptée, avant que l'agent ne commence. */
   private async start(chat: string, role: RoleId, prompt: string, approved?: string, prepare?: () => void, effort?: Effort, mode?: Mode): Promise<void> {
-    const settings = await this.getSettings();
+    const settings = await this.effectiveSettings(this.openChat(chat));
     const { models, ollama } = this.modelSetup(settings);
     // Plus d'attente jusqu'à l'inscription de la demande : deux envois ne peuvent pas se croiser.
     const project = this.openChat(chat);
@@ -1338,6 +1354,23 @@ export class Studio implements StudioApi {
  * Réglages d'anciennes versions : un interrupteur global Ollama (`provider`), puis des modèles
  * en chaînes (`claude-…`, `ollama/<nom>`) avant le couple fournisseur et modèle.
  */
+function checkAgentModels(config: AgentModels): void {
+  const known = (effort: unknown) => EFFORTS.some(([id]) => id === effort);
+  if (!known(config.effort) || !Object.values(config.efforts ?? {}).every((effort) => effort === undefined || known(effort))) {
+    throw new Error('Niveau d’effort inconnu.');
+  }
+  if (![config.model, ...Object.values(config.models ?? {})].every((model) => model === undefined || isValidRef(model))) {
+    throw new Error('Modèle inconnu : choisissez un fournisseur (Anthropic, Ollama, Hugging Face) et un modèle valide.');
+  }
+}
+
+/** Les quatre champs, sans les modèles et efforts d'agents qui n'existent plus. */
+function keepKnown(config: AgentModels, agents: { id: string }[]): AgentModels {
+  const kept = (id: string) => isBuiltin(id) || agents.some((agent) => agent.id === id);
+  const keep = <T>(values: Partial<Record<string, T>> | undefined) => Object.fromEntries(Object.entries(values ?? {}).filter(([id]) => kept(id)));
+  return { model: config.model, models: keep(config.models), effort: config.effort, efforts: keep(config.efforts) };
+}
+
 function migrate(saved: Record<string, unknown>): Partial<Settings> {
   const { provider, ollama, model, models, ...rest } = saved as {
     provider?: 'claude' | 'ollama';

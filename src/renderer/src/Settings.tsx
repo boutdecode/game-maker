@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { COMPACT_WINDOW, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, WORKFLOWS } from '../../core/agent/roles';
-import type { Activity, ModelsOverview, Settings as Values, Status } from '../../shared/api';
+import type { Activity, AgentModels, ModelsOverview, Project, Settings as Values, Status } from '../../shared/api';
 import { IDLE_TIMEOUT_MS } from '../../core/agent/watchdog';
 import { CustomAgents } from './CustomAgents';
 import { GraphicWorkflow } from './GraphicWorkflow';
@@ -9,9 +9,16 @@ import { Models, type Section } from './Models';
 export const SETTINGS_TABS = [['general', 'Général'], ['agents', 'Agents'], ['models', 'Modèles'], ['workflow', 'Workflow graphique']] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number][0];
 
+/** Modèles et efforts réglés pour tous les projets, ou pour le projet ouvert. */
+type Scope = 'global' | 'project';
+
+const agentModels = ({ model, models, effort, efforts }: Values | AgentModels): AgentModels => ({ model, models, effort, efforts });
+
 interface Props {
   status: Status | null;
   activity: Activity;
+  /** Projet ouvert : ses modèles et efforts peuvent remplacer ceux des réglages globaux. */
+  project?: Project;
   /** Onglet ouvert d'emblée. */
   tab?: SettingsTab;
   onClose: () => void;
@@ -19,8 +26,11 @@ interface Props {
 }
 
 /** Réglages en onglets : un seul état, enregistré d'un coup. */
-export function Settings({ status, activity, tab: initial = 'general', onClose, onError }: Props) {
+export function Settings({ status, activity, project, tab: initial = 'general', onClose, onError }: Props) {
   const [values, setValues] = useState<Values | null>(null);
+  /** Configuration propre au projet ouvert ; null : il suit les réglages globaux. */
+  const [projectModels, setProjectModels] = useState<AgentModels | null>(null);
+  const [scope, setScope] = useState<Scope>(project ? 'project' : 'global');
   const [tab, setTab] = useState<SettingsTab>(initial);
   const [section, setSection] = useState<Section>('agents');
   const [overview, setOverview] = useState<ModelsOverview | null>(null);
@@ -32,6 +42,9 @@ export function Settings({ status, activity, tab: initial = 'general', onClose, 
     setValues(loaded);
     setSaved(new Set((loaded.agents ?? []).map((agent) => agent.id)));
   }).catch(onError), [onError]);
+  useEffect(() => {
+    if (project) void window.gm.getProjectModels().then(setProjectModels).catch(onError);
+  }, [project, onError]);
   /** L'état des moteurs se lit avec les réglages enregistrés. */
   const refresh = useCallback(() => {
     setLoading(true);
@@ -49,6 +62,22 @@ export function Settings({ status, activity, tab: initial = 'general', onClose, 
 
   if (!values) return null;
   const set = (patch: Partial<Values>) => setValues({ ...values, ...patch });
+  /** Le projet suit les réglages globaux : ses modèles s'affichent sans pouvoir se changer. */
+  const locked = scope === 'project' && projectModels === null;
+  const target = scope === 'project' && projectModels ? projectModels : agentModels(values);
+  const setTarget = (patch: Partial<AgentModels>) => {
+    if (scope === 'global') set(patch);
+    else if (projectModels) setProjectModels({ ...projectModels, ...patch });
+  };
+  /** L'identifiant d'un agent non enregistré suit son titre : ses modèles et efforts le suivent partout. */
+  const renameAgent = (agents: Values['agents'], from: string, to: string) => {
+    const move = <T,>(record: Partial<Record<string, T>>) => {
+      const { [from]: value, ...rest } = record;
+      return value === undefined ? rest : { ...rest, [to]: value };
+    };
+    setValues({ ...values, agents, models: move(values.models), efforts: move(values.efforts) });
+    if (projectModels) setProjectModels({ ...projectModels, models: move(projectModels.models), efforts: move(projectModels.efforts) });
+  };
 
   /** Enregistre ; sans `close`, relit l'état des moteurs (nouvelle adresse, nouveau jeton). */
   const save = async (close: boolean) => {
@@ -56,6 +85,7 @@ export function Settings({ status, activity, tab: initial = 'general', onClose, 
     const agents = values.agents?.map((agent) => ({ ...agent, owns: agent.owns.map((zone) => zone.trim()).filter(Boolean) }));
     try {
       await window.gm.saveSettings({ ...values, agents });
+      if (project) await window.gm.saveProjectModels(projectModels);
       setSaved(new Set((agents ?? []).map((agent) => agent.id)));
       if (close) onClose();
       else refresh();
@@ -82,10 +112,22 @@ export function Settings({ status, activity, tab: initial = 'general', onClose, 
         </nav>
 
         <div className="settings-body">
-          {tab === 'agents' && <CustomAgents values={values} overview={overview} saved={saved} onChange={set} />}
-          {tab === 'general' && <General values={values} status={status} onChange={set} onModels={() => setTab('models')} />}
+          {tab === 'agents' && (
+            <CustomAgents values={values} overview={overview} saved={saved} onChange={set} onRename={renameAgent}
+              scope={project && <ScopePicker project={project} scope={scope} own={projectModels !== null} onScope={setScope}
+                onOwn={(own) => setProjectModels(own ? agentModels(values) : null)} />}
+              target={target} locked={locked} onTarget={setTarget} />
+          )}
+          {tab === 'general' && (
+            <General values={values} status={status} project={project} own={projectModels !== null}
+              usesLocal={[target.model, ...Object.values(target.models)].some((ref) => ref && ref.provider !== 'anthropic')}
+              onChange={set} onModels={() => { setSection('agents'); setTab('models'); }} />
+          )}
           {tab === 'models' && (
             <Models values={values} overview={overview} activity={activity} section={section} onSection={setSection}
+              scope={project && <ScopePicker project={project} scope={scope} own={projectModels !== null} onScope={setScope}
+                onOwn={(own) => setProjectModels(own ? agentModels(values) : null)} />}
+              target={target} locked={locked} onTarget={setTarget}
               onChange={set} onSave={() => save(false)} onRefresh={refresh} onWorkflow={() => setTab('workflow')} onError={onError} />
           )}
           {tab === 'workflow' && (
@@ -103,13 +145,49 @@ export function Settings({ status, activity, tab: initial = 'general', onClose, 
   );
 }
 
-function General({ values, status, onChange, onModels }: { values: Values; status: Status | null; onChange: (patch: Partial<Values>) => void; onModels: () => void }) {
-  const usesLocal = [values.model, ...Object.values(values.models)].some((ref) => ref && ref.provider !== 'anthropic');
+/** Choix de ce que règle le tableau des agents : tous les projets, ou le projet ouvert. */
+function ScopePicker({ project, scope, own, onScope, onOwn }: {
+  project: Project;
+  scope: Scope;
+  /** Le projet a ses propres modèles et efforts. */
+  own: boolean;
+  onScope: (scope: Scope) => void;
+  onOwn: (own: boolean) => void;
+}) {
+  return (
+    <div className="row">
+      <label>Modèles et efforts de
+        <select value={scope} onChange={(e) => onScope(e.target.value as Scope)}>
+          <option value="project">ce projet : {project.name}</option>
+          <option value="global">tous les projets (par défaut)</option>
+        </select>
+      </label>
+      {scope === 'project' && (
+        <label className="check">
+          <input type="checkbox" checked={!own} onChange={(e) => onOwn(!e.target.checked)} />
+          Utiliser les réglages de tous les projets
+        </label>
+      )}
+    </div>
+  );
+}
+
+function General({ values, status, project, own, usesLocal, onChange, onModels }: {
+  values: Values;
+  status: Status | null;
+  project?: Project;
+  own: boolean;
+  usesLocal: boolean;
+  onChange: (patch: Partial<Values>) => void;
+  onModels: () => void;
+}) {
   return (
     <>
       <div className="settings-grid">
         <p className="muted wide">
-          Fournisseur, modèle et effort de chaque agent : onglet <button type="button" className="link" onClick={onModels}>Modèles</button>.
+          Fournisseur, modèle et effort de chaque agent : onglet <button type="button" className="link" onClick={onModels}>Modèles</button>
+          {project && (own ? ` (« ${project.name} » a les siens).` : ` (« ${project.name} » suit les réglages de tous les projets).`)}
+          {!project && ' (chaque projet peut avoir les siens).'}
         </p>
 
         <label className="wide">Bibliothèque d’assets partagée

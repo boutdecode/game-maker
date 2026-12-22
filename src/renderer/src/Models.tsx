@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { EFFORTS, roster } from '../../core/agent/roles';
 import { CLAUDE_MODELS, HF_HOST, PROVIDERS, refOfOllamaTag } from '../../core/models/providers';
-import type { Activity, Effort, GgufVariant, HfRepo, ModelRef, ModelsOverview, Provider, RoleId, Settings } from '../../shared/api';
+import type { Activity, AgentModels, Effort, GgufVariant, HfRepo, ModelRef, ModelsOverview, Provider, RoleId, Settings } from '../../shared/api';
 import { COMFY_FOLDERS } from '../../core/models/comfyui';
 import type { CustomModel, PipelineStep } from '../../core/models/catalog';
 import { CUSTOM_PREFIX } from '../../core/models/catalog';
@@ -34,6 +34,12 @@ interface Props {
   activity: Activity;
   section: Section;
   onSection: (section: Section) => void;
+  /** Choix de la portée (tous les projets ou le projet ouvert), au-dessus du tableau des agents. */
+  scope?: ReactNode;
+  /** Modèles et efforts de la portée choisie ; `locked` : ils suivent les réglages globaux. */
+  target: AgentModels;
+  locked: boolean;
+  onTarget: (patch: Partial<AgentModels>) => void;
   onChange: (patch: Partial<Settings>) => void;
   /** Enregistre sans fermer, puis relit l'état des moteurs. */
   onSave: () => Promise<void>;
@@ -44,7 +50,7 @@ interface Props {
 }
 
 /** Onglet des Réglages : fournisseurs, choix du modèle par agent, modèles installés et téléchargements. */
-export function Models({ values, overview, activity, section, onSection, onChange, onSave, onRefresh, onWorkflow, onError }: Props) {
+export function Models({ values, overview, activity, section, onSection, scope, target, locked, onTarget, onChange, onSave, onRefresh, onWorkflow, onError }: Props) {
   const [starting, setStarting] = useState<string | null>(null);
   const run = async (engine: 'ollama' | 'comfyui', action: 'start' | 'stop') => {
     setStarting(engine);
@@ -103,7 +109,12 @@ export function Models({ values, overview, activity, section, onSection, onChang
         ))}
       </nav>
 
-      {section === 'agents' && <Agents values={values} overview={overview} onChange={onChange} />}
+      {section === 'agents' && (
+        <>
+          {scope}
+          <Agents values={values} target={target} locked={locked} overview={overview} onChange={onTarget} />
+        </>
+      )}
       {section === 'installed' && <Installed overview={overview} onChanged={onRefresh} onError={onError} />}
       {section === 'download' && (
         <Downloads values={values} overview={overview} activity={activity} onChange={onChange} onSaveToken={onSave} onError={onError} />
@@ -161,12 +172,18 @@ export function ModelPicker({ label, value, overview, inherit, onChange }: {
   );
 }
 
-function Agents({ values, overview, onChange }: { values: Settings; overview: ModelsOverview | null; onChange: (patch: Partial<Settings>) => void }) {
+function Agents({ values: { agents }, target: values, locked, overview, onChange }: {
+  values: Settings;
+  target: AgentModels;
+  locked: boolean;
+  overview: ModelsOverview | null;
+  onChange: (patch: Partial<AgentModels>) => void;
+}) {
   const efforts = EFFORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>);
   const local = [values.model, ...Object.values(values.models)].some((ref) => ref && ref.provider !== 'anthropic');
   return (
     <>
-      <fieldset className="agents">
+      <fieldset className="agents" disabled={locked}>
         <legend>Fournisseur, modèle et effort par agent</legend>
         <span className="muted">Agent</span>
         <span className="muted">Fournisseur</span>
@@ -178,7 +195,7 @@ function Agents({ values, overview, onChange }: { values: Settings; overview: Mo
           onChange={(ref) => ref && onChange({ model: ref })} />
         <select aria-label="Effort par défaut" value={values.effort} onChange={(e) => onChange({ effort: e.target.value as Effort })}>{efforts}</select>
 
-        {Object.values(roster(values.agents).roles).map((role) => [
+        {Object.values(roster(agents).roles).map((role) => [
           <span key={`${role.id}-title`} title={role.description}>{role.title}</span>,
           <ModelPicker key={`${role.id}-model`} label={role.title} value={values.models[role.id]} overview={overview} inherit
             onChange={(ref) => onChange({ models: { ...values.models, [role.id]: ref } })} />,

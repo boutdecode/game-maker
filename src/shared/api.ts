@@ -13,8 +13,9 @@ import type { CatalogModel, CustomModel } from '../core/models/catalog';
 import type { GgufVariant, HfRepo } from '../core/models/huggingface';
 import type { PipelineSettings, PsxOptions } from '../core/models/pipeline';
 import type { ModelRef, Provider } from '../core/models/providers';
+import type { AgentModels } from '../core/project/agentModels';
 
-export type { AgentEvent, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
+export type { AgentEvent, AgentModels, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
 
 export type ChatItem = Exclude<AgentEvent, { type: 'usage' | 'thinking' }> | { type: 'user'; text: string } | { type: 'note'; text: string };
 
@@ -219,6 +220,9 @@ export interface StudioApi {
   quota(): Promise<Quota>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
+  /** Modèles et efforts des agents propres au projet ouvert ; null : il suit les réglages globaux. */
+  getProjectModels(): Promise<AgentModels | null>;
+  saveProjectModels(config: AgentModels | null): Promise<void>;
   /** Fournisseurs, modèles installés et catalogue, aux adresses réglées. */
   modelsOverview(): Promise<ModelsOverview>;
   /** Lance le téléchargement d'un modèle par Ollama : nom Ollama, ou `hf.co/org/depot:QUANT`. */
@@ -312,7 +316,7 @@ export interface StudioApi {
 }
 
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
-  status: true, quota: true, getSettings: true, saveSettings: true, activity: true,
+  status: true, quota: true, getSettings: true, saveSettings: true, getProjectModels: true, saveProjectModels: true, activity: true,
   modelsOverview: true, pullModel: true, deleteModel: true, searchHuggingface: true, huggingfaceVariants: true, downloadCatalog: true, startEngine: true, stopEngine: true, cancelDownload: true,
   listProjects: true, createProject: true, describeGame: true, importProject: true, removeProject: true,
   untrustedRepository: true, trustRepository: true, openProject: true, refresh: true, folder: true, paths: true, captures: true, attachImage: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,

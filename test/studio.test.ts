@@ -205,6 +205,42 @@ describe('service de l’application', () => {
     });
   });
 
+  it('donne au projet ses propres modèles et efforts, à la place des réglages globaux', async () => {
+    const { studio, project, events } = await setup();
+    const settings = await studio.getSettings();
+    expect(await studio.getProjectModels()).toBeNull();
+
+    const ollama = { provider: 'ollama' as const, model: 'qwen:27b' };
+    await expect(studio.saveProjectModels({ model: { provider: 'anthropic', model: 'gpt' }, models: {}, effort: 'high', efforts: {} })).rejects.toThrow(/Modèle inconnu/);
+    await expect(studio.saveProjectModels({ model: ollama, models: {}, effort: 'énorme' as never, efforts: {} })).rejects.toThrow(/effort/);
+    await studio.saveProjectModels({ model: ollama, models: { fantome: ollama }, effort: 'low', efforts: { tester: 'high' } });
+    expect(events).toContainEqual({ type: 'settings' });
+    expect(existsSync(path.join(project.dir, '.gamemaker/settings.json'))).toBe(true);
+    // Un agent inconnu n'est pas gardé ; les réglages globaux ne bougent pas.
+    expect(await studio.getProjectModels()).toEqual({ model: ollama, models: {}, effort: 'low', efforts: { tester: 'high' } });
+    expect(await studio.getSettings()).toEqual(settings);
+    // Tous les rôles du projet sont sur Ollama : le forfait n'est pas lu.
+    expect((await studio.quota()).available).toBe(false);
+
+    await studio.saveProjectModels(null);
+    expect(existsSync(path.join(project.dir, '.gamemaker/settings.json'))).toBe(false);
+    expect(await studio.getProjectModels()).toBeNull();
+    await studio.dispose();
+  });
+
+  it('oublie dans le projet le modèle d’un agent supprimé', async () => {
+    const { studio } = await setup();
+    const settings = await studio.getSettings();
+    const narrator = { id: 'narrateur', title: 'Narrateur', description: 'Écrit l’histoire.', prompt: 'Écris.', tools: [], owns: ['docs/story/'] };
+    await studio.saveSettings({ ...settings, agents: [narrator] });
+    const model = { provider: 'ollama' as const, model: 'qwen3:8b' };
+    await studio.saveProjectModels({ model: settings.model, models: { narrateur: model }, effort: settings.effort, efforts: { narrateur: 'low' } });
+    expect((await studio.getProjectModels())?.models.narrateur).toEqual(model);
+    await studio.saveSettings({ ...(await studio.getSettings()), agents: [] });
+    expect(await studio.getProjectModels()).toMatchObject({ models: {}, efforts: {} });
+    await studio.dispose();
+  });
+
   it('ne lit pas le forfait quand tous les rôles sont sur Ollama', async () => {
     const { studio } = await setup();
     await studio.saveSettings({ ...(await studio.getSettings()), model: { provider: 'ollama', model: 'qwen:27b' }, models: {} });
