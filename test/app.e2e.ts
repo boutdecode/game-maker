@@ -153,6 +153,52 @@ afterAll(async () => {
 const PLAN = '## Plan\n\n| Rôle | Tâche |\n|---|---|\n| developer | écrire hello.gd |';
 
 describe('application', () => {
+  it('co-écrit les spécifications d’un jeu avant de créer son projet', async () => {
+    const turns: Block[][] = [
+      [{ type: 'tool_use', name: 'mcp__studio__ask_questions', input: { questions: [{ question: 'Quel genre ?', options: ['Puzzle', 'Horreur'] }, { question: 'Quelle palette ?', options: ['Froide', 'Chaude'] }] } }],
+      [{ type: 'text', text: 'À vous.' }],
+      [{ type: 'text', text: 'Décidé : un puzzle.' }, { type: 'tool_use', name: 'mcp__studio__ask_questions', input: { questions: [{ question: 'Quelle caméra ?', options: ['De côté', 'De dessus'] }] } }],
+      [{ type: 'text', text: 'À vous.' }],
+      [{ type: 'tool_use', name: 'mcp__studio__propose_plan', input: { plan: '# Jardin\n\nUn puzzle vu de côté.' } }],
+      [{ type: 'text', text: 'Voilà.' }],
+    ];
+    fake.script = (actor) => (actor === 'director' && turns.shift()) || [{ type: 'text', text: 'fin' }];
+    const start = page.getByRole('button', { name: 'Co-écrire les spécifications…' });
+    await page.getByLabel('Nom du jeu').fill('Jardin');
+    expect(await start.isDisabled()).toBe(true);
+    await page.getByLabel('Description').fill('Un jardin hanté.');
+    await start.click();
+    const dialog = page.getByRole('dialog', { name: 'Co-écriture des spécifications' });
+    const image = path.join(sources, 'décor.png');
+    writeFileSync(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+    await dialog.locator('input[type=file]').setInputFiles(image);
+    await dialog.getByAltText('decor.png').waitFor();
+    await shot('0-specs-depart');
+
+    await dialog.getByRole('button', { name: 'Commencer' }).click();
+    await dialog.getByLabel('Puzzle').check();
+    await shot('0-specs-questions');
+    // La discussion se retrouve après un rechargement de la page.
+    await page.reload();
+    await page.evaluate(() => { window.confirm = () => true; });
+    await dialog.getByLabel('Puzzle').check();
+    await dialog.getByRole('button', { name: 'Répondre et continuer' }).click();
+    await dialog.getByLabel('De côté').check();
+    await dialog.getByRole('button', { name: 'Stop : rédiger les spécifications' }).click();
+    await dialog.getByText('Un puzzle vu de côté.').waitFor();
+    await shot('0-specs-proposition');
+
+    await dialog.getByRole('button', { name: 'Modifier le texte' }).click();
+    await dialog.getByLabel('Plan proposé').fill('# Jardin\n\nMa version.');
+    await answer([parent]);
+    await dialog.getByRole('button', { name: 'Créer avec ma version dans…' }).click();
+    await see('← Projets');
+    await see(/à partir de ses spécifications/);
+    expect(readFileSync(path.join(parent, 'jardin/docs/GDD.md'), 'utf8')).toBe('# Jardin\n\nMa version.\n');
+    expect(existsSync(path.join(parent, 'jardin/assets/source/references/decor.png'))).toBe(true);
+    await click('← Projets');
+  });
+
   it('crée un projet et enregistre un fichier modifié', async () => {
     await create('Cristaux', '3d');
     await click('▸ scenes');

@@ -6,7 +6,7 @@ import { Markdown } from './Markdown';
 import { Mentions } from './Mentions';
 import { Proposal, Questions } from './Plan';
 import { useRoster } from './roster';
-import { formatDuration, formatTokens } from './util';
+import { formatDuration, formatTokens, readImages } from './util';
 
 interface Props {
   chats: ChatTab[];
@@ -149,13 +149,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
   /** Enregistre les images dans le projet ; l'agent les lit via leur mention. */
   const attachImages = async (files: File[]) => {
     try {
-      return await Promise.all(files.map(async (file) => {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        let binary = '';
-        for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-        const ext = file.type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png';
-        return window.gm.attachImage(/\.[a-z0-9]+$/i.test(file.name) ? file.name : `image.${ext}`, btoa(binary));
-      }));
+      return await Promise.all((await readImages(files)).map(({ name, data }) => window.gm.attachImage(name, data)));
     } catch (error) {
       onError(error);
       return [];

@@ -177,6 +177,22 @@ label.inline, .dialog label.inline { display: flex; gap: 8px; align-items: cente
 .card-plan { display: grid; gap: 8px; border: 1px solid var(--accent); border-radius: 8px; padding: 10px; }
 .card-plan fieldset { border: 1px solid var(--line); border-radius: 6px; display: grid; gap: 4px; min-width: 0; }
 .card-plan textarea { width: 100%; resize: vertical; }
+.dialog.specs { width: min(900px, 94vw); height: 90vh; display: flex; flex-direction: column; overflow: hidden; }
+.dialog.specs.dragging { outline: 2px dashed var(--accent); outline-offset: -6px; }
+.dialog.specs .history { min-height: 0; }
+.dialog.specs .card-plan fieldset { grid-template-columns: 1fr; }
+.dialog.specs .card-plan label.choice { display: flex; }
+.dialog.specs form.row textarea { flex: 1; min-width: 0; resize: vertical; }
+.references { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.references label.button { display: inline-block; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+.references label.button:hover { border-color: var(--accent); }
+.references label.button:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.references input { position: absolute; width: 1px; height: 1px; padding: 0; opacity: 0; }
+.references ul { display: flex; gap: 6px; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+.references li { position: relative; }
+.references img { display: block; height: 56px; max-width: 110px; object-fit: cover; border: 1px solid var(--line); border-radius: 4px; }
+.references li button { position: absolute; top: 2px; right: 2px; padding: 0 6px; line-height: 1.4; }
+button.link.inline { padding: 0; text-decoration: underline; }
 .choice { display: flex; gap: 6px; align-items: baseline; }
 details .md { color: var(--text); padding-top: 4px; }
 .row.spread { justify-content: space-between; }

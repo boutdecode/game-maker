@@ -82,6 +82,15 @@ Le Graphiste, le Sound designer et le Développeur ont pour consigne de chercher
 
 À la création, indiquez le type de jeu, le graphisme et une courte description. Le Développeur en tire le `AGENTS.md` du projet et les premières pages du wiki (gameplay, graphisme, code), dans l'onglet **📝 AGENTS.md** ; cette demande consomme du budget. Un projet importé n'est pas concerné.
 
+**Co-écrire les spécifications…** sert à préciser le jeu avant de créer le projet. Un nom et une description suffisent ; le type de jeu et le graphisme, s'ils sont remplis, servent de point de départ.
+
+- Ajoutez si vous voulez des images de référence (.png, .jpg ou .webp, 10 au plus, 10 Mio chacune), au départ ou avec une réponse, puis cliquez sur **Commencer**.
+- L'agent pose ses questions série après série : genre, direction artistique, boucle de jeu, puis les détails. Il continue jusqu'à ce que vous cliquiez sur **Stop : rédiger les spécifications**.
+- Il rédige alors les spécifications. Retouchez le texte, demandez une nouvelle version ou reprenez les questions.
+- **Créer le projet dans…** crée le projet : le texte validé devient `docs/GDD.md`, les images vont dans `assets/source/references/`, puis le Développeur rédige l'`AGENTS.md` et le wiki.
+
+L'agent utilise le modèle et l'effort du Chef de projet. Rien n'est créé si vous abandonnez. La discussion survit à un rechargement de la page, pas à la fermeture de l'application ; son coût s'affiche dans la fenêtre et ne compte pas dans le total du projet.
+
 ### Mémoire du projet
 
 La connaissance du jeu se répartit en deux niveaux :

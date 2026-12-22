@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Brief, GameKind, ProjectCard, Status } from '../../shared/api';
+import type { Brief, GameKind, ProjectCard, SpecsState, Status } from '../../shared/api';
 import type { SettingsTab } from './Settings';
+import { Specs } from './Specs';
 
 /** Propositions seulement : les deux champs acceptent une autre réponse. */
 const GENRES: Record<GameKind, string[]> = {
@@ -26,6 +27,9 @@ export function Home({ status, onOpen, onSettings, onError }: Props) {
   const [name, setName] = useState('');
   const [kind, setKind] = useState<GameKind>('3d');
   const [brief, setBrief] = useState(NO_BRIEF);
+  /** Co-écriture en cours : elle se fait avant la création du projet. */
+  const [specs, setSpecs] = useState<SpecsState | null>(null);
+  const describable = Boolean(name.trim() && brief.description.trim());
   const complete = [name, brief.genre, brief.style, brief.description].every((value) => value.trim());
   const field = (key: keyof Brief) => ({
     value: brief[key],
@@ -35,6 +39,18 @@ export function Home({ status, onOpen, onSettings, onError }: Props) {
   const load = useCallback(() => void window.gm.listProjects().then(setProjects).catch(onError), [onError]);
   useEffect(load, [load]);
 
+  useEffect(() => {
+    // Abonnement d'abord : un état publié pendant la lecture ne doit pas être écrasé par un plus ancien.
+    let live = false;
+    const unsubscribe = window.gm.onEvent((event) => {
+      if (event.type !== 'specs') return;
+      live = true;
+      setSpecs(event.state);
+    });
+    window.gm.specs().then((state) => !live && setSpecs(state)).catch(onError);
+    return () => { live = true; unsubscribe(); };
+  }, [onError]);
+
   const create = async () => {
     const parent = await window.gm.pickDirectory();
     if (!parent) return;
@@ -43,6 +59,12 @@ export function Home({ status, onOpen, onSettings, onError }: Props) {
     } catch (error) {
       onError(error);
     }
+  };
+
+  const createFromSpecs = async (text: string) => {
+    const parent = await window.gm.pickDirectory();
+    if (!parent) return;
+    onOpen((await window.gm.createFromSpecs(parent, text)).id, { ...specs!.brief, specs: text });
   };
 
   const importExisting = async () => {
@@ -84,6 +106,8 @@ export function Home({ status, onOpen, onSettings, onError }: Props) {
         <datalist id="styles">{STYLES[kind].map((value) => <option key={value} value={value} />)}</datalist>
         <textarea aria-label="Description" placeholder="Description courte du jeu" rows={2} maxLength={1000} {...field('description')} />
         <button className="primary" disabled={!complete}>Créer dans…</button>
+        <button type="button" disabled={!describable} onClick={() => void window.gm.prepareSpecs(name, kind, brief).catch(onError)}
+          title={describable ? 'Un agent vous questionne pour affiner le jeu, avant de créer le projet' : 'Indiquez un nom et une description : l’agent demande le reste'}>Co-écrire les spécifications…</button>
         <button type="button" onClick={() => void importExisting()}>Importer un projet Godot ({kind.toUpperCase()})…</button>
       </form>
 
@@ -101,6 +125,8 @@ export function Home({ status, onOpen, onSettings, onError }: Props) {
           </li>
         ))}
       </ul>
+
+      {specs && <Specs key={specs.id} specs={specs} onCreate={createFromSpecs} onModels={() => onSettings('models')} onError={onError} />}
     </main>
   );
 }

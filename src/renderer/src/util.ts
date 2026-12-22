@@ -45,3 +45,14 @@ export function formatBytes(bytes: number): string {
   }
   return `${value.toLocaleString('fr-FR', { maximumFractionDigits: unit >= 3 ? 1 : 0 })} ${units[unit]}`;
 }
+
+/** Images d'un collage, d'un dépôt ou d'un sélecteur, prêtes à être envoyées au service (`data` en base64). */
+export function readImages(files: File[]): Promise<{ name: string; data: string }[]> {
+  return Promise.all(files.map(async (file) => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const ext = file.type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png';
+    return { name: /\.[a-z0-9]+$/i.test(file.name) ? file.name : `image.${ext}`, data: btoa(binary) };
+  }));
+}
