@@ -1,0 +1,44 @@
+{
+  "variant": "cascade",
+  "date": "2026-12-22T20:25:17.846Z",
+  "briefs": 1,
+  "completed": 1,
+  "playable": 1,
+  "scenarios": {
+    "passed": 5,
+    "total": 5
+  },
+  "costUsd": 0.9474849000000003,
+  "tokens": 1027282,
+  "results": [
+    {
+      "id": "collecte-2d",
+      "dir": "/home/kevin/Private/boutdecode/game-maker/eval/work/2026-12-22T20-13-43-013Z-cascade/collecte-2d",
+      "ok": true,
+      "health": {
+        "ok": true,
+        "errors": [],
+        "acceptance": {
+          "passed": 5,
+          "total": 5,
+          "failing": []
+        }
+      },
+      "playable": true,
+      "costUsd": 0.9474849000000003,
+      "tokens": 1027282,
+      "durationMs": 694831,
+      "requests": 4,
+      "denied": 2,
+      "captures": 0,
+      "maxContext": {
+        "developer": 26596,
+        "director": 27625,
+        "designer": 9972,
+        "level": 18384,
+        "tester": 28582
+      },
+      "score": null
+    }
+  ]
+}

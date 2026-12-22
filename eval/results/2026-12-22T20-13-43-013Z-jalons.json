@@ -1,0 +1,43 @@
+{
+  "variant": "jalons",
+  "date": "2026-12-22T20:30:16.247Z",
+  "briefs": 1,
+  "completed": 1,
+  "playable": 1,
+  "scenarios": {
+    "passed": 12,
+    "total": 12
+  },
+  "costUsd": 0.8171162999999999,
+  "tokens": 800248,
+  "results": [
+    {
+      "id": "collecte-2d",
+      "dir": "/home/kevin/Private/boutdecode/game-maker/eval/work/2026-12-22T20-13-43-013Z-jalons/collecte-2d",
+      "ok": true,
+      "health": {
+        "ok": true,
+        "errors": [],
+        "acceptance": {
+          "passed": 12,
+          "total": 12,
+          "failing": []
+        }
+      },
+      "playable": true,
+      "costUsd": 0.8171162999999999,
+      "tokens": 800248,
+      "durationMs": 993233,
+      "requests": 4,
+      "denied": 1,
+      "captures": 0,
+      "maxContext": {
+        "developer": 45034,
+        "director": 23566,
+        "designer": 9963,
+        "tester": 23232
+      },
+      "score": null
+    }
+  ]
+}
