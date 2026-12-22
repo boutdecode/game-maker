@@ -23,7 +23,8 @@ import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '
 import { assetVersions, restoreVersion, stageVersion } from '../core/assets/versions';
 import { checkVariant, comfyReadiness, discardVariants, keepVariant, listVariants, nextVariant, prepareVariants, recordVariant, variantsDir, type ComfyReadiness, type Variant } from '../core/assets/variants';
 import { Generator } from '../core/tools/generate';
-import { Blender } from '../core/tools/blender';
+import { Blender, qualityWarnings, type ModelStats } from '../core/tools/blender';
+import { checkTransform, isIdentity, transformScript, type ModelTransform } from '../core/assets/transform';
 import { importExternal } from '../core/library/external';
 import { AssetLibrary } from '../core/library/library';
 import { appRoot, resolveInside } from '../core/paths';
@@ -47,6 +48,8 @@ const HIDDEN = /^\.|\.(import|uid)$/;
 const MAX_PATHS = 50_000;
 const CHAT_ID = /^c\d+$/;
 const NEW_CHAT = 'Nouveau chat';
+/** 50 Mo une fois décodé. */
+const MAX_ASSET_BASE64 = Math.ceil((50 * 1024 * 1024 * 4) / 3);
 
 /** Le studio d'assets ne travaille que sous assets/. */
 function assetPath(file: string): string {
@@ -1454,6 +1457,55 @@ export class Studio implements StudioApi {
     } finally {
       this.variants = null;
     }
+  }
+
+  async writeAsset(file: string, data: string): Promise<void> {
+    const project = this.editable();
+    const relative = assetPath(file);
+    if (!/\.(png|wav)$/i.test(relative)) throw new Error('Le studio enregistre les PNG et les WAV.');
+    if (typeof data !== 'string' || !data) throw new Error('Contenu vide.');
+    if (data.length > MAX_ASSET_BASE64) throw new Error('Fichier trop gros (50 Mo au plus).');
+    const bytes = Buffer.from(data, 'base64');
+    const signature = /\.png$/i.test(relative) ? bytes.subarray(1, 4).toString() === 'PNG' : bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WAVE';
+    if (!signature) throw new Error(`Ce n’est pas un ${path.extname(relative).slice(1).toUpperCase()} valide.`);
+    const target = resolveInside(project.dir, relative);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, bytes);
+    this.emit({ type: 'files', projectId: project.id });
+    await this.commit(project, `feat(assets): retouche ${path.basename(relative)}`, relative);
+    this.verifyAfterChange(project, [relative]);
+  }
+
+  /** Blender du projet ouvert, ou une erreur s'il est introuvable. */
+  private async blender(project: Project): Promise<Blender> {
+    const { blender } = await this.toolPaths();
+    if (!blender) throw new Error('Blender introuvable : réglez son chemin dans Réglages › Général.');
+    return new Blender(blender, project.dir);
+  }
+
+  async modelStats(file: string): Promise<{ stats: ModelStats | null; warnings: string[] }> {
+    const project = this.project();
+    const relative = assetPath(file);
+    const report = await (await this.blender(project)).inspect(relative);
+    if (!report.stats) throw new Error(`Lecture du modèle échouée : ${report.errors.join(' ')}`);
+    return { stats: report.stats, warnings: qualityWarnings(report.stats) };
+  }
+
+  async transformModel(file: string, transform: ModelTransform): Promise<void> {
+    const project = this.editable();
+    const relative = assetPath(file);
+    if (!/\.(gltf|glb)$/i.test(relative)) throw new Error('Seuls les modèles .gltf et .glb se transforment ici.');
+    const checked = checkTransform(transform);
+    if (isIdentity(checked)) return;
+    const script = '.godot/gamemaker/transform.py';
+    const absolute = resolveInside(project.dir, script);
+    mkdirSync(path.dirname(absolute), { recursive: true });
+    writeFileSync(absolute, transformScript(checked));
+    const report = await (await this.blender(project)).edit(relative, script, relative);
+    if (!report.ok) throw new Error(`Blender a échoué : ${report.errors.join(' ')}\n${report.log.slice(-1200)}`);
+    this.emit({ type: 'files', projectId: project.id });
+    await this.commit(project, `feat(assets): transforme ${path.basename(relative)}`);
+    this.verifyAfterChange(project, [relative]);
   }
 
   async discardVariants(file: string): Promise<void> {

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { importExternal } from '../src/core/library/external';
 import { sandboxed } from '../src/core/sandbox';
 import { Blender, formatStats } from '../src/core/tools/blender';
+import { transformScript } from '../src/core/assets/transform';
 import { findXvfb, Godot, importTargets } from '../src/core/tools/godot';
 import { locateTools } from '../src/core/tools/locate';
 import { MAX_IMAGE_SIDE, pngSide } from '../src/core/agent/mcp';
@@ -242,6 +243,27 @@ describe('Blender', () => {
     const godot = new Godot(tools.godot, dir);
     expect((await godot.check()).errors).toEqual([]);
     expect(existsSync(path.join(dir, 'assets/models/cube.gltf.import'))).toBe(true);
+  });
+
+  it('met à l’échelle, tourne, pose sur sa base et décime un modèle du studio', async () => {
+    const { dir } = await newProject();
+    put(dir, 'assets/source/boule.py', 'import bpy\nbpy.ops.mesh.primitive_uv_sphere_add(radius=1, location=(3, 0, 5))\nbpy.ops.mesh.primitive_cube_add(size=2, location=(3, 0, 2))\n');
+    const blender = new Blender(tools.blender, dir);
+    expect((await blender.build('assets/source/boule.py', 'assets/models/boule.glb')).errors).toEqual([]);
+    const before = (await blender.inspect('assets/models/boule.glb')).stats!;
+    const transform = async (script: string) => {
+      put(dir, '.godot/gamemaker/transform.py', script);
+      const edited = await blender.edit('assets/models/boule.glb', '.godot/gamemaker/transform.py', 'assets/models/boule.glb');
+      expect(edited.errors, edited.log).toEqual([]);
+      return (await blender.inspect('assets/models/boule.glb')).stats!;
+    };
+    const moved = await transform(transformScript({ scale: 0.5, rotation: [0, 0, 90], originToBase: true }));
+    expect(moved.triangles).toBe(before.triangles);
+    expect(moved.size[2]).toBeCloseTo(before.size[2] * 0.5, 2);
+    expect(moved.min[2]).toBeCloseTo(0, 2);
+    expect(moved.min[0] + moved.max[0]).toBeCloseTo(0, 2);
+    const decimated = await transform(transformScript({ scale: 1, rotation: [0, 0, 0], originToBase: false, triangles: 200 }));
+    expect(decimated.triangles).toBeLessThanOrEqual(220);
   });
 
   it('ne laisse pas de dossier de textures vide', async () => {

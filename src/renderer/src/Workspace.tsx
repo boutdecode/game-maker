@@ -295,6 +295,8 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
 
   const showAssetChat = (file: string) => run(async () => showChat(await window.gm.assetChat(file), roleOf(file)))();
 
+  const markStudioDirty = useCallback((value: boolean) => { dirty.current = value; }, []);
+
   const openStudio = () => {
     if (!discard()) return;
     dirty.current = false;
@@ -312,7 +314,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
         <span className="badge">{project.kind.toUpperCase()}</span>
         <span className="spacer" />
         {studio
-          ? <button className="selected" onClick={() => setStudio(false)}>← Quitter le studio</button>
+          ? <button className="selected" onClick={() => { if (discard()) { dirty.current = false; setStudio(false); } }}>← Quitter le studio</button>
           : <button title="Créer, retoucher et comparer les assets" onClick={openStudio}>🎨 Studio</button>}
         <button onClick={() => setBrainstorming(true)}>Boîte à idées</button>
         {activity.playing
@@ -336,7 +338,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
       {studio && (
         <AssetStudio paths={paths} version={version} initial={selection?.host === 'project' && selection.path.startsWith('assets/') ? selection.path : null}
           working={new Set(activity.runs.map((item) => item.chat))} locked={activity.runs.length > 0}
-          onAsk={askAsset} onShowChat={showAssetChat} onCreate={() => setCreating(true)} onSettings={onSettings} onError={onError} />
+          onAsk={askAsset} onShowChat={showAssetChat} onCreate={() => setCreating(true)} onSettings={onSettings} onDirty={markStudioDirty} onError={onError} />
       )}
 
       {!studio && <>

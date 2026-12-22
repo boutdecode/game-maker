@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { agentVariantsRequest, comfyReadiness, keepVariant, listVariants, nextVariant, prepareVariants, recordVariant, variantsDir } from '../src/core/assets/variants';
 import { DEFAULT_PIPELINE } from '../src/core/models/pipeline';
+import { checkTransform, isIdentity, transformScript } from '../src/core/assets/transform';
 import { assetContent, assetVersions, restoreVersion, stageVersion } from '../src/core/assets/versions';
 import { History } from '../src/core/project/history';
 import { Studio } from '../src/main/studio';
@@ -250,5 +251,47 @@ describe('variantes dans le service', () => {
     } finally {
       fake.server.close();
     }
+  });
+});
+
+describe('retouches à la main', () => {
+  async function setup() {
+    const studio = new Studio(temp(), () => {});
+    const project = await studio.createProject('Jeu', '2d', temp());
+    await studio.openProject(project.id);
+    return { studio, project };
+  }
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  it('enregistre un PNG ou un WAV valide sous assets/ et le commite', async () => {
+    const { studio, project } = await setup();
+    await studio.writeAsset('assets/sprites/point.png', png);
+    expect(readFileSync(path.join(project.dir, 'assets/sprites/point.png'))).toEqual(Buffer.from(png, 'base64'));
+    expect((await studio.assetVersions('assets/sprites/point.png'))[0]!.subject).toMatch(/retouche point\.png/);
+    await expect(studio.writeAsset('assets/sprites/faux.png', Buffer.from('pas une image').toString('base64'))).rejects.toThrow(/PNG valide/);
+    await expect(studio.writeAsset('assets/audio/son.wav', png)).rejects.toThrow(/WAV valide/);
+    await expect(studio.writeAsset('assets/scripts/x.gd', png)).rejects.toThrow(/PNG et les WAV/);
+    await expect(studio.writeAsset('project.png', png)).rejects.toThrow(/assets/);
+    await studio.dispose();
+  });
+
+  it('refuse de transformer autre chose qu’un .gltf ou un .glb', async () => {
+    const { studio } = await setup();
+    await expect(studio.transformModel('assets/models/a.fbx', { scale: 2, rotation: [0, 0, 0], originToBase: false })).rejects.toThrow(/gltf et .glb/);
+    await expect(studio.transformModel('assets/models/a.glb', { scale: -1, rotation: [0, 0, 0], originToBase: false })).rejects.toThrow(/Échelle/);
+    // Rien à faire : Blender n'est pas lancé.
+    await expect(studio.transformModel('assets/models/a.glb', { scale: 1, rotation: [360, 0, 0], originToBase: false })).resolves.toBeUndefined();
+    await studio.dispose();
+  });
+
+  it('écrit le script de transformation', () => {
+    expect(isIdentity(checkTransform({}))).toBe(true);
+    expect(() => checkTransform({ rotation: [1, 2] })).toThrow(/trois angles/);
+    expect(() => checkTransform({ triangles: 3 })).toThrow(/trop bas/);
+    const script = transformScript({ scale: 2, rotation: [90, 0, 0], originToBase: true, triangles: 500 });
+    expect(script).toContain('Matrix.Scale(2, 4)');
+    expect(script).toContain(`Matrix.Rotation(${Math.PI / 2}, 4, "X")`);
+    expect(script).toContain('budget = 500');
+    expect(script).toContain('if True:');
   });
 });

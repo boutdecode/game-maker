@@ -5,6 +5,8 @@ import type { Quota } from '../core/agent/quota';
 import type { Capture } from '../core/captures';
 import type { AssetVersion } from '../core/assets/versions';
 import type { ComfyReadiness, Variant } from '../core/assets/variants';
+import type { ModelTransform } from '../core/assets/transform';
+import type { ModelStats } from '../core/tools/blender';
 import type { Idea, IdeaDraft, IdeaStatus } from '../core/ideas';
 import type { Brief } from '../core/brief';
 import type { Asset, AssetType } from '../core/library/library';
@@ -17,7 +19,7 @@ import type { PipelineSettings, PsxOptions } from '../core/models/pipeline';
 import type { ModelRef, Provider } from '../core/models/providers';
 import type { AgentModels } from '../core/project/agentModels';
 
-export type { AgentEvent, AgentModels, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, AssetVersion, Brief, ComfyReadiness, Variant, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
+export type { AgentEvent, AgentModels, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, AssetVersion, Brief, ComfyReadiness, Variant, ModelTransform, ModelStats, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
 
 export type ChatItem = Exclude<AgentEvent, { type: 'usage' | 'thinking' }> | { type: 'user'; text: string } | { type: 'note'; text: string };
 
@@ -334,6 +336,12 @@ export interface StudioApi {
   keepVariant(path: string, variant: string): Promise<void>;
   discardVariants(path: string): Promise<void>;
   stopVariants(): Promise<void>;
+  /** Enregistre une retouche faite à la main (PNG ou WAV, en base64), puis commite. */
+  writeAsset(path: string, data: string): Promise<void>;
+  /** Statistiques d'un modèle 3D et ce qu'il faudrait y corriger. */
+  modelStats(path: string): Promise<{ stats: ModelStats | null; warnings: string[] }>;
+  /** Échelle, rotation, origine et décimation d'un modèle .gltf ou .glb, réécrit en place, puis commit. */
+  transformModel(path: string, transform: ModelTransform): Promise<void>;
 }
 
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
@@ -348,6 +356,7 @@ export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   libraryFolder: true, librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,
   assetVersions: true, assetVersion: true, restoreAssetVersion: true, assetChat: true,
   variantsReadiness: true, listVariants: true, generateVariants: true, keepVariant: true, discardVariants: true, stopVariants: true,
+  writeAsset: true, modelStats: true, transformModel: true,
 };
 
 export interface Bridge extends StudioApi {

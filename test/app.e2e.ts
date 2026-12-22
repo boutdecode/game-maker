@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { FakeModel, type Block } from './fake-model';
 import { texturedFbx } from './fixtures';
 import { temp } from './helpers';
+import { encodeWav } from '../src/renderer/src/studio/audio';
 
 const fake = new FakeModel();
 const parent = temp('gm-games-');
@@ -743,6 +744,35 @@ describe('application', () => {
     await page.locator('.variant-grid li').nth(1).getByRole('button', { name: 'Garder' }).click();
     await expect.poll(() => readFileSync(file, 'utf8')).toContain('gold');
     await expect.poll(() => existsSync(variants)).toBe(false);
+
+    // Retouche à la main : un point au crayon, puis Enregistrer.
+    const dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    await page.evaluate((data) => window.gm.writeAsset('assets/sprites/pion.png', data), dot);
+    await page.getByRole('button', { name: 'pion.png' }).click();
+    await click('Éditer');
+    await page.getByLabel('Couleur', { exact: true }).fill('#ff00ff');
+    await page.getByLabel('Image à éditer').click();
+    await shot('5c-editeur-pixels');
+    await click('Enregistrer');
+    const pion = path.join(parent, 'cristaux/assets/sprites/pion.png');
+    await expect.poll(() => readFileSync(pion).toString('base64')).not.toBe(dot);
+    expect(readFileSync(pion).subarray(1, 4).toString()).toBe('PNG');
+
+    // Un son : normalisé puis enregistré en WAV.
+    const quiet = Float32Array.from({ length: 4000 }, (_, index) => 0.1 * Math.sin(index / 5));
+    const wav = Buffer.from(encodeWav({ sampleRate: 8000, channels: [quiet] }));
+    await page.evaluate((data) => window.gm.writeAsset('assets/audio/bip.wav', data), wav.toString('base64'));
+    await click(/^Sons/);
+    await page.getByRole('button', { name: 'bip.wav' }).click();
+    await click('Éditer');
+    await page.getByLabel('Forme d’onde').waitFor();
+    await see('0.50 s · mono · 8000 Hz');
+    await click('Normaliser');
+    await shot('5d-editeur-son');
+    await click('Enregistrer');
+    const bip = path.join(parent, 'cristaux/assets/audio/bip.wav');
+    await expect.poll(() => readFileSync(bip).equals(wav)).toBe(false);
+    expect(Math.max(...[...new Int16Array(readFileSync(bip).buffer.slice(44))].map(Math.abs))).toBeGreaterThan(30_000);
     await click('← Quitter le studio');
     await page.getByRole('button', { name: 'Nouvel asset…' }).waitFor();
   });
