@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { AssetList } from './AssetList';
 import { AssetView } from './AssetView';
 import { Iterate } from './Iterate';
+import { Variants } from './Variants';
+import type { SettingsTab } from '../Settings';
 
 interface Props {
   paths: string[];
@@ -15,11 +17,13 @@ interface Props {
   onAsk: (file: string, request: string) => Promise<string>;
   onShowChat: (file: string) => void;
   onCreate: () => void;
+  onSettings: (tab: SettingsTab) => void;
   onError: (error: unknown) => void;
 }
 
 /** Espace plein écran des assets : liste, grande vue et itérations. */
-export function AssetStudio({ paths, version, initial, working, locked, onAsk, onShowChat, onCreate, onError }: Props) {
+export function AssetStudio({ paths, version, initial, working, locked, onAsk, onShowChat, onCreate, onSettings, onError }: Props) {
+  const [panel, setPanel] = useState<'iterate' | 'variants'>('iterate');
   const [file, setFile] = useState<string | null>(initial);
   /** Version comparée et sa copie dans le projet. */
   const [compared, setCompared] = useState<{ hash: string; path: string } | null>(null);
@@ -43,6 +47,8 @@ export function AssetStudio({ paths, version, initial, working, locked, onAsk, o
     setChats((current) => ({ ...current, [file]: chat }));
   };
 
+  const busy = Boolean(file && chats[file] && working.has(chats[file]!));
+
   return (
     <div className="asset-studio">
       <AssetList paths={paths} selected={file} version={version} onSelect={setFile} onCreate={onCreate} />
@@ -59,11 +65,20 @@ export function AssetStudio({ paths, version, initial, working, locked, onAsk, o
         )}
       </section>
       <aside className="asset-side">
-        {file
-          ? <Iterate key={file} file={file} version={version} compared={compared?.hash ?? null} onCompare={compare}
-              working={Boolean(chats[file] && working.has(chats[file]!))} locked={locked}
-              onAsk={ask} onShowChat={() => onShowChat(file)} onError={onError} />
-          : <p className="muted pad">Les retouches et les versions de l’asset s’affichent ici.</p>}
+        {file && (
+          <nav className="tabs">
+            <button className={panel === 'iterate' ? 'selected' : ''} onClick={() => setPanel('iterate')}>Retouches</button>
+            <button className={panel === 'variants' ? 'selected' : ''} onClick={() => setPanel('variants')}>Variantes</button>
+          </nav>
+        )}
+        {file && panel === 'iterate' && (
+          <Iterate key={file} file={file} version={version} compared={compared?.hash ?? null} onCompare={compare}
+            working={busy} locked={locked} onAsk={ask} onShowChat={() => onShowChat(file)} onError={onError} />
+        )}
+        {file && panel === 'variants' && (
+          <Variants key={file} file={file} version={version} working={busy} locked={locked} onAsk={ask} onSettings={onSettings} onError={onError} />
+        )}
+        {!file && <p className="muted pad">Les retouches, les versions et les variantes de l’asset s’affichent ici.</p>}
       </aside>
     </div>
   );

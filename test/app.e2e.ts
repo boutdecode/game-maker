@@ -723,6 +723,26 @@ describe('application', () => {
     await click('Restaurer');
     await expect.poll(() => readFileSync(file, 'utf8')).toContain('red');
     await expect.poll(() => page.locator('.versions li').count()).toBe(3);
+
+    // Un SVG ne passe pas par ComfyUI : les variantes sont demandées au Graphiste.
+    const variants = path.join(parent, 'cristaux/assets/source/variants/gemme');
+    const proposals: Block[] = [
+      { type: 'tool_use', name: 'Write', input: { file_path: path.join(variants, 'v1.svg'), content: svg('green') } },
+      { type: 'tool_use', name: 'Write', input: { file_path: path.join(variants, 'v2.svg'), content: svg('gold') } },
+      { type: 'text', text: 'Deux variantes.' },
+    ];
+    fake.script = () => [proposals.shift() ?? { type: 'text', text: 'fin' }];
+    await click('Variantes');
+    await page.getByLabel('Description des variantes').fill('Autres couleurs');
+    await page.getByLabel('Nombre').selectOption('2');
+    await click('Variantes par Graphiste');
+    await see('Deux variantes.');
+    await page.getByText(/travaille…/).waitFor({ state: 'detached' });
+    await expect.poll(() => page.locator('.variant-grid li').count()).toBe(2);
+    await shot('5b-variantes');
+    await page.locator('.variant-grid li').nth(1).getByRole('button', { name: 'Garder' }).click();
+    await expect.poll(() => readFileSync(file, 'utf8')).toContain('gold');
+    await expect.poll(() => existsSync(variants)).toBe(false);
     await click('← Quitter le studio');
     await page.getByRole('button', { name: 'Nouvel asset…' }).waitFor();
   });

@@ -4,6 +4,7 @@ import type { BuiltinRoleId, CustomAgent, Effort, Mode, RoleId, StudioTool } fro
 import type { Quota } from '../core/agent/quota';
 import type { Capture } from '../core/captures';
 import type { AssetVersion } from '../core/assets/versions';
+import type { ComfyReadiness, Variant } from '../core/assets/variants';
 import type { Idea, IdeaDraft, IdeaStatus } from '../core/ideas';
 import type { Brief } from '../core/brief';
 import type { Asset, AssetType } from '../core/library/library';
@@ -16,7 +17,7 @@ import type { PipelineSettings, PsxOptions } from '../core/models/pipeline';
 import type { ModelRef, Provider } from '../core/models/providers';
 import type { AgentModels } from '../core/project/agentModels';
 
-export type { AgentEvent, AgentModels, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, AssetVersion, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
+export type { AgentEvent, AgentModels, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, AssetVersion, Brief, ComfyReadiness, Variant, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
 
 export type ChatItem = Exclude<AgentEvent, { type: 'usage' | 'thinking' }> | { type: 'user'; text: string } | { type: 'note'; text: string };
 
@@ -212,7 +213,9 @@ export type StudioEvent =
   | { type: 'thinking'; projectId: string; chat: string; role: RoleId; text: string }
   | { type: 'files'; projectId: string }
   /** Onglet ouvert par le service de lui-même, à afficher. */
-  | { type: 'open-chat'; projectId: string; chat: string; role: RoleId };
+  | { type: 'open-chat'; projectId: string; chat: string; role: RoleId }
+  /** Avancement des variantes du studio d'assets : `step` dit ce qui tourne. */
+  | { type: 'variants'; projectId: string; target: string; step: 'image' | '3d' | 'psx' | 'done'; done: number; total: number; error?: string };
 
 /** Méthodes du service, appelables depuis l'interface. */
 export interface StudioApi {
@@ -322,6 +325,15 @@ export interface StudioApi {
   restoreAssetVersion(path: string, hash: string): Promise<void>;
   /** Onglet de chat propre à l'asset, créé au premier appel. */
   assetChat(path: string): Promise<string>;
+  /** ComfyUI peut-il produire les variantes de cet asset ? */
+  variantsReadiness(path: string): Promise<ComfyReadiness>;
+  listVariants(path: string): Promise<Variant[]>;
+  /** Images par ComfyUI : la première graine est `seed` si elle est donnée. Rend les variantes produites, même après une erreur. */
+  generateVariants(path: string, prompt: string, count: number, size: number, seed?: number): Promise<{ variants: Variant[]; error: string | null }>;
+  /** Variante à la place de l'asset (une image passe par l'Image-to-3D et le PSX pour un modèle), puis commit. */
+  keepVariant(path: string, variant: string): Promise<void>;
+  discardVariants(path: string): Promise<void>;
+  stopVariants(): Promise<void>;
 }
 
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
@@ -335,6 +347,7 @@ export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   ideas: true, saveIdea: true, challengeIdea: true, setIdeaStatus: true, taskIdea: true,
   libraryFolder: true, librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,
   assetVersions: true, assetVersion: true, restoreAssetVersion: true, assetChat: true,
+  variantsReadiness: true, listVariants: true, generateVariants: true, keepVariant: true, discardVariants: true, stopVariants: true,
 };
 
 export interface Bridge extends StudioApi {

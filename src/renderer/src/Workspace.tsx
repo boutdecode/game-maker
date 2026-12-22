@@ -336,7 +336,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
       {studio && (
         <AssetStudio paths={paths} version={version} initial={selection?.host === 'project' && selection.path.startsWith('assets/') ? selection.path : null}
           working={new Set(activity.runs.map((item) => item.chat))} locked={activity.runs.length > 0}
-          onAsk={askAsset} onShowChat={showAssetChat} onCreate={() => setCreating(true)} onError={onError} />
+          onAsk={askAsset} onShowChat={showAssetChat} onCreate={() => setCreating(true)} onSettings={onSettings} onError={onError} />
       )}
 
       {!studio && <>

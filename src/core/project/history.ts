@@ -51,7 +51,8 @@ export function conventional(request: string): string {
 }
 
 const MAX_PATCH = 200_000;
-const EXCLUDED = ['.gamemaker/', '.godot/', '/build/'];
+/** Les variantes du studio d'assets sont des essais : hors de l'historique. */
+const EXCLUDED = ['.gamemaker/', '.godot/', '/build/', '/assets/source/variants/', '/assets/source/audio/variants/'];
 const IN_PROGRESS = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply'];
 const FALLBACK = {
   GIT_AUTHOR_NAME: 'Game Maker', GIT_AUTHOR_EMAIL: 'gamemaker@localhost',

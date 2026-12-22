@@ -21,6 +21,9 @@ import { CAPTURES_DIR, listCaptures, saveAttachment } from '../core/captures';
 import { debugPrompt, openLog } from '../core/debug';
 import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '../core/ideas';
 import { assetVersions, restoreVersion, stageVersion } from '../core/assets/versions';
+import { checkVariant, comfyReadiness, discardVariants, keepVariant, listVariants, nextVariant, prepareVariants, recordVariant, variantsDir, type ComfyReadiness, type Variant } from '../core/assets/variants';
+import { Generator } from '../core/tools/generate';
+import { Blender } from '../core/tools/blender';
 import { importExternal } from '../core/library/external';
 import { AssetLibrary } from '../core/library/library';
 import { appRoot, resolveInside } from '../core/paths';
@@ -74,6 +77,8 @@ export class Studio implements StudioApi {
   private readonly abandoned = new WeakSet<ChildProcess>();
   private checking = false;
   private building: { abort: AbortController } | null = null;
+  /** Variantes ComfyUI en cours (studio d'assets). */
+  private variants: AbortController | null = null;
   private installing: { abort: AbortController; percent: number } | null = null;
   /** Téléchargements de modèles, en cours ou échoués (gardés pour montrer l'erreur). */
   private readonly engines = new Map<Engine, Running>();
@@ -1339,6 +1344,120 @@ export class Studio implements StudioApi {
     mkdirSync(path.dirname(stateFile), { recursive: true });
     writeFileSync(stateFile, `${JSON.stringify({ ...state, chats: { ...chats, [relative]: chat } }, null, 2)}\n`);
     return chat;
+  }
+
+  async variantsReadiness(file: string): Promise<ComfyReadiness> {
+    const relative = assetPath(file);
+    const settings = await this.getSettings();
+    const pipeline = { ...DEFAULT_PIPELINE, ...settings.pipeline };
+    const overview = pipeline.enabled ? await this.modelsOverview().catch(() => null) : null;
+    return comfyReadiness(pipeline, overview, /\.(gltf|glb)$/i.test(relative));
+  }
+
+  async listVariants(file: string): Promise<Variant[]> {
+    return listVariants(this.project().dir, assetPath(file));
+  }
+
+  /** Générateur ComfyUI et Blender du projet, si le workflow est prêt. */
+  private async generator(project: Project, target: string): Promise<{ generator: Generator; blender: Blender; pipeline: PipelineConfig }> {
+    const readiness = await this.variantsReadiness(target);
+    if (!readiness.available) throw new Error(readiness.reason ?? 'ComfyUI indisponible.');
+    const settings = await this.getSettings();
+    const pipeline = this.pipelineConfig(settings)!;
+    const { blender: binary } = locateTools({ godot: settings.godot, blender: settings.blender });
+    const blender = new Blender(binary ?? 'blender', project.dir);
+    return { generator: new Generator(project.dir, pipeline, blender), blender, pipeline };
+  }
+
+  async generateVariants(file: string, prompt: string, count: number, size: number, seed?: number): Promise<{ variants: Variant[]; error: string | null }> {
+    const project = this.project();
+    const target = assetPath(file);
+    if (!/\.(png|jpe?g|webp|gltf|glb)$/i.test(target)) throw new Error('ComfyUI ne produit que des images (et des modèles 3D à partir d’elles).');
+    if (typeof prompt !== 'string' || prompt.trim().length < 3) throw new Error('Décrivez l’asset.');
+    const total = Math.max(1, Math.min(8, Math.round(Number(count) || 1)));
+    const side = Math.max(256, Math.min(2048, Math.round((Number(size) || 1024) / 64) * 64));
+    if (this.variants) throw new Error('Des variantes sont déjà en cours.');
+    const abort = new AbortController();
+    this.variants = abort;
+    const produced: Variant[] = [];
+    const progress = (step: 'image' | 'done', error?: string) =>
+      this.emit({ type: 'variants', projectId: project.id, target, step, done: produced.length, total, error });
+    try {
+      const { generator } = await this.generator(project, target);
+      prepareVariants(project.dir, target);
+      for (let index = 0; index < total; index += 1) {
+        progress('image');
+        const variant: Variant = {
+          file: nextVariant(project.dir, target, 'png'),
+          seed: index === 0 && Number.isInteger(seed) ? seed : Math.floor(Math.random() * 2 ** 31),
+          prompt: prompt.trim(),
+        };
+        await generator.textToImage(variant.prompt!, variant.file, { width: side, height: side, seed: variant.seed }, abort.signal);
+        recordVariant(project.dir, variant);
+        produced.push(variant);
+      }
+      progress('done');
+      return { variants: produced, error: null };
+    } catch (error) {
+      const text = abort.signal.aborted ? 'Arrêté.' : (error as Error).message;
+      progress('done', text);
+      return { variants: produced, error: text };
+    } finally {
+      this.variants = null;
+    }
+  }
+
+  async stopVariants(): Promise<void> {
+    this.variants?.abort();
+  }
+
+  async keepVariant(file: string, variant: string): Promise<void> {
+    const project = this.editable();
+    const target = assetPath(file);
+    checkVariant(target, variant);
+    const image = /\.(png|jpe?g|webp)$/i.test(variant);
+    if (/\.(gltf|glb)$/i.test(target) && image) {
+      await this.variantTo3d(project, target, variant);
+    } else {
+      keepVariant(project.dir, target, variant);
+    }
+    this.emit({ type: 'files', projectId: project.id });
+    await this.commit(project, `feat(assets): garde une variante de ${path.basename(target)}`);
+    this.verifyAfterChange(project, [target]);
+  }
+
+  /** L'image retenue devient le modèle : Image-to-3D vers assets/source/models/, puis traitement PSX vers l'asset. */
+  private async variantTo3d(project: Project, target: string, image: string): Promise<void> {
+    if (this.variants) throw new Error('Des variantes sont déjà en cours.');
+    const abort = new AbortController();
+    this.variants = abort;
+    const emit = (step: '3d' | 'psx' | 'done', done: number, error?: string) =>
+      this.emit({ type: 'variants', projectId: project.id, target, step, done, total: 2, error });
+    try {
+      const { generator, blender, pipeline } = await this.generator(project, target);
+      const name = path.basename(variantsDir(target));
+      // L'image source est gardée, comme dans le workflow du Graphiste.
+      const source = `assets/source/images/${name}.png`;
+      mkdirSync(path.dirname(resolveInside(project.dir, source)), { recursive: true });
+      writeFileSync(resolveInside(project.dir, source), readFileSync(resolveInside(project.dir, image)));
+      emit('3d', 0);
+      const raw = `assets/source/models/${name}.glb`;
+      await generator.imageTo3d(source, raw, {}, abort.signal);
+      emit('psx', 1);
+      const processed = await blender.psx(raw, target, pipeline.psx);
+      if (!processed.ok) throw new Error(`Traitement PSX échoué : ${processed.errors.join(' ')}\n${processed.log.slice(-800)}`);
+      discardVariants(project.dir, target);
+      emit('done', 2);
+    } catch (error) {
+      emit('done', 0, abort.signal.aborted ? 'Arrêté.' : (error as Error).message);
+      throw error;
+    } finally {
+      this.variants = null;
+    }
+  }
+
+  async discardVariants(file: string): Promise<void> {
+    discardVariants(this.project().dir, assetPath(file));
   }
 
   private async library(): Promise<AssetLibrary | null> {
