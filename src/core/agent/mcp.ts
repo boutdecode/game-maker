@@ -12,6 +12,7 @@ import { MAX_TRIANGLES, MIN_TRIANGLES, TEXTURE_SIZES, type PipelineConfig } from
 import { Godot, type GodotSession, type PlayReport, type RunReport } from '../tools/godot';
 import { parseSteps, STEPS_INPUT } from '../tools/steps';
 import { ACCEPTANCE_DIR, formatAcceptance, runAcceptance } from '../acceptance';
+import { describeClass, godotDocs, searchDocs } from '../tools/docs';
 export { parseSteps };
 import type { ToolPaths } from '../tools/locate';
 import type { AssetLibrary } from '../library/library';
@@ -315,6 +316,18 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
         + 'Les autoloads du projet sont disponibles à partir de la première image (await process_frame).',
         { script: z.string().regex(/^tests\/(?!.*\.\.)[\w\-./ ]+\.gd$/, 'attendu : tests/….gd') },
         ({ script }) => inTurn(async () => report(await godot.test(script)))),
+      tool('godot_docs', 'API Godot de la version installée (signatures, propriétés, signaux, constantes ; sans descriptions) : vérifie un nom avant de l\'écrire. '
+        + 'class donne la fiche d\'une classe (member la filtre, parents compris) ; search cherche un nom dans toute l\'API.',
+        {
+          class: z.string().min(1).optional(),
+          member: z.string().min(1).optional(),
+          search: z.string().min(2).optional(),
+        },
+        guarded(async ({ class: name, member, search }) => {
+          if (!name && !search) return say('Donne class (une classe) ou search (un nom à chercher).', true);
+          const index = await godotDocs(paths.godot);
+          return say(name ? describeClass(index, name, member) : searchDocs(index, search!));
+        })),
       tool('godot_acceptance', `Joue les scénarios d'acceptation de ${ACCEPTANCE_DIR}/ (tous, ou ceux de only) et dit lesquels passent. `
         + 'Un scénario : { "description", "scene"?, "steps" } avec des étapes expect qui fixent le résultat attendu.',
         { only: z.array(z.string().min(1)).max(50).optional().describe('noms ou chemins de scénarios') },
