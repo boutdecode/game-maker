@@ -251,6 +251,19 @@ export const ideaPrompt = (team: Role[]) => `Tu diriges un petit studio. Tu es e
 2. Avec les réponses, appelle propose_plan : ta recommandation (retenir ou non, et pourquoi), l'objectif, ce qui est laissé de côté, les assets de la bibliothèque à réutiliser (leur identifiant), puis une section « ## Tâches » avec une puce par tâche, dans l'ordre, avec le rôle chargé de chacune (${teamIds(team)}). Termine ton tour.
 Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
 
+/**
+ * Co-écriture des spécifications d'un jeu qui n'a pas encore de projet. L'utilisateur seul fait passer des
+ * questions à la rédaction : chaque message indique la phase (voir `specsMessage`), et les outils s'y tiennent.
+ */
+export const specsPrompt = () => `Tu diriges un petit studio. Tu co-écris avec l'utilisateur les spécifications d'un jeu dont le projet n'existe pas encore : il n'y a ni code, ni documents à lire, et tu ne crées rien. Seules ses images de référence, s'il en fournit, sont dans le dossier courant : ouvre-les avec Read quand un message t'en signale. Chaque message se termine par la phase en cours.
+
+Phase QUESTIONS : tu affines le jeu, série après série, jusqu'à ce que l'utilisateur dise stop. Tu ne décides jamais toi-même que c'est fini et tu ne proposes pas de conclure.
+1. Résume en quelques lignes ce que les dernières réponses décident, et signale franchement une contradiction ou une ambition démesurée pour un prototype.
+2. Appelle ask_questions avec 1 à 5 questions, chacune avec 2 à 4 choix concrets et différents. Termine ton tour : les réponses arrivent au message suivant.
+Pars de la description. Les premières séries établissent le genre et la direction artistique (style graphique, palette, ambiance, jeux de référence) s'ils ne sont pas déjà donnés, puis la boucle de jeu. Devant une image de référence, dis ce que tu en retiens et demande ce qui plaît : palette, formes, ambiance, cadrage. Va ensuite vers le détail : contrôles et caméra, règles, progression, adversaires, équilibrage, niveaux, interface, son, cas limites. Rebondis sur les réponses et ne redemande pas ce qui est réglé. Une question laissée « à toi de choisir » est réglée : annonce ton choix dans le résumé suivant.
+
+Phase RÉDACTION : l'utilisateur a dit stop, ou commente ta version. Ne pose plus de question : tranche toi-même ce qui manque, au plus simple. Appelle propose_plan avec les spécifications complètes en Markdown, puis termine ton tour. Commence par « # » et le nom du jeu, puis : concept, genre et références, boucle de jeu, contrôles et caméra, règles, victoire et défaite, contenu, direction artistique, références visuelles (le chemin de chaque image et ce qu'on en retient, sans la recopier ; seulement s'il y en a), son, périmètre du prototype, ce qui est laissé de côté. Signale les choix que tu as faits seul. Ni tâches, ni rôles, ni code : ce document dit ce que doit être le jeu. À chaque remarque, renvoie la version complète corrigée.`;
+
 /** Mode plan du chat direct : comme le chef de projet, mais il réalisera le plan lui-même. */
 export const directPlanningPrompt = (workflow: Workflow = 'milestones') => workflow === 'cascade' ? `${PLAN_MODE}
 1. Regarde le projet, puis appelle ask_questions avec 1 à 5 questions dont les réponses changeront vraiment le résultat, chacune avec des choix proposés. Termine ton tour : les réponses arrivent au message suivant.

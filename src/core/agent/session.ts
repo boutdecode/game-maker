@@ -22,7 +22,7 @@ import { estimateCost, tokensOf, type Usage } from './pricing';
 import { IDLE_TIMEOUT_MS, idleMessage, Watchdog } from './watchdog';
 import { saveRun, UsageLog, type Consumer } from './usage';
 import { healthLine, healthReport, isHealthy, projectHealth } from './health';
-import { COMPACT_WINDOW, DIRECT, directorPrompt, directPlanningPrompt, directPrompt, ideaPrompt, NO_MODEL_PROMPT, PARALLEL_PROMPT, planningPrompt, PLANNERS, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId, type Workflow } from './roles';
+import { COMPACT_WINDOW, DIRECT, directorPrompt, directPlanningPrompt, directPrompt, ideaPrompt, specsPrompt, NO_MODEL_PROMPT, PARALLEL_PROMPT, planningPrompt, PLANNERS, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId, type Workflow } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 export { COMPACT_WINDOW };
@@ -70,6 +70,9 @@ export type AgentEvent =
   /** Suite du raisonnement de l'agent, au fil de l'eau. Non enregistré. */
   | { type: 'thinking'; role: RoleId; text: string };
 
+/** L'utilisateur seul passe de l'une à l'autre. */
+export type SpecsPhase = 'ask' | 'write';
+
 export interface Request {
   project: Project;
   /** Onglet de la conversation ; « main » par défaut. */
@@ -85,6 +88,8 @@ export interface Request {
   mode?: Mode;
   /** L'onglet est celui d'une idée : en mode plan, le chef de projet la critique. */
   challenge?: boolean;
+  /** Co-écriture des spécifications d'un jeu sans projet : poser des questions, ou rédiger une fois que l'utilisateur a dit stop. */
+  specs?: SpecsPhase;
   /** Chemin du CLI `claude` installé (voir locateClaude). */
   claude: string;
   tools: ToolPaths;
@@ -224,6 +229,7 @@ function planningFor(request: Request): Planning {
   };
   return {
     ask: (questions) => update((plan) => {
+      if (request.specs === 'write') return 'L’utilisateur a dit stop : plus de questions. Appelle propose_plan avec les spécifications complètes.';
       if (plan.questions) return 'Des questions attendent déjà une réponse. Termine ton tour.';
       plan.questions = questions;
       delete plan.plan;
@@ -231,9 +237,10 @@ function planningFor(request: Request): Planning {
       return null;
     }),
     propose: (text) => update((plan) => {
+      if (request.specs === 'ask') return 'L’utilisateur n’a pas dit stop : pose la série de questions suivante avec ask_questions.';
       // Avec les jalons, les questions sont facultatives : seules celles qui attendent une réponse bloquent le plan.
       if (plan.questions) return 'Des questions attendent une réponse : termine ton tour.';
-      if (request.workflow === 'cascade' && !plan.answered) return 'Pose d’abord tes questions et attends les réponses.';
+      if (request.workflow === 'cascade' && !request.specs && !plan.answered) return 'Pose d’abord tes questions et attends les réponses.';
       plan.plan = text;
       request.onEvent({ type: 'plan', role: request.role, plan: text });
       return null;
@@ -420,7 +427,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
   const parallel = request.parallel ?? true;
   const members = teamPrompt(team.custom);
   const director = leads ? { ...role, prompt: [role.id === 'director' ? directorPrompt(request.workflow) : role.prompt, parallel ? PARALLEL_PROMPT : SERIAL_PROMPT, request.directorModel ? '' : NO_MODEL_PROMPT, members].filter(Boolean).join('\n') } : role;
-  const planner = { ...role, prompt: [request.challenge ? ideaPrompt(team.team) : planningPrompt(team.team, request.workflow), members].filter(Boolean).join('\n') };
+  const planner = { ...role, prompt: (request.specs ? [specsPrompt()] : [request.challenge ? ideaPrompt(team.team) : planningPrompt(team.team, request.workflow), members]).filter(Boolean).join('\n') };
   const prompt = direct ? '' : systemPrompt(planning ? planner : director, project.kind, memory, planning, team);
   const model = modelFor(mainRole);
   return {
