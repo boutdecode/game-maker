@@ -236,6 +236,19 @@ npm test          # utilise les vrais Godot et Blender ; le modèle est simulé
 npm run e2e       # pilote l'application, sans fenêtre visible
 npm run typecheck
 npm run lint
+npm run eval      # banc d'évaluation, avec le vrai modèle : consomme du budget
+```
+
+### Banc d'évaluation
+
+`npm run eval` fait passer chaque fiche de `eval/briefs/` (des petits jeux 2D et 3D) de la création du projet au jeu, sans personne au clavier : le Développeur écrit l'`AGENTS.md` et le wiki, le chef de projet reçoit la demande de la fiche, ses questions reçoivent une réponse automatique (« choisis au plus simple », ou le champ `answers` de la fiche), son plan est validé tel quel puis exécuté. L'application mesure ensuite le résultat : `godot_check`, scénarios d'acceptation, coût, tokens, plus grand contexte de chaque rôle, refus, captures.
+
+Le bilan est écrit dans `eval/results/<date>-<variante>.json` ; les projets restent dans `eval/work/` (hors git) pour regarder leurs captures et noter chaque jeu de 1 à 5 dans le champ `score`. Comparez deux bilans pour juger un changement de consigne, de modèle ou de méthode.
+
+```sh
+npm run eval -- --variant reference                 # toutes les fiches
+npm run eval -- --only collecte-2d --variant opus --model claude-opus-5-5
+npm run eval -- --budget 3                          # budget par demande
 ```
 
 ## Licence

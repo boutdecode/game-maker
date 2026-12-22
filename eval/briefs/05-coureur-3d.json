@@ -1,0 +1,8 @@
+{
+  "id": "coureur-3d",
+  "kind": "3d",
+  "genre": "Course sans fin",
+  "style": "Low-poly pastel",
+  "description": "Le joueur court sur trois couloirs et change de couloir pour éviter des obstacles.",
+  "request": "Crée la course : trois couloirs, changement de couloir à gauche/droite, obstacles qui arrivent de plus en plus vite, distance affichée, fin au premier choc."
+}

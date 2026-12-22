@@ -1,0 +1,8 @@
+{
+  "id": "plateforme-2d",
+  "kind": "2d",
+  "genre": "Plateforme",
+  "style": "Pixel art 16×16, palette limitée",
+  "description": "Un petit personnage saute de plateforme en plateforme pour atteindre un drapeau, en évitant des pics.",
+  "request": "Crée un premier niveau jouable : déplacement gauche/droite, saut, pics qui font recommencer le niveau, drapeau qui le termine."
+}

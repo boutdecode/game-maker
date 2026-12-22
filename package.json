@@ -15,6 +15,7 @@
     "test": "vitest run",
     "e2e": "electron-vite build && vitest run -c vitest.e2e.config.ts",
     "agent": "tsx scripts/agent-cli.ts",
+    "eval": "tsx scripts/eval.ts",
     "fetch-tools": "scripts/fetch-tools.sh"
   },
   "dependencies": {

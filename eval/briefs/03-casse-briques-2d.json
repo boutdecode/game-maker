@@ -1,0 +1,8 @@
+{
+  "id": "casse-briques-2d",
+  "kind": "2d",
+  "genre": "Casse-briques",
+  "style": "Néon sur fond noir",
+  "description": "Un casse-briques classique : une raquette, une balle, un mur de briques.",
+  "request": "Crée un niveau de casse-briques complet : raquette au clavier, balle qui rebondit, briques qui disparaissent, trois vies, victoire quand toutes les briques sont cassées."
+}

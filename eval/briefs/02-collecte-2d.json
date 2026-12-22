@@ -1,0 +1,8 @@
+{
+  "id": "collecte-2d",
+  "kind": "2d",
+  "genre": "Arcade vue de dessus",
+  "style": "Formes géométriques colorées, fond sombre",
+  "description": "Le joueur ramasse des gemmes dans une arène en évitant des ennemis qui le poursuivent lentement.",
+  "request": "Crée la boucle de jeu : déplacement en 8 directions, gemmes qui réapparaissent, score affiché, ennemis qui poursuivent, fin de partie au contact."
+}

@@ -1,0 +1,8 @@
+{
+  "id": "arene-3d",
+  "kind": "3d",
+  "genre": "Action en arène",
+  "style": "Low-poly aux couleurs vives",
+  "description": "Une arène où l'on ramasse des cristaux en évitant des slimes.",
+  "request": "Crée l'arène jouable : joueur à la troisième personne qui se déplace et saute, cristaux à ramasser, slimes qui patrouillent, compteur de cristaux."
+}
