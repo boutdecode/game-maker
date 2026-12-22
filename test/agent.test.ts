@@ -199,6 +199,21 @@ describe('équipe d’agents', () => {
     expect(events).toContainEqual({ type: 'plan', role: 'director', plan: '1. developer : score.gd' });
   });
 
+  it('en cascade, refuse un plan proposé avant les questions', async () => {
+    const { runRequest, readState } = await import('../src/core/agent/session');
+    const project = await newProject('2d');
+    const turns: Block[] = [{ type: 'tool_use', name: 'mcp__studio__propose_plan', input: { plan: 'Plan sans questions' } }];
+    fake.script = (actor) => [(actor === 'director' && turns.shift()) || { type: 'text', text: 'fin' }];
+    const events: AgentEvent[] = [];
+    await runRequest({
+      project, role: 'director', prompt: 'Fais un jeu', workflow: 'cascade', claude: locateClaude(), tools: locateTools(),
+      onEvent: (event) => events.push(event),
+    });
+    expect(events.filter((e) => e.type === 'plan')).toEqual([]);
+    expect(readState(project.dir).plan?.plan).toBeUndefined();
+    expect(fake.toolResults.join('\n')).toContain('Pose d’abord tes questions');
+  });
+
   it('fait travailler en même temps les rôles lancés dans le même message', async () => {
     const { runRequest } = await import('../src/core/agent/session');
     const project = await newProject('2d');

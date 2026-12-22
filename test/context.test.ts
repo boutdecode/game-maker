@@ -64,4 +64,15 @@ describe('méthode du chef de projet', () => {
     expect(planning).toMatch(/Si la demande est claire, passe directement au point 2/);
     expect(planning).toMatch(/jalons/);
   });
+
+  it('garde l’ancienne méthode en cascade, au choix', async () => {
+    const { directorPrompt, directPlanningPrompt, planningPrompt, BUILTIN } = await import('../src/core/agent/roles');
+    expect(directorPrompt('cascade')).toMatch(/Ordre habituel pour un nouveau jeu : designer, puis artist et sound/);
+    expect(directorPrompt('cascade')).not.toMatch(/Greybox/);
+    expect(directorPrompt()).toMatch(/Greybox/);
+    expect(planningPrompt(BUILTIN.team, 'cascade')).toMatch(/puis appelle ask_questions avec 1 à 5 questions/);
+    expect(planningPrompt(BUILTIN.team, 'cascade')).not.toMatch(/passe directement au point 2/);
+    expect(directPlanningPrompt('cascade')).not.toMatch(/passe directement au point 2/);
+    expect(directPlanningPrompt()).toMatch(/passe directement au point 2/);
+  });
 });

@@ -42,6 +42,8 @@ export interface Settings {
   compactWindow?: number;
   /** Le chef de projet et Claude (direct) reprennent leur conversation à chaque demande (absent : non, contexte neuf par fonctionnalité). */
   keepConversation?: boolean;
+  /** Méthode du chef de projet : jalons jouables (absent) ou cascade, l'ancienne méthode. */
+  workflow?: 'milestones' | 'cascade';
   /** Adresse d'Ollama, qui sert les modèles Ollama et Hugging Face. */
   ollama?: OllamaSettings;
   /** Jeton pour les modèles soumis à licence ; n'est envoyé qu'à huggingface.co. */

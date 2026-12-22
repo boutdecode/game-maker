@@ -825,6 +825,7 @@ export class Studio implements StudioApi {
           directorModel: settings.directorModel ?? false,
           compactWindow: settings.compactWindow,
           keepConversation: settings.keepConversation,
+          workflow: settings.workflow,
           onWarning: (text) => this.log(project, text),
           onEvent: (event) => {
             if (event.type === 'usage') {

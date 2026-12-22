@@ -1,5 +1,5 @@
 /**
- * Banc d'évaluation : npm run eval -- [--only id,id] [--variant nom] [--budget usd] [--model id]
+ * Banc d'évaluation : npm run eval -- [--only id,id] [--variant nom] [--budget usd] [--model id] [--workflow milestones|cascade]
  * Chaque fiche de eval/briefs/ va de la création du projet au jeu, sans personne au clavier ;
  * le bilan est écrit dans eval/results/<date>-<variante>.json. Consomme du budget Claude, comme l'application.
  */
@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { claudeAuth, locateClaude } from '../src/core/agent/claude';
-import { roleTitle, ROLES } from '../src/core/agent/roles';
+import { roleTitle, ROLES, WORKFLOWS, type Workflow } from '../src/core/agent/roles';
 import { evaluateBrief, loadBriefs, summarize, type EvalResult } from '../src/core/eval';
 import { appRoot } from '../src/core/paths';
 import { locateTools } from '../src/core/tools/locate';
@@ -18,6 +18,7 @@ const { values } = parseArgs({
     variant: { type: 'string', default: 'reference' },
     budget: { type: 'string', default: '5' },
     model: { type: 'string' },
+    workflow: { type: 'string', default: 'milestones' },
     briefs: { type: 'string', default: path.join(appRoot, 'eval/briefs') },
   },
 });
@@ -28,6 +29,8 @@ async function main(): Promise<void> {
   if (!auth.loggedIn) throw new Error('Claude Code n’est pas connecté : lancez « claude auth login ».');
   const budget = Number(values.budget);
   if (!(budget > 0)) throw new Error('Budget invalide.');
+  const workflow = values.workflow as Workflow;
+  if (!WORKFLOWS.some(([id]) => id === workflow)) throw new Error(`Méthode inconnue : ${workflow} (milestones ou cascade).`);
   const only = values.only?.split(',').map((id) => id.trim()).filter(Boolean);
   const briefs = loadBriefs(values.briefs!).filter((brief) => !only?.length || only.includes(brief.id));
   if (!briefs.length) throw new Error('Aucune fiche à évaluer.');
@@ -41,7 +44,7 @@ async function main(): Promise<void> {
     console.log(`\n=== ${brief.id} (${brief.kind}) ===`);
     const result = await evaluateBrief(brief, {
       workDir,
-      base: { claude, tools: locateTools(), models, maxBudgetUsd: budget },
+      base: { claude, tools: locateTools(), models, maxBudgetUsd: budget, workflow },
       onEvent: (_id, event) => {
         if (event.type === 'tool' && !['ask_questions', 'propose_plan'].includes(event.name)) console.log(`  ${roleTitle(event.role)} → ${event.name} ${event.detail}`);
         else if (event.type === 'health') console.log(`  contrôle après ${roleTitle(event.role)} : ${event.line}`);

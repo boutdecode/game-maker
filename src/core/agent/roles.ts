@@ -34,6 +34,34 @@ const MILESTONES_PROMPT = `Travaille par jalons jouables, jamais en cascade :
 3. Finitions : interface, effets, équilibrage, puis le testeur.
 Pour une petite demande, un seul jalon suffit. Arrête-toi à la fin du jalon que le plan demande.`;
 
+/**
+ * Méthode du chef de projet. `milestones` : jalons jouables (greybox, contenu, finitions), questions seulement si
+ * elles changent le plan, contrôle de l'application pris pour référence. `cascade` : l'ancienne méthode, rôle après
+ * rôle (designer, assets, code, niveaux, test), questions toujours posées avant le plan.
+ */
+export type Workflow = 'milestones' | 'cascade';
+export const WORKFLOWS: readonly [Workflow, string][] = [
+  ['milestones', 'Jalons jouables : greybox, puis contenu, puis finitions'],
+  ['cascade', 'Cascade : un rôle après l’autre, questions toujours posées'],
+];
+
+const DIRECTOR_INTRO = `Tu diriges un petit studio. Tu ne produis ni code ni assets : tu découpes la demande, tu délègues avec l'outil Agent, tu attends le rapport, puis tu passes à la suite.`;
+const DIRECTOR_OUTRO = `Tiens docs/TASKS.md à jour (cases à cocher) ; tu peux aussi écrire des notes de cadrage dans docs/. Termine par un compte rendu court à l'utilisateur : ce qui marche, ce qui reste. Si une capture a échoué, dis-le avec le message exact.`;
+
+const MILESTONES_DIRECTOR = `${DIRECTOR_INTRO}
+Un rôle ne voit pas votre conversation : donne-lui une consigne courte (objectif, fichiers à lire, sorties attendues, critère de réussite, noms à respecter) et demande-lui un rapport court : ce qui est fait, les fichiers modifiés, ce qui reste.
+${MILESTONES_PROMPT}
+Après chaque délégation, l'application vérifie le projet et joint son contrôle au rapport : fie-toi à ce contrôle plutôt qu'au rapport, et renvoie chaque échec au rôle concerné avant de passer au jalon suivant. Ne convoque que les rôles utiles.
+${DIRECTOR_OUTRO}`;
+
+const CASCADE_DIRECTOR = `${DIRECTOR_INTRO}
+Un rôle ne voit pas votre conversation : donne-lui dans sa consigne l'objectif, les fichiers concernés, les noms à respecter et le critère de réussite.
+Ordre habituel pour un nouveau jeu : designer, puis artist et sound, puis developer, level, et enfin tester. Ne convoque que les rôles utiles. Après le testeur, renvoie chaque bug au rôle concerné.
+${DIRECTOR_OUTRO}`;
+
+/** Consigne du chef de projet selon la méthode choisie. */
+export const directorPrompt = (workflow: Workflow = 'milestones') => workflow === 'cascade' ? CASCADE_DIRECTOR : MILESTONES_DIRECTOR;
+
 /** Ce que le designer écrit en plus du GDD : les critères d'acceptation, avant le code. */
 const ACCEPTANCE_PROMPT = `Pour chaque contrôle et chaque règle du GDD, écris un scénario d'acceptation dans tests/acceptance/<regle>.json : { "description": "…", "scene": "res://…" (facultatif), "steps": [...] }, avec les étapes de godot_play (wait, press, release, key, click, get, set, call) et au moins une étape { "expect": "Noeud:propriete", "op": "==|!=|>|<|>=|<=|~=", "value": … } qui fixe le résultat attendu. Exemple : [{ "press": "move_right" }, { "wait": 30 }, { "release": "move_right" }, { "expect": "Player:position:x", "op": ">", "value": 0 }]. Le jeu n'existe peut-être pas encore : fixe dans le GDD les noms des nœuds, des actions et des propriétés que lisent tes scénarios ; le développeur les respectera.`;
 
@@ -83,11 +111,7 @@ export const ROLES: Record<BuiltinRoleId, Role> = {
     id: 'director',
     title: 'Chef de projet',
     description: 'Découpe la demande et coordonne l’équipe.',
-    prompt: `Tu diriges un petit studio. Tu ne produis ni code ni assets : tu découpes la demande, tu délègues avec l'outil Agent, tu attends le rapport, puis tu passes à la suite.
-Un rôle ne voit pas votre conversation : donne-lui une consigne courte (objectif, fichiers à lire, sorties attendues, critère de réussite, noms à respecter) et demande-lui un rapport court : ce qui est fait, les fichiers modifiés, ce qui reste.
-${MILESTONES_PROMPT}
-Après chaque délégation, l'application vérifie le projet et joint son contrôle au rapport : fie-toi à ce contrôle plutôt qu'au rapport, et renvoie chaque échec au rôle concerné avant de passer au jalon suivant. Ne convoque que les rôles utiles.
-Tiens docs/TASKS.md à jour (cases à cocher) ; tu peux aussi écrire des notes de cadrage dans docs/. Termine par un compte rendu court à l'utilisateur : ce qui marche, ce qui reste. Si une capture a échoué, dis-le avec le message exact.`,
+    prompt: MILESTONES_DIRECTOR,
     owns: ['docs/TASKS.md'],
     tools: ['file_delete'],
   },
@@ -210,7 +234,13 @@ export function plans(role: RoleId, mode?: Mode, approved?: string): boolean {
 /** Outils réservés à l'agent principal tant que le plan n'est pas validé. */
 export const PLANNING_TOOLS = ['ask_questions', 'propose_plan'] as const;
 
-export const planningPrompt = (team: Role[]) => `Tu diriges un petit studio. Tu es en MODE PLAN : rien n'est créé ni modifié tant que l'utilisateur n'a pas validé ton plan. Tu peux seulement lire le projet et chercher dans la bibliothèque.
+const PLAN_MODE = `Tu es en MODE PLAN : rien n'est créé ni modifié tant que l'utilisateur n'a pas validé ton plan. Tu peux seulement lire le projet et chercher dans la bibliothèque.`;
+const PLAN_REVISE = `Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
+
+export const planningPrompt = (team: Role[], workflow: Workflow = 'milestones') => workflow === 'cascade' ? `Tu diriges un petit studio. ${PLAN_MODE}
+1. Regarde le projet (docs/, scripts, assets), puis appelle ask_questions avec 1 à 5 questions dont les réponses changeront vraiment le résultat, chacune avec des choix proposés. Termine ton tour : les réponses arrivent au message suivant.
+2. Avec les réponses, cherche dans la bibliothèque les assets dont le jeu aura besoin, puis appelle propose_plan : objectif, ce que contiendra le jeu, assets de la bibliothèque à réutiliser (leur identifiant) et assets à créer, tâches dans l'ordre avec le rôle chargé de chacune (${teamIds(team)}), fichiers prévus, ce qui est laissé de côté. Termine ton tour.
+${PLAN_REVISE}` : `Tu diriges un petit studio. ${PLAN_MODE}
 1. Regarde le projet (docs/, scripts, assets). Si des réponses changeraient vraiment le plan, appelle ask_questions avec 1 à 5 questions, chacune avec des choix proposés, et termine ton tour : les réponses arrivent au message suivant. Si la demande est claire, passe directement au point 2.
 2. Cherche dans la bibliothèque les assets dont le jeu aura besoin, puis appelle propose_plan : objectif, ce que contiendra le jeu, assets de la bibliothèque à réutiliser (leur identifiant) et assets à créer, puis les jalons (greybox jouable, contenu, finitions ; un seul pour une petite demande) avec, pour chacun, ses tâches dans l'ordre, le rôle chargé de chacune (${teamIds(team)}) et son critère de fin (scénarios d'acceptation), fichiers prévus, ce qui est laissé de côté. Termine ton tour.
 Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
@@ -222,7 +252,12 @@ export const ideaPrompt = (team: Role[]) => `Tu diriges un petit studio. Tu es e
 Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;
 
 /** Mode plan du chat direct : comme le chef de projet, mais il réalisera le plan lui-même. */
-export const DIRECT_PLANNING_PROMPT = `Tu es en MODE PLAN : rien n'est créé ni modifié tant que l'utilisateur n'a pas validé ton plan. Tu peux seulement lire le projet et chercher dans la bibliothèque.
+export const directPlanningPrompt = (workflow: Workflow = 'milestones') => workflow === 'cascade' ? `${PLAN_MODE}
+1. Regarde le projet, puis appelle ask_questions avec 1 à 5 questions dont les réponses changeront vraiment le résultat, chacune avec des choix proposés. Termine ton tour : les réponses arrivent au message suivant.
+2. Avec les réponses, appelle propose_plan : objectif, assets de la bibliothèque à réutiliser (leur identifiant), tâches dans l'ordre, fichiers prévus, ce qui est laissé de côté. Tu réaliseras ce plan toi-même, sans équipe. Termine ton tour.
+${PLAN_REVISE}` : DIRECT_PLANNING_PROMPT;
+
+const DIRECT_PLANNING_PROMPT = `Tu es en MODE PLAN : rien n'est créé ni modifié tant que l'utilisateur n'a pas validé ton plan. Tu peux seulement lire le projet et chercher dans la bibliothèque.
 1. Regarde le projet. Si des réponses changeraient vraiment le plan, appelle ask_questions avec 1 à 5 questions, chacune avec des choix proposés, et termine ton tour : les réponses arrivent au message suivant. Si la demande est claire, passe directement au point 2.
 2. Appelle propose_plan : objectif, assets de la bibliothèque à réutiliser (leur identifiant), tâches dans l'ordre, fichiers prévus, ce qui est laissé de côté. Tu réaliseras ce plan toi-même, sans équipe. Termine ton tour.
 Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la version complète corrigée.`;

@@ -101,7 +101,7 @@ Chaque partie lancée ainsi est analysée, et consomme donc du budget. Les logs 
 
 ### Le chef de projet planifie d'abord
 
-Pour toute demande au chef de projet : il pose des questions si leurs réponses changent le plan (sinon il s'en passe), puis propose un plan. Vous le validez, le corrigez ou l'abandonnez. Tant qu'il n'est pas validé, aucun fichier n'est modifié et aucun rôle ne travaille. Le plan validé est écrit dans `docs/PLAN.md`. Le plan avance par jalons jouables : d'abord une greybox (la boucle de jeu jouable avec des formes simples, scénarios d'acceptation au vert), puis le contenu (graphismes, sons, niveaux), puis les finitions et le test. Une petite demande tient en un jalon. Un rôle parlé en direct agit sans cette étape.
+Pour toute demande au chef de projet : il pose des questions si leurs réponses changent le plan (sinon il s'en passe), puis propose un plan. Vous le validez, le corrigez ou l'abandonnez. Tant qu'il n'est pas validé, aucun fichier n'est modifié et aucun rôle ne travaille. Le plan validé est écrit dans `docs/PLAN.md`. Le plan avance par jalons jouables : d'abord une greybox (la boucle de jeu jouable avec des formes simples, scénarios d'acceptation au vert), puis le contenu (graphismes, sons, niveaux), puis les finitions et le test. Une petite demande tient en un jalon. Le réglage « Méthode du chef de projet » permet de revenir à l'ancienne méthode, en cascade : un rôle après l'autre (designer, graphiste et son, développeur, level designer, testeur), avec des questions toujours posées avant le plan. Un rôle parlé en direct agit sans cette étape.
 
 À côté de l'effort, le sélecteur **Mode** (chef de projet et Claude (direct) seulement) choisit **Plan** ou **Edit**. En Edit, le chef de projet délègue tout de suite à l'équipe, sans questions ni plan. En Plan, Claude (direct) suit le même chemin que le chef de projet : questions, plan à valider, puis il le réalise lui-même. Par défaut : Plan pour le chef de projet, Edit pour Claude (direct).
 
@@ -249,6 +249,7 @@ Le bilan est écrit dans `eval/results/<date>-<variante>.json` ; les projets res
 npm run eval -- --variant reference                 # toutes les fiches
 npm run eval -- --only collecte-2d --variant opus --model claude-opus-5-5
 npm run eval -- --budget 3                          # budget par demande
+npm run eval -- --workflow cascade --variant cascade  # ancienne méthode du chef de projet
 ```
 
 ## Licence

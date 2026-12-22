@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { COMPACT_WINDOW, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW } from '../../core/agent/roles';
+import { COMPACT_WINDOW, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, WORKFLOWS } from '../../core/agent/roles';
 import type { Activity, ModelsOverview, Settings as Values, Status } from '../../shared/api';
 import { CustomAgents } from './CustomAgents';
 import { GraphicWorkflow } from './GraphicWorkflow';
@@ -126,6 +126,12 @@ function General({ values, status, onChange, onModels }: { values: Values; statu
           <input type="number" min={MIN_COMPACT_WINDOW / 1000} max={MAX_COMPACT_WINDOW / 1000} step="10"
             value={(values.compactWindow ?? COMPACT_WINDOW) / 1000}
             onChange={(e) => onChange({ compactWindow: e.target.value === '' ? undefined : Math.round(Number(e.target.value) * 1000) })} />
+        </label>
+
+        <label>Méthode du chef de projet
+          <select value={values.workflow ?? 'milestones'} onChange={(e) => onChange({ workflow: e.target.value === 'cascade' ? 'cascade' : undefined })}>
+            {WORKFLOWS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
         </label>
       </div>
 

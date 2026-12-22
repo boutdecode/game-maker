@@ -21,7 +21,7 @@ import { studioServer, type Planning, type Question, type Summary } from './mcp'
 import { estimateCost, tokensOf, type Usage } from './pricing';
 import { saveRun, UsageLog, type Consumer } from './usage';
 import { healthLine, healthReport, isHealthy, projectHealth } from './health';
-import { COMPACT_WINDOW, DIRECT, DIRECT_PLANNING_PROMPT, directPrompt, ideaPrompt, NO_MODEL_PROMPT, PARALLEL_PROMPT, planningPrompt, PLANNERS, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId } from './roles';
+import { COMPACT_WINDOW, DIRECT, directorPrompt, directPlanningPrompt, directPrompt, ideaPrompt, NO_MODEL_PROMPT, PARALLEL_PROMPT, planningPrompt, PLANNERS, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId, type Workflow } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 export { COMPACT_WINDOW };
@@ -119,6 +119,8 @@ export interface Request {
    * chaque fonctionnalité part d'un contexte neuf ; voir `resumes`).
    */
   keepConversation?: boolean;
+  /** Méthode du chef de projet et du mode plan (par défaut : jalons jouables). */
+  workflow?: Workflow;
   /** Posé par runRequest : la session à reprendre, ou rien pour un contexte neuf. */
   resume?: string;
   /**
@@ -224,8 +226,9 @@ function planningFor(request: Request): Planning {
       return null;
     }),
     propose: (text) => update((plan) => {
-      // Les questions sont facultatives : seules celles qui attendent une réponse bloquent le plan.
+      // Avec les jalons, les questions sont facultatives : seules celles qui attendent une réponse bloquent le plan.
       if (plan.questions) return 'Des questions attendent une réponse : termine ton tour.';
+      if (request.workflow === 'cascade' && !plan.answered) return 'Pose d’abord tes questions et attends les réponses.';
       plan.plan = text;
       request.onEvent({ type: 'plan', role: request.role, plan: text });
       return null;
@@ -407,11 +410,11 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
 
   const builtins = planning ? READ_ONLY : leads ? [...BUILTINS, 'Agent'] : direct ? DIRECT_BUILTINS : BUILTINS;
   const allowed: readonly string[] = planning ? [...PLANNING_TOOLS, 'library_search'] : role.tools;
-  const appended = planning ? `${directPrompt(project.kind, memory)}\n${DIRECT_PLANNING_PROMPT}` : `${directPrompt(project.kind, memory)}\n${SUMMARY_PROMPT}`;
+  const appended = planning ? `${directPrompt(project.kind, memory)}\n${directPlanningPrompt(request.workflow)}` : `${directPrompt(project.kind, memory)}\n${SUMMARY_PROMPT}`;
   const parallel = request.parallel ?? true;
   const members = teamPrompt(team.custom);
-  const director = leads ? { ...role, prompt: [role.prompt, parallel ? PARALLEL_PROMPT : SERIAL_PROMPT, request.directorModel ? '' : NO_MODEL_PROMPT, members].filter(Boolean).join('\n') } : role;
-  const planner = { ...role, prompt: [request.challenge ? ideaPrompt(team.team) : planningPrompt(team.team), members].filter(Boolean).join('\n') };
+  const director = leads ? { ...role, prompt: [role.id === 'director' ? directorPrompt(request.workflow) : role.prompt, parallel ? PARALLEL_PROMPT : SERIAL_PROMPT, request.directorModel ? '' : NO_MODEL_PROMPT, members].filter(Boolean).join('\n') } : role;
+  const planner = { ...role, prompt: [request.challenge ? ideaPrompt(team.team) : planningPrompt(team.team, request.workflow), members].filter(Boolean).join('\n') };
   const prompt = direct ? '' : systemPrompt(planning ? planner : director, project.kind, memory, planning, team);
   const model = modelFor(mainRole);
   return {
