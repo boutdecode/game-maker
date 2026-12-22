@@ -20,6 +20,7 @@ import { discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwn
 import { CAPTURES_DIR, listCaptures, saveAttachment } from '../core/captures';
 import { debugPrompt, openLog } from '../core/debug';
 import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '../core/ideas';
+import { assetVersions, restoreVersion, stageVersion } from '../core/assets/versions';
 import { importExternal } from '../core/library/external';
 import { AssetLibrary } from '../core/library/library';
 import { appRoot, resolveInside } from '../core/paths';
@@ -43,6 +44,22 @@ const HIDDEN = /^\.|\.(import|uid)$/;
 const MAX_PATHS = 50_000;
 const CHAT_ID = /^c\d+$/;
 const NEW_CHAT = 'Nouveau chat';
+
+/** Le studio d'assets ne travaille que sous assets/. */
+function assetPath(file: string): string {
+  if (typeof file !== 'string') throw new Error('Chemin invalide.');
+  const relative = path.posix.normalize(file.replace(/\\/g, '/'));
+  if (!relative.startsWith('assets/') || relative.split('/').includes('..')) throw new Error('Le studio ne travaille que dans assets/.');
+  return relative;
+}
+
+function readJson<T>(file: string): T | null {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as T;
+  } catch {
+    return null;
+  }
+}
 
 export class Studio implements StudioApi {
   private readonly registry: ProjectRegistry;
@@ -1288,6 +1305,40 @@ export class Studio implements StudioApi {
     writeFileSync(target, readFileSync(file));
     this.emit({ type: 'files', projectId: project.id });
     return relative;
+  }
+
+  // --- Studio d'assets ---------------------------------------------------
+
+  async assetVersions(file: string) {
+    return assetVersions(this.project().dir, assetPath(file));
+  }
+
+  async assetVersion(file: string, hash: string): Promise<string> {
+    return stageVersion(this.project().dir, assetPath(file), hash);
+  }
+
+  async restoreAssetVersion(file: string, hash: string): Promise<void> {
+    const project = this.editable();
+    const relative = assetPath(file);
+    restoreVersion(project.dir, relative, hash);
+    this.emit({ type: 'files', projectId: project.id });
+    await this.commit(project, `feat(assets): restaure ${path.basename(relative)} (${hash.slice(0, 7)})`, relative);
+    this.verifyAfterChange(project, [relative]);
+  }
+
+  async assetChat(file: string): Promise<string> {
+    const project = this.project();
+    const relative = assetPath(file);
+    const stateFile = path.join(project.dir, '.gamemaker/studio.json');
+    const state = readJson<{ chats?: Record<string, string> }>(stateFile) ?? {};
+    const chats = state.chats ?? {};
+    const known = chats[relative];
+    if (known && CHAT_ID.test(known) && existsSync(this.chatDir(project, known))) return known;
+    const chat = await this.newChat();
+    await this.renameChat(chat, `🎨 ${path.basename(relative)}`);
+    mkdirSync(path.dirname(stateFile), { recursive: true });
+    writeFileSync(stateFile, `${JSON.stringify({ ...state, chats: { ...chats, [relative]: chat } }, null, 2)}\n`);
+    return chat;
   }
 
   private async library(): Promise<AssetLibrary | null> {

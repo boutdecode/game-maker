@@ -697,6 +697,36 @@ describe('application', () => {
     await tabs.getByRole('button', { name: 'Ennemis', exact: true }).waitFor({ state: 'detached' });
   });
 
+  it('retouche un asset dans le studio, compare et restaure sa version', async () => {
+    const svg = (color: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="${color}"/></svg>`;
+    const file = path.join(parent, 'cristaux/assets/sprites/gemme.svg');
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, svg('red'));
+    await page.evaluate((content) => window.gm.writeFile('assets/sprites/gemme.svg', content), svg('red'));
+    const turns: Block[] = [{ type: 'tool_use', name: 'Write', input: { file_path: file, content: svg('blue') } }, { type: 'text', text: 'Gemme en bleu.' }];
+    fake.script = () => [turns.shift() ?? { type: 'text', text: 'fin' }];
+
+    await click('🎨 Studio');
+    await page.getByRole('button', { name: 'gemme.svg' }).click();
+    await page.getByLabel('Retouche demandée').fill('En bleu');
+    await click('Demander');
+    await expect.poll(() => readFileSync(file, 'utf8'), { timeout: 90_000 }).toContain('blue');
+    await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: '🎨 gemme.svg' }).waitFor();
+    expect(await page.getByLabel('Parler à').inputValue()).toBe('artist');
+    await page.getByText(/travaille…/).waitFor({ state: 'detached' });
+
+    const older = page.locator('.versions li').nth(1).locator('.version');
+    await older.waitFor();
+    await older.click();
+    await page.locator('.asset-compare .asset-view').nth(1).waitFor();
+    await shot('5-studio');
+    await click('Restaurer');
+    await expect.poll(() => readFileSync(file, 'utf8')).toContain('red');
+    await expect.poll(() => page.locator('.versions li').count()).toBe(3);
+    await click('← Quitter le studio');
+    await page.getByRole('button', { name: 'Nouvel asset…' }).waitFor();
+  });
+
   it('passe d’un projet à l’autre en gardant les conversations', async () => {
     await click('← Projets');
     await create('Plateforme', '2d');

@@ -3,6 +3,7 @@ import type { AgentEvent, PlanState } from '../core/agent/session';
 import type { BuiltinRoleId, CustomAgent, Effort, Mode, RoleId, StudioTool } from '../core/agent/roles';
 import type { Quota } from '../core/agent/quota';
 import type { Capture } from '../core/captures';
+import type { AssetVersion } from '../core/assets/versions';
 import type { Idea, IdeaDraft, IdeaStatus } from '../core/ideas';
 import type { Brief } from '../core/brief';
 import type { Asset, AssetType } from '../core/library/library';
@@ -15,7 +16,7 @@ import type { PipelineSettings, PsxOptions } from '../core/models/pipeline';
 import type { ModelRef, Provider } from '../core/models/providers';
 import type { AgentModels } from '../core/project/agentModels';
 
-export type { AgentEvent, AgentModels, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
+export type { AgentEvent, AgentModels, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, AssetVersion, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
 
 export type ChatItem = Exclude<AgentEvent, { type: 'usage' | 'thinking' }> | { type: 'user'; text: string } | { type: 'note'; text: string };
 
@@ -313,6 +314,14 @@ export interface StudioApi {
   libraryAdd(id: string): Promise<string>;
   libraryPublish(path: string, folder: string): Promise<string[]>;
   libraryOutdated(): Promise<string[]>;
+  /** Studio d'assets : les commits qui ont modifié l'asset, du plus récent au plus ancien. */
+  assetVersions(path: string): Promise<AssetVersion[]>;
+  /** Copie une version de l'asset pour l'aperçu et rend son chemin dans le projet. */
+  assetVersion(path: string, hash: string): Promise<string>;
+  /** Remet l'asset dans l'état d'une version, puis commite. */
+  restoreAssetVersion(path: string, hash: string): Promise<void>;
+  /** Onglet de chat propre à l'asset, créé au premier appel. */
+  assetChat(path: string): Promise<string>;
 }
 
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
@@ -325,6 +334,7 @@ export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   buildInfo: true, build: true, stopBuild: true, installTemplates: true, openBuildFolder: true,
   ideas: true, saveIdea: true, challengeIdea: true, setIdeaStatus: true, taskIdea: true,
   libraryFolder: true, librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,
+  assetVersions: true, assetVersion: true, restoreAssetVersion: true, assetChat: true,
 };
 
 export interface Bridge extends StudioApi {

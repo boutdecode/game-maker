@@ -25,6 +25,16 @@ export function git(dir: string, args: string[], env: NodeJS.ProcessEnv = {}): s
   }).trimEnd();
 }
 
+/** Sortie brute, pour le contenu d'un fichier binaire (`git show <commit>:<chemin>`). */
+export function gitBuffer(dir: string, args: string[]): Buffer {
+  return execFileSync('git', command(args), {
+    cwd: dir,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: MAX_BUFFER,
+    env: environment({}),
+  });
+}
+
 /** Pour les commandes qui parcourent les fichiers : sur un gros projet, la fenêtre resterait figée. */
 export function gitAsync(dir: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<string> {
   return new Promise((resolve, reject) => {

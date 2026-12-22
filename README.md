@@ -46,6 +46,13 @@ npm run dev        # mode développement, avec rechargement
 
 Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et éditeur, bibliothèque partagée, tâches, aperçu 3D / image / son, console, et le chat avec le chef de projet ou un rôle. Les assets se glissent dans la fenêtre. Dans l'arbre **Fichiers**, le clic droit renomme, déplace ou supprime un fichier ou un dossier (le glisser-déposer sur un dossier le déplace) : les `.import` et `.uid` suivent, les références `res://` des scènes et scripts sont corrigées, le changement est commité, puis Godot refait l'import et la vérification. Impossible pendant qu'un agent travaille. Une image collée (Ctrl+V) ou glissée dans le champ de demande est enregistrée dans `.gamemaker/attachments/` et citée avec `@` : l'agent la regarde. **Réglages**, en quatre onglets : **Général** (dossier bibliothèque, budget, compaction, chemins des outils), **Agents** (agents personnalisés, voir plus bas), **Modèles** (fournisseur, modèle et effort par agent, modèles installés et téléchargements) et **Workflow graphique** (génération 3D par ComfyUI, voir plus bas). **Ouvrir ▾** ouvre le projet dans Godot ou son dossier.
 
+### Studio d'assets
+
+**🎨 Studio**, dans l'en-tête, remplace les fichiers, l'aperçu et la console par un espace consacré aux assets de `assets/` : sprites, textures, modèles 3D et sons, rangés par catégorie (les dossiers `assets/source/` s'affichent à la demande).
+
+- **Retoucher** : la demande part au Graphiste (ou au Sound designer pour un son) dans un onglet de chat propre à l'asset, « 🎨 nom », que l'on retrouve d'une fois sur l'autre. Un original importé (`assets/external/`, `assets/library/`) n'est pas modifiable par les agents : la retouche en fait une copie.
+- **Versions** : chaque commit qui a touché l'asset, renommages compris. Un clic affiche cette version à côté de l'actuelle, **Restaurer** la remet en place et commite (impossible pendant qu'un agent travaille).
+
 ### Accès depuis un autre ordinateur
 
 ```sh

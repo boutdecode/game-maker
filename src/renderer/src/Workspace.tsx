@@ -18,6 +18,8 @@ import { NewAsset } from './NewAsset';
 import { Preview } from './Preview';
 import { Resizer, usePanels } from './Resizer';
 import { kindOf } from './util';
+import { AssetStudio } from './studio/AssetStudio';
+import { roleOf } from './studio/assets';
 import type { SettingsTab } from './Settings';
 
 const GODOT_WARNING = 'L’éditeur exécute les scripts du projet avec vos droits';
@@ -55,6 +57,8 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   /** Rôle choisi dans chaque onglet. */
   const [roles, setRoles] = useState<Record<string, RoleId>>(() => (briefing ? { [briefing]: 'developer' } : {}));
   const [creating, setCreating] = useState(false);
+  /** Studio d'assets plein écran à la place des fichiers, de la vue et de la console. */
+  const [studio, setStudio] = useState(false);
   const [building, setBuilding] = useState(false);
   const [quota, setQuota] = useState(false);
   /** Consommation en direct des demandes en cours, par onglet (coût estimé). */
@@ -280,8 +284,25 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
 
   const editable = selection?.host === 'project' && kindOf(selection.path) === 'text';
 
+  /** Retouche demandée depuis le studio, dans l'onglet de chat propre à l'asset. */
+  const askAsset = async (file: string, request: string): Promise<string> => {
+    const chat = await window.gm.assetChat(file);
+    const role = roleOf(file);
+    await showChat(chat, role);
+    await window.gm.send(chat, role, `${request}\n\nFichier concerné : ${file}`);
+    return chat;
+  };
+
+  const showAssetChat = (file: string) => run(async () => showChat(await window.gm.assetChat(file), roleOf(file)))();
+
+  const openStudio = () => {
+    if (!discard()) return;
+    dirty.current = false;
+    setStudio(true);
+  };
+
   return (
-    <div className="workspace" style={{
+    <div className={studio ? 'workspace studio-mode' : 'workspace'} style={{
       gridTemplateColumns: `${panels.left}px minmax(0, 1fr) ${panels.right}px`,
       gridTemplateRows: `auto minmax(0, 1fr) ${panels.bottom}px`,
     }} onDragOver={(e) => e.preventDefault()} onDrop={drop}>
@@ -290,6 +311,9 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
         <strong>{project.name}</strong>
         <span className="badge">{project.kind.toUpperCase()}</span>
         <span className="spacer" />
+        {studio
+          ? <button className="selected" onClick={() => setStudio(false)}>← Quitter le studio</button>
+          : <button title="Créer, retoucher et comparer les assets" onClick={openStudio}>🎨 Studio</button>}
         <button onClick={() => setBrainstorming(true)}>Boîte à idées</button>
         {activity.playing
           ? <button onClick={run(() => window.gm.stopGame())}>■ Arrêter le jeu</button>
@@ -309,6 +333,13 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
         <button onClick={() => onSettings()}>Réglages</button>
       </header>
 
+      {studio && (
+        <AssetStudio paths={paths} version={version} initial={selection?.host === 'project' && selection.path.startsWith('assets/') ? selection.path : null}
+          working={new Set(activity.runs.map((item) => item.chat))} locked={activity.runs.length > 0}
+          onAsk={askAsset} onShowChat={showAssetChat} onCreate={() => setCreating(true)} onError={onError} />
+      )}
+
+      {!studio && <>
       <aside>
         <nav className="tabs">
           {([['files', 'Fichiers'], ['library', 'Bibliothèque'], ['tasks', 'Tâches'], ['captures', 'Captures'], ['git', 'Git']] as const).map(([id, label]) => (
@@ -366,6 +397,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
           <div ref={logEnd} />
         </div>
       </footer>
+      </>}
 
       <Chat chats={data.chats} active={active} onSelect={setActive} onNew={newChat} onRename={renameChat} onClose={closeChat}
         idea={ideas.find((idea) => idea.chat === active)} role={roles[active] ?? 'director'} onRole={setRole} paths={paths} activity={activity} costUsd={data.costUsd + Object.values(live).reduce((sum, usage) => sum + usage.costUsd, 0)}
@@ -400,7 +432,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
           onChanged={() => setVersion((v) => v + 1)} onChat={showChat} onClose={() => setBrainstorming(false)} onError={onError} />
       )}
 
-      {(['left', 'right', 'bottom'] as const).map((side) => (
+      {(studio ? ['right'] as const : ['left', 'right', 'bottom'] as const).map((side) => (
         <Resizer key={side} side={side} size={panels[side]} onResize={panels.set} onReset={panels.reset} />
       ))}
     </div>
