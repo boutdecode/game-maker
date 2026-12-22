@@ -22,7 +22,7 @@ export const CAPTURES_DIR = '.gamemaker/captures';
 /** Images collées ou glissées dans le champ de demande. */
 export const ATTACHMENTS_DIR = '.gamemaker/attachments';
 const ATTACHMENT_TYPES = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
-const MAX_ATTACHMENT = 10 * 1024 * 1024;
+export const MAX_ATTACHMENT = 10 * 1024 * 1024;
 
 /** Enregistre une image jointe à une demande et rend son chemin relatif au projet. */
 export function saveAttachment(projectDir: string, name: string, data: Buffer): string {

@@ -16,13 +16,14 @@ import { readQuota } from '../core/agent/quota';
 import { Coordinator, type Ticket } from '../core/agent/coordinator';
 import { agentsProblem, DEFAULT_EFFORT, EFFORTS, isBuiltin, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, MODES, plans, ROLE_EFFORTS, roleTitle, roster, type Effort, type Mode, type Roster } from '../core/agent/roles';
 import { briefPrompt, type Brief } from '../core/brief';
-import { discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwner, readState, resumes, runRequest, threadOf } from '../core/agent/session';
+import { discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwner, readState, resumes, runRequest, threadOf, type Request, type SpecsPhase } from '../core/agent/session';
 import { CAPTURES_DIR, listCaptures, saveAttachment } from '../core/captures';
 import { debugPrompt, openLog } from '../core/debug';
 import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '../core/ideas';
 import { importExternal } from '../core/library/external';
 import { AssetLibrary } from '../core/library/library';
 import { appRoot, resolveInside } from '../core/paths';
+import { referenceExtension, saveReference } from '../core/references';
 import { Checkpoints } from '../core/project/checkpoints';
 import { locked, trust, untrusted } from '../core/project/git';
 import { History, saveHistory, slugify } from '../core/project/history';
@@ -36,6 +37,7 @@ import { GameStream } from '../core/tools/stream';
 import type {
   Activity, AssetType, BuildInfo, BuildResult, ChatItem, ChatTab, Download, Folder, GameKind, GgufVariant, HfRepo, Idea, IdeaDraft, IdeaStatus, LibraryFolder, LibrarySearch, ModelsOverview, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
 } from '../shared/api';
+import { SpecsDraft } from './specs';
 
 const MAX_TEXT = 2_000_000;
 const AUTOSAVE_MS = 5 * 60_000;
@@ -43,6 +45,13 @@ const HIDDEN = /^\.|\.(import|uid)$/;
 const MAX_PATHS = 50_000;
 const CHAT_ID = /^c\d+$/;
 const NEW_CHAT = 'Nouveau chat';
+
+/** Nom de dossier d'un nouveau projet ; un nom que Godot ou le dossier refuserait lève une erreur. */
+function projectSlug(name: string): string {
+  const slug = slugify(name);
+  if (!slug || /["\\\n]/.test(name.trim())) throw new Error('Nom de projet invalide.');
+  return slug;
+}
 
 export class Studio implements StudioApi {
   private readonly registry: ProjectRegistry;
@@ -62,6 +71,7 @@ export class Studio implements StudioApi {
   private readonly engines = new Map<Engine, Running>();
   private readonly downloads = new Map<string, { download: Download; abort: AbortController }>();
   private readonly autosaveTimer: NodeJS.Timeout;
+  private readonly draft: SpecsDraft;
 
   constructor(
     private readonly dataDir: string,
@@ -70,6 +80,12 @@ export class Studio implements StudioApi {
     private readonly options: { streamGame?: boolean } = {},
   ) {
     this.registry = new ProjectRegistry(dataDir);
+    this.draft = new SpecsDraft(path.join(dataDir, 'brouillon'), (state) => this.emit({ type: 'specs', state }), async () => {
+      // Aucun projet : les réglages globaux. Seul le chef de projet travaille, son modèle décide donc des images.
+      const settings = await this.effectiveSettings(null);
+      const { models, ollama } = this.modelSetup(settings);
+      return { ...this.requestSettings(settings), vision: await this.canSeeImages(settings, { director: models.director! }, ollama.url) };
+    });
     this.autosaveTimer = setInterval(() => void this.autosave(), AUTOSAVE_MS).unref();
   }
 
@@ -421,9 +437,56 @@ export class Studio implements StudioApi {
   }
 
   async createProject(name: string, kind: GameKind, parent: string): Promise<Project> {
-    const slug = slugify(name);
-    if (!slug) throw new Error('Nom de projet invalide.');
-    return this.registry.create(name.trim(), kind, path.join(parent, slug));
+    return this.registry.create(name.trim(), kind, path.join(parent, projectSlug(name)));
+  }
+
+  async specs() {
+    return this.draft.state();
+  }
+
+  async prepareSpecs(name: string, kind: GameKind, brief: Brief): Promise<void> {
+    // Un nom refusé à la création, après toute la discussion, serait trop tard.
+    projectSlug(name);
+    await this.draft.prepare(name, kind, brief);
+  }
+
+  async addSpecsImage(name: string, data: string): Promise<string> {
+    return this.draft.addImage(name, data);
+  }
+
+  async removeSpecsImage(file: string): Promise<void> {
+    this.draft.removeImage(file);
+  }
+
+  async specsImage(file: string): Promise<string> {
+    return this.draft.image(file);
+  }
+
+  async startSpecs(): Promise<void> {
+    await this.draft.start();
+  }
+
+  async replySpecs(text: string, phase: SpecsPhase): Promise<void> {
+    await this.draft.reply(text, phase);
+  }
+
+  async stopSpecs(): Promise<void> {
+    await this.draft.stop();
+  }
+
+  async closeSpecs(): Promise<void> {
+    await this.draft.close();
+  }
+
+  async createFromSpecs(parent: string, specs: string): Promise<Project> {
+    if (!specs.trim()) throw new Error('Les spécifications sont vides.');
+    const { name, kind } = this.draft.ready().project;
+    const project = await this.createProject(name, kind, parent);
+    this.draft.copyImages(project.dir);
+    writeFileSync(resolveInside(project.dir, 'docs/GDD.md'), `${specs.trimEnd()}\n`);
+    await this.commit(project, 'docs: spécifications du jeu');
+    await this.draft.close();
+    return project;
   }
 
   /** Fait écrire par le développeur le AGENTS.md et le wiki du projet ouvert, dans un onglet dédié qui est rendu. */
@@ -785,6 +848,27 @@ export class Studio implements StudioApi {
     this.record(project, chat, pending ? planOwner(pending) : 'director', { type: 'note', text: 'Plan abandonné.' });
   }
 
+  /** Ce que les réglages apportent à une demande, quel que soit le rôle. */
+  private requestSettings(settings: Settings): Omit<Request, 'project' | 'role' | 'prompt' | 'onEvent'> {
+    return {
+      claude: locateClaude(settings.claude || undefined),
+      tools: locateTools({ godot: settings.godot, blender: settings.blender }),
+      library: settings.libraryDir ? new AssetLibrary(settings.libraryDir, this.dataDir) : undefined,
+      agents: settings.agents,
+      ...this.modelSetup(settings),
+      efforts: Object.fromEntries(Object.keys(roster(settings.agents).roles).map((id) => [id, settings.efforts[id] || settings.effort])),
+      pipeline: this.pipelineConfig(settings),
+      maxBudgetUsd: settings.budgetUsd,
+      branches: settings.branches,
+      parallel: settings.parallel ?? true,
+      directorModel: settings.directorModel ?? false,
+      compactWindow: settings.compactWindow,
+      keepConversation: settings.keepConversation,
+      workflow: settings.workflow,
+      idleTimeoutMs: settings.idleMinutes === undefined ? undefined : settings.idleMinutes * 60_000,
+    };
+  }
+
   /** `prepare` s'exécute une fois la demande acceptée, avant que l'agent ne commence. */
   private async start(chat: string, role: RoleId, prompt: string, approved?: string, prepare?: () => void, effort?: Effort, mode?: Mode): Promise<void> {
     const settings = await this.effectiveSettings(this.openChat(chat));
@@ -824,25 +908,10 @@ export class Studio implements StudioApi {
           approved,
           mode,
           challenge: idea !== undefined && idea.status !== 'tasked',
-          claude: locateClaude(settings.claude || undefined),
-          tools: locateTools({ godot: settings.godot, blender: settings.blender }),
-          library: settings.libraryDir ? new AssetLibrary(settings.libraryDir, this.dataDir) : undefined,
-          agents: settings.agents,
-          models,
-          ollama,
-          efforts: Object.fromEntries(Object.keys(roster(settings.agents).roles).map((id) => [id, settings.efforts[id] || settings.effort])),
-          pipeline: this.pipelineConfig(settings),
+          ...this.requestSettings(settings),
           vision: await this.canSeeImages(settings, models, ollama.url),
           effort,
-          maxBudgetUsd: settings.budgetUsd,
           abort,
-          branches: settings.branches,
-          parallel: settings.parallel ?? true,
-          directorModel: settings.directorModel ?? false,
-          compactWindow: settings.compactWindow,
-          keepConversation: settings.keepConversation,
-          workflow: settings.workflow,
-          idleTimeoutMs: settings.idleMinutes === undefined ? undefined : settings.idleMinutes * 60_000,
           onWarning: (text) => this.log(project, text),
           onEvent: (event) => {
             if (event.type === 'usage') {
@@ -879,6 +948,7 @@ export class Studio implements StudioApi {
   /** Attend la fin des demandes en cours. */
   async idle(): Promise<void> {
     await Promise.all([...this.runs.values()].map((run) => run.done));
+    await this.draft.settled();
   }
 
   async undo(): Promise<string | null> {
@@ -1278,14 +1348,8 @@ export class Studio implements StudioApi {
 
   async importReference(file: string): Promise<string> {
     const project = this.project();
-    const extension = path.extname(file).toLowerCase();
-    if (!['.png', '.jpg', '.jpeg', '.webp'].includes(extension)) throw new Error('Image de référence attendue : .png, .jpg ou .webp.');
-    const base = slugify(path.basename(file, extension)) || 'reference';
-    let relative = `assets/source/references/${base}${extension}`;
-    for (let index = 2; existsSync(path.join(project.dir, relative)); index += 1) relative = `assets/source/references/${base}_${index}${extension}`;
-    const target = resolveInside(project.dir, relative);
-    mkdirSync(path.dirname(target), { recursive: true });
-    writeFileSync(target, readFileSync(file));
+    referenceExtension(file);
+    const relative = saveReference(project.dir, path.basename(file), readFileSync(file));
     this.emit({ type: 'files', projectId: project.id });
     return relative;
   }
@@ -1342,6 +1406,7 @@ export class Studio implements StudioApi {
   async dispose(): Promise<void> {
     clearInterval(this.autosaveTimer);
     await this.stop();
+    await this.draft.close();
     this.abandonGame();
     await this.stopBuild();
     for (const { abort } of this.downloads.values()) abort.abort();

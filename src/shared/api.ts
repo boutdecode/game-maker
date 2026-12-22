@@ -1,5 +1,5 @@
 import type { Question } from '../core/agent/mcp';
-import type { AgentEvent, PlanState } from '../core/agent/session';
+import type { AgentEvent, PlanState, SpecsPhase } from '../core/agent/session';
 import type { BuiltinRoleId, CustomAgent, Effort, Mode, RoleId, StudioTool } from '../core/agent/roles';
 import type { Quota } from '../core/agent/quota';
 import type { Capture } from '../core/captures';
@@ -15,7 +15,7 @@ import type { PipelineSettings, PsxOptions } from '../core/models/pipeline';
 import type { ModelRef, Provider } from '../core/models/providers';
 import type { AgentModels } from '../core/project/agentModels';
 
-export type { AgentEvent, AgentModels, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId };
+export type { AgentEvent, AgentModels, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, Brief, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId, SpecsPhase };
 
 export type ChatItem = Exclude<AgentEvent, { type: 'usage' | 'thinking' }> | { type: 'user'; text: string } | { type: 'note'; text: string };
 
@@ -199,6 +199,26 @@ export interface Folder {
   rest: number;
 }
 
+/** Co-écriture des spécifications d'un jeu dont le projet n'existe pas encore. */
+export interface SpecsState {
+  id: string;
+  name: string;
+  kind: GameKind;
+  brief: Brief;
+  phase: SpecsPhase;
+  /** Images de référence, au chemin qu'elles auront dans le projet. */
+  images: string[];
+  /** Le modèle de l'agent lit les images. */
+  vision: boolean;
+  /** Vide tant que l'agent n'a pas été lancé. */
+  items: ChatItem[];
+  /** Questions ou spécifications qui attendent l'utilisateur. */
+  pending: PlanState | null;
+  /** Début de la demande en cours, en ms depuis l'époque ; absent : l'agent attend. */
+  startedAt?: number;
+  costUsd: number;
+}
+
 export type StudioEvent =
   | { type: 'chat'; projectId: string; chat: string; role: RoleId; item: ChatItem }
   | { type: 'log'; projectId: string; text: string }
@@ -210,6 +230,8 @@ export type StudioEvent =
   /** Suite du raisonnement d'une demande en cours ; non enregistré. */
   | { type: 'thinking'; projectId: string; chat: string; role: RoleId; text: string }
   | { type: 'files'; projectId: string }
+  /** Co-écriture des spécifications ; null : terminée ou abandonnée. */
+  | { type: 'specs'; state: SpecsState | null }
   /** Onglet ouvert par le service de lui-même, à afficher. */
   | { type: 'open-chat'; projectId: string; chat: string; role: RoleId };
 
@@ -243,6 +265,25 @@ export interface StudioApi {
   createProject(name: string, kind: GameKind, parent: string): Promise<Project>;
   /** Fait rédiger le AGENTS.md et le wiki du projet ouvert et rend l'onglet de la demande. */
   describeGame(brief: Brief): Promise<string>;
+  /** Co-écriture en cours, pour la retrouver après un rechargement. */
+  specs(): Promise<SpecsState | null>;
+  /** Ouvre la co-écriture des spécifications d'un jeu, sans appeler l'agent. */
+  prepareSpecs(name: string, kind: GameKind, brief: Brief): Promise<void>;
+  /** Ajoute une image de référence (`data` en base64) et rend son chemin ; l'agent la reçoit au message suivant. */
+  addSpecsImage(name: string, data: string): Promise<string>;
+  /** Retire une image que l'agent n'a pas encore reçue. */
+  removeSpecsImage(path: string): Promise<void>;
+  /** L'image en `data:`. */
+  specsImage(path: string): Promise<string>;
+  startSpecs(): Promise<void>;
+  /** `ask` : l'agent pose la série de questions suivante ; `write` : il rédige ou corrige les spécifications. */
+  replySpecs(text: string, phase: SpecsPhase): Promise<void>;
+  /** Interrompt l'agent ; la discussion continue. */
+  stopSpecs(): Promise<void>;
+  /** Abandonne la co-écriture. */
+  closeSpecs(): Promise<void>;
+  /** Crée le projet dans `parent`, avec les spécifications validées dans docs/GDD.md et les images de référence. */
+  createFromSpecs(parent: string, specs: string): Promise<Project>;
   importProject(dir: string, kind: GameKind): Promise<Project>;
   removeProject(id: string): Promise<void>;
   /** Dossier que git refuse pour ce projet, car il appartient à un autre utilisateur. */
@@ -318,7 +359,7 @@ export interface StudioApi {
 export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   status: true, quota: true, getSettings: true, saveSettings: true, getProjectModels: true, saveProjectModels: true, activity: true,
   modelsOverview: true, pullModel: true, deleteModel: true, searchHuggingface: true, huggingfaceVariants: true, downloadCatalog: true, startEngine: true, stopEngine: true, cancelDownload: true,
-  listProjects: true, createProject: true, describeGame: true, importProject: true, removeProject: true,
+  listProjects: true, createProject: true, describeGame: true, specs: true, prepareSpecs: true, addSpecsImage: true, removeSpecsImage: true, specsImage: true, startSpecs: true, replySpecs: true, stopSpecs: true, closeSpecs: true, createFromSpecs: true, importProject: true, removeProject: true,
   untrustedRepository: true, trustRepository: true, openProject: true, refresh: true, folder: true, paths: true, captures: true, attachImage: true, history: true, commitDetail: true, branches: true, switchBranch: true, mergeBranch: true, readFile: true, writeFile: true,
   newChat: true, renameChat: true, closeChat: true, send: true, newSession: true, approvePlan: true, discardPlan: true, stop: true, undo: true, play: true, stopGame: true, check: true, movePath: true, deletePaths: true,
   openGodot: true, openBlender: true, importAssets: true, importReference: true,

@@ -47,6 +47,8 @@ export class FakeModel {
   script: (actor: string, step: number) => Block[] | 'hang' = () => [{ type: 'text', text: 'ok' }];
   readonly offered = new Map<string, string[]>();
   readonly toolResults: string[] = [];
+  /** Messages reçus à chaque appel, en JSON. */
+  readonly requests: string[] = [];
   private server?: Server;
 
   /** Retourne les variables d'environnement qui isolent `claude` du vrai compte. */
@@ -89,6 +91,7 @@ export class FakeModel {
           : system.includes('Tu es sound designer') ? 'sound'
             : system.includes('Tu es testeur') ? 'tester' : 'other';
     this.offered.set(actor, (body.tools ?? []).map((t) => t.name));
+    this.requests.push(JSON.stringify(body.messages));
     for (const message of body.messages) {
       if (!Array.isArray(message.content)) continue;
       for (const block of message.content as { type: string }[]) {

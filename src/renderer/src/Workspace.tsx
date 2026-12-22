@@ -74,7 +74,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = window.gm.onEvent((event) => {
-      if (event.type === 'activity' || event.type === 'settings' || event.projectId !== project.id) return;
+      if (event.type === 'activity' || event.type === 'settings' || event.type === 'specs' || event.projectId !== project.id) return;
       if (event.type === 'thinking') {
         setReasoning((current) => {
           const parts = [...(current[event.chat] ?? [])];
