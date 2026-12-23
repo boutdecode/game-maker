@@ -8,10 +8,13 @@ interface Props {
   version: number;
   onSelect: (file: string) => void;
   onCreate: () => void;
+  /** Outil ouvert dans la zone centrale, s'il y en a un. */
+  tool: 'style' | 'sheet' | 'set' | null;
+  onTool: (tool: 'style' | 'sheet' | 'set') => void;
 }
 
 /** Les assets du projet, par catégorie, avec une vignette pour les images. */
-export function AssetList({ paths, selected, version, onSelect, onCreate }: Props) {
+export function AssetList({ paths, selected, version, onSelect, onCreate, tool, onTool }: Props) {
   const [category, setCategory] = useState<Category>(() => (selected && categoryOf(selected)) || 'sprites');
   const [query, setQuery] = useState('');
   const [sources, setSources] = useState(false);
@@ -40,6 +43,11 @@ export function AssetList({ paths, selected, version, onSelect, onCreate }: Prop
       </nav>
       <div className="asset-actions">
         <button onClick={onCreate}>Nouvel asset…</button>
+        <div className="row studio-tools">
+          <button className={tool === 'style' ? 'selected' : ''} title="Palette, prompt, références et taille des sprites" onClick={() => onTool('style')}>Style</button>
+          <button className={tool === 'sheet' ? 'selected' : ''} title="Assembler ou découper une planche, animation Godot" onClick={() => onTool('sheet')}>Planche</button>
+          <button className={tool === 'set' ? 'selected' : ''} title="Plusieurs assets du même style" onClick={() => onTool('set')}>Jeu d’assets</button>
+        </div>
         <input type="search" aria-label="Chercher un asset" placeholder="Chercher…" value={query} onChange={(e) => setQuery(e.target.value)} />
         <label className="sources-toggle"><input type="checkbox" checked={sources} onChange={(e) => setSources(e.target.checked)} /> Sources et variantes</label>
       </div>
@@ -47,7 +55,7 @@ export function AssetList({ paths, selected, version, onSelect, onCreate }: Prop
       <ul className={category === 'sprites' || category === 'textures' ? 'asset-grid' : 'asset-rows'}>
         {shown.map((file) => (
           <li key={file}>
-            <button className={file === selected ? 'selected' : ''} title={file} onClick={() => onSelect(file)}>
+            <button className={file === selected && !tool ? 'selected' : ''} title={file} onClick={() => onSelect(file)}>
               {(category === 'sprites' || category === 'textures') && <img src={`${assetUrl('project', file)}?v=${version}`} alt="" loading="lazy" />}
               {category === 'models' && <span className="asset-icon">🧊</span>}
               {category === 'sounds' && <span className="asset-icon">🔊</span>}

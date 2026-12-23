@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { assetUrl } from '../util';
+import { encodePng, loadPixels } from './image';
 import {
   clone, crop, fillRect, flip, floodFill, fromHex, getPixel, inside, line, palette, quantize, rectBetween, resizeNearest, rotate90, toHex,
   type Pixels, type Rect, type Rgba,
@@ -31,26 +31,6 @@ interface Props {
   onError: (error: unknown) => void;
 }
 
-/** Charge l'image par fetch : une image tirée d'un protocole personnalisé ne se relit pas sur un canvas. */
-async function load(file: string, version: number): Promise<Pixels> {
-  const response = await fetch(`${assetUrl('project', file)}?v=${version}`, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`Lecture de ${file} impossible.`);
-  const bitmap = await createImageBitmap(await response.blob());
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-  const context = canvas.getContext('2d')!;
-  context.drawImage(bitmap, 0, 0);
-  const { data, width, height } = context.getImageData(0, 0, bitmap.width, bitmap.height);
-  return { width, height, data: new Uint8ClampedArray(data) };
-}
-
-function encodePng(image: Pixels): Promise<string> {
-  const canvas = document.createElement('canvas');
-  canvas.width = image.width;
-  canvas.height = image.height;
-  canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0);
-  return Promise.resolve(canvas.toDataURL('image/png').split(',')[1]!);
-}
-
 /** Éditeur de pixels d'un PNG du projet. */
 export function PixelEditor({ file, version, tiled, stylePalette = [], locked, onDirty, onSaved, onError }: Props) {
   const [image, setImage] = useState<Pixels | null>(null);
@@ -76,7 +56,7 @@ export function PixelEditor({ file, version, tiled, stylePalette = [], locked, o
 
   useEffect(() => {
     let stale = false;
-    load(file, version).then((loaded) => {
+    loadPixels(file, version).then((loaded) => {
       if (stale) return;
       setImage(loaded);
       setUndo([]);
@@ -221,7 +201,7 @@ export function PixelEditor({ file, version, tiled, stylePalette = [], locked, o
     if (!image || saving) return;
     setSaving(true);
     try {
-      await window.gm.writeAsset(file, await encodePng(image));
+      await window.gm.writeAsset(file, encodePng(image));
       setUndo([]);
       setRedo([]);
       onSaved();

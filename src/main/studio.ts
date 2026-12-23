@@ -25,6 +25,7 @@ import { checkVariant, comfyReadiness, discardVariants, keepVariant, listVariant
 import { Generator } from '../core/tools/generate';
 import { Blender, qualityWarnings, type ModelStats } from '../core/tools/blender';
 import { checkTransform, isIdentity, transformScript, type ModelTransform } from '../core/assets/transform';
+import { checkStyle, EMPTY_STYLE, STYLE_FILE, styledPrompt, type AssetStyle } from '../core/assets/style';
 import { importExternal } from '../core/library/external';
 import { AssetLibrary } from '../core/library/library';
 import { appRoot, resolveInside } from '../core/paths';
@@ -1387,6 +1388,7 @@ export class Studio implements StudioApi {
       this.emit({ type: 'variants', projectId: project.id, target, step, done: produced.length, total, error });
     try {
       const { generator } = await this.generator(project, target);
+      const style = await this.getStyle();
       prepareVariants(project.dir, target);
       for (let index = 0; index < total; index += 1) {
         progress('image');
@@ -1395,7 +1397,7 @@ export class Studio implements StudioApi {
           seed: index === 0 && Number.isInteger(seed) ? seed : Math.floor(Math.random() * 2 ** 31),
           prompt: prompt.trim(),
         };
-        await generator.textToImage(variant.prompt!, variant.file, { width: side, height: side, seed: variant.seed }, abort.signal);
+        await generator.textToImage(styledPrompt(variant.prompt!, style), variant.file, { width: side, height: side, seed: variant.seed }, abort.signal);
         recordVariant(project.dir, variant);
         produced.push(variant);
       }
@@ -1419,8 +1421,14 @@ export class Studio implements StudioApi {
     const target = assetPath(file);
     checkVariant(target, variant);
     const image = /\.(png|jpe?g|webp)$/i.test(variant);
-    if (/\.(gltf|glb)$/i.test(target) && image) {
+    const model = /\.(gltf|glb)$/i;
+    if (model.test(target) && image) {
       await this.variantTo3d(project, target, variant);
+    } else if (model.test(target) && model.test(variant) && path.extname(target).toLowerCase() !== path.extname(variant).toLowerCase()) {
+      // Les scripts Blender de l'agent sortent en .gltf : converti pour un asset .glb (et inversement).
+      const converted = await (await this.blender(project)).convert(variant, target);
+      if (!converted.ok) throw new Error(`Conversion de la variante échouée : ${converted.errors.join(' ')}\n${converted.log.slice(-800)}`);
+      discardVariants(project.dir, target);
     } else {
       keepVariant(project.dir, target, variant);
     }
@@ -1460,20 +1468,47 @@ export class Studio implements StudioApi {
   }
 
   async writeAsset(file: string, data: string): Promise<void> {
+    await this.writeAssets([{ path: file, data }], `feat(assets): retouche ${path.basename(String(file))}`);
+  }
+
+  async writeAssets(files: { path: string; data: string }[], message: string): Promise<void> {
     const project = this.editable();
-    const relative = assetPath(file);
-    if (!/\.(png|wav)$/i.test(relative)) throw new Error('Le studio enregistre les PNG et les WAV.');
-    if (typeof data !== 'string' || !data) throw new Error('Contenu vide.');
-    if (data.length > MAX_ASSET_BASE64) throw new Error('Fichier trop gros (50 Mo au plus).');
-    const bytes = Buffer.from(data, 'base64');
-    const signature = /\.png$/i.test(relative) ? bytes.subarray(1, 4).toString() === 'PNG' : bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WAVE';
-    if (!signature) throw new Error(`Ce n’est pas un ${path.extname(relative).slice(1).toUpperCase()} valide.`);
-    const target = resolveInside(project.dir, relative);
-    mkdirSync(path.dirname(target), { recursive: true });
-    writeFileSync(target, bytes);
+    if (!Array.isArray(files) || !files.length || files.length > 256) throw new Error('Entre 1 et 256 fichiers.');
+    const decoded = files.map(({ path: file, data }) => {
+      const relative = assetPath(file);
+      if (!/\.(png|wav)$/i.test(relative)) throw new Error('Le studio enregistre les PNG et les WAV.');
+      if (typeof data !== 'string' || !data) throw new Error('Contenu vide.');
+      if (data.length > MAX_ASSET_BASE64) throw new Error('Fichier trop gros (50 Mo au plus).');
+      const bytes = Buffer.from(data, 'base64');
+      const valid = /\.png$/i.test(relative) ? bytes.subarray(1, 4).toString() === 'PNG' : bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WAVE';
+      if (!valid) throw new Error(`${relative} : ce n’est pas un ${path.extname(relative).slice(1).toUpperCase()} valide.`);
+      return { relative, bytes };
+    });
+    for (const { relative, bytes } of decoded) {
+      const target = resolveInside(project.dir, relative);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, bytes);
+    }
     this.emit({ type: 'files', projectId: project.id });
-    await this.commit(project, `feat(assets): retouche ${path.basename(relative)}`, relative);
-    this.verifyAfterChange(project, [relative]);
+    const title = typeof message === 'string' && message.trim() ? message.trim().slice(0, 120) : 'feat(assets): retouches';
+    await this.commit(project, title);
+    this.verifyAfterChange(project, decoded.map(({ relative }) => relative));
+  }
+
+  async getStyle(): Promise<AssetStyle> {
+    const file = path.join(this.project().dir, STYLE_FILE);
+    return checkStyle(readJson(file) ?? EMPTY_STYLE, false);
+  }
+
+  async saveStyle(style: AssetStyle): Promise<AssetStyle> {
+    const project = this.project();
+    const checked = checkStyle(style);
+    const target = resolveInside(project.dir, STYLE_FILE);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, `${JSON.stringify(checked, null, 2)}\n`);
+    this.emit({ type: 'files', projectId: project.id });
+    if (!this.runs.size) await this.commit(project, 'docs(assets): style des assets', STYLE_FILE);
+    return checked;
   }
 
   /** Blender du projet ouvert, ou une erreur s'il est introuvable. */

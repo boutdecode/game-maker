@@ -336,9 +336,9 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
       </header>
 
       {studio && (
-        <AssetStudio paths={paths} version={version} initial={selection?.host === 'project' && selection.path.startsWith('assets/') ? selection.path : null}
+        <AssetStudio projectId={project.id} paths={paths} version={version} initial={selection?.host === 'project' && selection.path.startsWith('assets/') ? selection.path : null}
           working={new Set(activity.runs.map((item) => item.chat))} locked={activity.runs.length > 0}
-          onAsk={askAsset} onShowChat={showAssetChat} onCreate={() => setCreating(true)} onSettings={onSettings} onDirty={markStudioDirty} onError={onError} />
+          onAsk={askAsset} onAskNew={async (role, request) => { await sendInNewChat(role, request); }} onShowChat={showAssetChat} onCreate={() => setCreating(true)} onSettings={onSettings} onDirty={markStudioDirty} onError={onError} />
       )}
 
       {!studio && <>

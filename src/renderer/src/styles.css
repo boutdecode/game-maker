@@ -402,3 +402,28 @@ label.check input { width: auto; }
 .model-edit { grid-template-columns: minmax(0, 1fr) minmax(190px, 240px); }
 .editor-side, .model-tools, .iterate, .variants { grid-template-columns: minmax(0, 1fr); }
 .editor-side { overflow-x: hidden; }
+.studio-tools { gap: 4px; }
+.studio-tools button { flex: 1; padding: 4px 6px; font-size: 12px; }
+.studio-tools button.selected { border-color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+.studio-form { overflow: auto; padding: 14px 18px; display: grid; gap: 12px; align-content: start; grid-template-columns: minmax(0, 1fr); }
+.studio-form h2 { margin: 0; font-size: 17px; }
+.studio-form h3 { margin: 0; font-size: 14px; }
+.studio-form > label:not(.inline):not(.check) { display: grid; gap: 4px; }
+.studio-form textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.studio-form fieldset { border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 8px; }
+.studio-form .tabs { position: static; }
+.swatches.wide { grid-template-columns: repeat(auto-fill, 28px); }
+.references { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.references li { display: grid; gap: 4px; justify-items: start; font-size: 12px; }
+.references img { width: 100%; height: 90px; object-fit: contain; background: #111318; border-radius: 4px; }
+.frame-picker { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; max-height: 220px; overflow: auto; }
+.frame-picker button { width: 100%; position: relative; display: grid; justify-items: center; gap: 3px; padding: 4px; background: none; }
+.frame-picker button.selected { border-color: var(--accent); background: var(--panel); }
+.frame-picker img { width: 48px; height: 48px; object-fit: contain; image-rendering: pixelated; }
+.frame-picker .order { position: absolute; top: 2px; left: 4px; font-size: 11px; color: var(--accent); font-weight: bold; }
+.sheet-preview { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; padding: 10px; background: repeating-conic-gradient(#20232a 0 25%, #1a1d23 0 50%) 0 0 / 16px 16px; border-radius: 6px; }
+.sheet-preview canvas { image-rendering: pixelated; max-width: 100%; min-width: 64px; }
+.sheet-preview .animation { width: 128px; height: auto; }
+.set-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.set-rows > li { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: grid; gap: 6px; }
+.set-rows .variant-grid button { font-size: 12px; padding: 3px 6px; }

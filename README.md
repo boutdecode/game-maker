@@ -56,6 +56,9 @@ Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et é
   - PNG : crayon, gomme, remplissage, pipette, sélection (rogner, remplir, effacer), miroirs, quart de tour, redimensionnement au plus proche, palette tirée de l'image, annuler/rétablir (Ctrl+Z, Ctrl+Y), Ctrl+S, et pour une texture un aperçu répété 3×3 pour contrôler le raccord.
   - WAV : forme d'onde, sélection à la souris, rognage, suppression, fondus, gain, normalisation, écoute de la sélection ; la fréquence du fichier est gardée.
   - Modèle 3D : statistiques et défauts relevés par Blender ; pour un .gltf ou .glb, échelle, rotation, origine au centre de la base et budget de triangles, appliqués par Blender sur le fichier.
+- **Style** : palette, style des prompts (en anglais), taille des sprites et images de référence, dans `assets/source/style.json`. Il complète les prompts ComfyUI du studio, est rappelé à l'agent dans chaque demande faite depuis le studio, et sa palette s'offre dans l'éditeur de pixels (**Ramener à la palette du style** y ramène chaque pixel). La palette peut être tirée du PNG ouvert.
+- **Planche** : assembler des PNG en une planche (ordre des clics, colonnes, marge) ou découper une planche en images, avec un aperçu animé ; une ressource `SpriteFrames` (`.tres`) pour Godot peut être créée à côté de la planche.
+- **Jeu d'assets** : plusieurs assets du même style d'un coup (un nom par ligne, une description commune) : des variantes pour chacun, par ComfyUI ou en une seule demande au Graphiste, puis un choix par asset.
 - **Versions** : chaque commit qui a touché l'asset, renommages compris. Un clic affiche cette version à côté de l'actuelle, **Restaurer** la remet en place et commite (impossible pendant qu'un agent travaille).
 
 ### Accès depuis un autre ordinateur

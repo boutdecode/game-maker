@@ -74,8 +74,8 @@ export function Variants({ file, version, working, locked, onAsk, onSettings, on
 
   /** Variantes demandées à l'agent, dans le format de l'asset. */
   const askAgent = async (wanted: number) => {
-    const extension = file.split('.').pop()!.toLowerCase();
-    await onAsk(agentVariantsRequest(file, wanted, prompt, kind === 'model' ? (extension === 'gltf' ? 'gltf' : 'glb') : extension));
+    // Les scripts Blender sortent en .gltf ; la variante gardée est convertie pour un .glb.
+    await onAsk(agentVariantsRequest(file, wanted, prompt, kind === 'model' ? 'gltf' : file.split('.').pop()!.toLowerCase()));
   };
 
   const generate = async () => {

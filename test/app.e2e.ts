@@ -773,6 +773,48 @@ describe('application', () => {
     const bip = path.join(parent, 'cristaux/assets/audio/bip.wav');
     await expect.poll(() => readFileSync(bip).equals(wav)).toBe(false);
     expect(Math.max(...[...new Int16Array(readFileSync(bip).buffer.slice(44))].map(Math.abs))).toBeGreaterThan(30_000);
+
+    // Style du projet : rappelé ensuite à l'agent.
+    await click('Style');
+    await page.getByLabel('Couleur à ajouter').fill('#123456');
+    await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+    await page.getByLabel('Style pour les prompts (en anglais)').fill('pixel art, dark outline');
+    await click('Enregistrer le style');
+    const styleFile = path.join(parent, 'cristaux/assets/source/style.json');
+    await expect.poll(() => existsSync(styleFile) && JSON.parse(readFileSync(styleFile, 'utf8')).palette).toEqual(['#123456']);
+
+    // Planche : deux images assemblées, avec leur animation Godot.
+    await page.evaluate((data) => window.gm.writeAsset('assets/sprites/pion2.png', data), dot);
+    await click('Planche');
+    await click('Assembler des images');
+    await page.locator('.frame-picker').getByRole('button', { name: 'pion.png' }).click();
+    await page.locator('.frame-picker').getByRole('button', { name: 'pion2.png' }).click();
+    await page.getByLabel('Nom de la planche').fill('marche');
+    await see('2 images de 1×1 → 2×1 px');
+    await shot('5e-planche');
+    await click('Créer la planche');
+    await page.locator('.studio-form.sheet').waitFor({ state: 'detached' });
+    expect(existsSync(path.join(parent, 'cristaux/assets/sprites/marche.png'))).toBe(true);
+    expect(readFileSync(path.join(parent, 'cristaux/assets/sprites/marche.tres'), 'utf8')).toContain('region = Rect2(1, 0, 1, 1)');
+
+    // Jeu d'assets, sans ComfyUI : le Graphiste propose les variantes de chaque asset.
+    const essais = path.join(parent, 'cristaux/assets/source/variants');
+    const set: Block[] = [
+      ...['epee', 'bouclier'].flatMap((name) => [1, 2].map((index): Block => ({ type: 'tool_use', name: 'Write', input: { file_path: path.join(essais, name, `v${index}.png`), content: 'essai' } }))),
+      { type: 'text', text: 'Jeu proposé.' },
+    ];
+    fake.script = () => [set.shift() ?? { type: 'text', text: 'fin' }];
+    await click('Jeu d’assets');
+    await page.getByLabel('Variantes par asset').selectOption('2');
+    await page.getByLabel('Assets, un par ligne').fill('Épée\nBouclier');
+    await click('Lancer les variantes');
+    await see('Jeu proposé.');
+    expect(await page.locator('.chat .msg.user').last().innerText()).toMatch(/Respecte le style du projet .*#123456/s);
+    await page.getByText(/travaille…/).waitFor({ state: 'detached' });
+    await expect.poll(() => page.locator('.set-rows .variant-grid li').count()).toBe(4);
+    await shot('5f-jeu-assets');
+    await page.locator('.set-rows > li').first().getByRole('button', { name: 'Garder v2.png' }).click();
+    await expect.poll(() => existsSync(path.join(parent, 'cristaux/assets/sprites/epee.png'))).toBe(true);
     await click('← Quitter le studio');
     await page.getByRole('button', { name: 'Nouvel asset…' }).waitFor();
   });

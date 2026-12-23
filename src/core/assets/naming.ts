@@ -2,7 +2,8 @@
 
 const SOUND = /\.(wav|ogg|mp3)$/i;
 
-const slug = (name: string) =>
+/** Nom de fichier sans accents ni espaces : les outils des agents les refusent. */
+export const slug = (name: string) =>
   name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9-]+/g, '_').replace(/^_+|_+$/g, '') || 'asset';
 
 const baseName = (file: string) => (file.split('/').pop() ?? file).replace(/\.[^.]*$/, '');
@@ -27,3 +28,15 @@ export function agentVariantsRequest(target: string, count: number, description:
   ].join('\n');
 }
 
+
+/** Demande à l'agent les variantes de plusieurs assets d'un même jeu, en une fois. */
+export function agentSetRequest(items: { target: string; name: string }[], count: number, extension: string, description: string): string {
+  return [
+    `Crée un jeu d'assets cohérent : ${items.length} assets du même style. Pour chacun, propose ${count} variantes différentes, pour que je choisisse.`,
+    '',
+    ...items.map(({ target, name }) => `- ${name} : variantes dans ${variantsDir(target)}/ (${Array.from({ length: count }, (_, index) => `v${index + 1}.${extension}`).join(', ')}) ; l'asset retenu sera ${target}.`),
+    '',
+    'N’écris pas les assets eux-mêmes, seulement les variantes, et ne note pas ces essais dans docs/ASSETS.md.',
+    description.trim() ? `\nDescription commune : ${description.trim()}` : '',
+  ].join('\n');
+}

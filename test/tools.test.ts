@@ -1,11 +1,12 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { inflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { importExternal } from '../src/core/library/external';
 import { sandboxed } from '../src/core/sandbox';
 import { Blender, formatStats } from '../src/core/tools/blender';
 import { transformScript } from '../src/core/assets/transform';
+import { layoutSheet, spriteFramesTres } from '../src/core/assets/sheet';
 import { findXvfb, Godot, importTargets } from '../src/core/tools/godot';
 import { locateTools } from '../src/core/tools/locate';
 import { MAX_IMAGE_SIDE, pngSide } from '../src/core/agent/mcp';
@@ -39,6 +40,24 @@ describe('bac à sable', () => {
     expect((await sh('touch scripts/ok')).code).toBe(0);
   });
 });
+
+/** PNG RGBA opaque de la taille voulue. */
+function png(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(data.length);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([size, body, sum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 6, 0, 0, 0], 8);
+  const rows = Buffer.concat(Array.from({ length: height }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 4, 200)])));
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
 
 describe('Godot', () => {
   it.each(['2d', '3d'] as const)('le gabarit %s se lance sans erreur', async (kind) => {
@@ -213,6 +232,28 @@ describe('Godot : scénarios, tests et sessions', () => {
     await session!.stop();
     expect(session!.alive).toBe(false);
     expect((await session!.send([{ wait: 1 }])).ok).toBe(false);
+  });
+
+  it('charge la planche et l’animation SpriteFrames du studio', async () => {
+    const { dir, godot } = await playable();
+    // Planche de 3 images de 16×16 sur une rangée, marge de 2 px.
+    const layout = layoutSheet(3, { width: 16, height: 16 }, 3, 2);
+    mkdirSync(path.join(dir, 'assets/sprites'), { recursive: true });
+    writeFileSync(path.join(dir, 'assets/sprites/marche.png'), png(layout.width, layout.height));
+    put(dir, 'assets/sprites/marche.tres', spriteFramesTres('assets/sprites/marche.png', layout, 3, { animation: 'marche', fps: 10 }));
+    put(dir, 'tests/planche.gd', [
+      'extends SceneTree',
+      'func _initialize() -> void:',
+      '\tvar frames: SpriteFrames = load("res://assets/sprites/marche.tres")',
+      '\tif frames == null or frames.get_frame_count("marche") != 3: print("TEST FAILED: images")',
+      '\telif frames.get_animation_speed("marche") != 10.0: print("TEST FAILED: cadence")',
+      '\telif (frames.get_frame_texture("marche", 2) as AtlasTexture).region != Rect2(36, 0, 16, 16): print("TEST FAILED: région")',
+      '\tquit()',
+      '',
+    ].join('\n'));
+    expect((await godot.check()).errors).toEqual([]);
+    const report = await godot.test('tests/planche.gd');
+    expect(report.errors, report.log).toEqual([]);
   });
 
   it('lance un test GDScript et remonte ses échecs', async () => {

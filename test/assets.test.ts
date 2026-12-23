@@ -7,6 +7,9 @@ import { describe, expect, it } from 'vitest';
 import { agentVariantsRequest, comfyReadiness, keepVariant, listVariants, nextVariant, prepareVariants, recordVariant, variantsDir } from '../src/core/assets/variants';
 import { DEFAULT_PIPELINE } from '../src/core/models/pipeline';
 import { checkTransform, isIdentity, transformScript } from '../src/core/assets/transform';
+import { checkStyle, styledPrompt, styleNote } from '../src/core/assets/style';
+import { layoutSheet, spriteFramesTres } from '../src/core/assets/sheet';
+import { agentSetRequest } from '../src/core/assets/naming';
 import { assetContent, assetVersions, restoreVersion, stageVersion } from '../src/core/assets/versions';
 import { History } from '../src/core/project/history';
 import { Studio } from '../src/main/studio';
@@ -293,5 +296,52 @@ describe('retouches à la main', () => {
     expect(script).toContain(`Matrix.Rotation(${Math.PI / 2}, 4, "X")`);
     expect(script).toContain('budget = 500');
     expect(script).toContain('if True:');
+  });
+});
+
+describe('style et planches', () => {
+  it('vérifie le style, le rappelle aux agents et l’ajoute aux prompts', () => {
+    expect(() => checkStyle({ palette: ['rouge'] })).toThrow(/Couleur invalide/);
+    expect(() => checkStyle({ references: ['../secret.png'] })).toThrow(/hors de assets/);
+    expect(() => checkStyle({ spriteSize: 1 })).toThrow(/Taille/);
+    // Un fichier abîmé se lit quand même.
+    expect(checkStyle({ palette: ['#FF0000', 'rouge', '#ff0000'], spriteSize: 1, references: ['/etc/passwd'] }, false)).toEqual({ palette: ['#ff0000'], prompt: '', references: [] });
+    const style = checkStyle({ palette: ['#112233'], prompt: 'pixel art', references: ['assets/source/references/a.png'], spriteSize: 32 });
+    expect(styledPrompt(' a sword ', style)).toBe('a sword, pixel art');
+    expect(styleNote(style)).toBe('Respecte le style du projet (assets/source/style.json) : palette #112233 ; sprites de 32 px ; « pixel art » ; références assets/source/references/a.png (regarde-les).');
+    expect(styleNote(checkStyle({}))).toBe('');
+  });
+
+  it('dispose une planche et écrit son SpriteFrames', () => {
+    const layout = layoutSheet(5, { width: 16, height: 24 }, 3, 2);
+    expect(layout).toMatchObject({ columns: 3, rows: 2, width: 52, height: 50 });
+    const tres = spriteFramesTres('assets/sprites/marche.png', layout, 5, { animation: 'marche', fps: 12 });
+    expect(tres).toMatch(/^\[gd_resource type="SpriteFrames" load_steps=7 format=3\]/);
+    expect(tres).toContain('path="res://assets/sprites/marche.png"');
+    expect(tres).toContain('region = Rect2(18, 26, 16, 24)');
+    expect(tres).toContain('"name": &"marche"');
+    expect(tres).toContain('"speed": 12.0');
+    expect(tres.match(/SubResource\("AtlasTexture_\d"\)/g)).toHaveLength(5);
+    expect(() => layoutSheet(0, { width: 1, height: 1 }, 1)).toThrow(/Aucune/);
+  });
+
+  it('demande un jeu d’assets en une fois', () => {
+    const request = agentSetRequest([{ name: 'Épée', target: 'assets/sprites/epee.png' }, { name: 'Bouclier', target: 'assets/sprites/bouclier.png' }], 2, 'png', 'objets');
+    expect(request).toContain('- Épée : variantes dans assets/source/variants/epee/ (v1.png, v2.png) ; l\'asset retenu sera assets/sprites/epee.png.');
+    expect(request).toContain('Description commune : objets');
+  });
+
+  it('enregistre le style du projet et le commite', async () => {
+    const studio = new Studio(temp(), () => {});
+    const project = await studio.createProject('Jeu', '2d', temp());
+    await studio.openProject(project.id);
+    expect(await studio.getStyle()).toEqual({ palette: [], prompt: '', references: [] });
+    const saved = await studio.saveStyle({ palette: ['#ABCDEF'], prompt: 'cel shading', references: [] });
+    expect(saved.palette).toEqual(['#abcdef']);
+    expect(await studio.getStyle()).toEqual(saved);
+    expect(JSON.parse(readFileSync(path.join(project.dir, 'assets/source/style.json'), 'utf8')).prompt).toBe('cel shading');
+    expect(execFileSync('git', ['log', '-1', '--format=%s'], { cwd: project.dir, encoding: 'utf8' })).toMatch(/style des assets/);
+    await expect(studio.saveStyle({ palette: ['bleu'], prompt: '', references: [] })).rejects.toThrow(/Couleur/);
+    await studio.dispose();
   });
 });
