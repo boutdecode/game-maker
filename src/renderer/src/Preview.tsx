@@ -35,7 +35,7 @@ function Publish({ file, onError }: { file: string; onError: (error: unknown) =>
 }
 
 /** Image agrandie à la demande ; 100 % est sa taille ajustée à la fenêtre. */
-function Picture({ src, file, capture }: { src: string; file: string; capture: boolean }) {
+export function Picture({ src, file, capture }: { src: string; file: string; capture: boolean }) {
   const image = useRef<HTMLImageElement>(null);
   const [zoom, setZoom] = useState(100);
   /** Largeur ajustée, relevée en quittant 100 %. */

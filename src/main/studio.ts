@@ -20,6 +20,12 @@ import { discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwn
 import { CAPTURES_DIR, listCaptures, saveAttachment } from '../core/captures';
 import { debugPrompt, openLog } from '../core/debug';
 import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '../core/ideas';
+import { assetVersions, restoreVersion, stageVersion } from '../core/assets/versions';
+import { checkVariant, comfyReadiness, discardVariants, keepVariant, listVariants, nextVariant, prepareVariants, recordVariant, variantsDir, type ComfyReadiness, type Variant } from '../core/assets/variants';
+import { Generator } from '../core/tools/generate';
+import { Blender, qualityWarnings, type ModelStats } from '../core/tools/blender';
+import { checkTransform, isIdentity, transformScript, type ModelTransform } from '../core/assets/transform';
+import { checkStyle, EMPTY_STYLE, STYLE_FILE, styledPrompt, type AssetStyle } from '../core/assets/style';
 import { importExternal } from '../core/library/external';
 import { AssetLibrary } from '../core/library/library';
 import { appRoot, resolveInside } from '../core/paths';
@@ -45,6 +51,24 @@ const HIDDEN = /^\.|\.(import|uid)$/;
 const MAX_PATHS = 50_000;
 const CHAT_ID = /^c\d+$/;
 const NEW_CHAT = 'Nouveau chat';
+/** 50 Mo une fois décodé. */
+const MAX_ASSET_BASE64 = Math.ceil((50 * 1024 * 1024 * 4) / 3);
+
+/** Le studio d'assets ne travaille que sous assets/. */
+function assetPath(file: string): string {
+  if (typeof file !== 'string') throw new Error('Chemin invalide.');
+  const relative = path.posix.normalize(file.replace(/\\/g, '/'));
+  if (!relative.startsWith('assets/') || relative.split('/').includes('..')) throw new Error('Le studio ne travaille que dans assets/.');
+  return relative;
+}
+
+function readJson<T>(file: string): T | null {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as T;
+  } catch {
+    return null;
+  }
+}
 
 /** Nom de dossier d'un nouveau projet ; un nom que Godot ou le dossier refuserait lève une erreur. */
 function projectSlug(name: string): string {
@@ -66,6 +90,8 @@ export class Studio implements StudioApi {
   private readonly abandoned = new WeakSet<ChildProcess>();
   private checking = false;
   private building: { abort: AbortController } | null = null;
+  /** Variantes ComfyUI en cours (studio d'assets). */
+  private variants: AbortController | null = null;
   private installing: { abort: AbortController; percent: number } | null = null;
   /** Téléchargements de modèles, en cours ou échoués (gardés pour montrer l'erreur). */
   private readonly engines = new Map<Engine, Running>();
@@ -1352,6 +1378,237 @@ export class Studio implements StudioApi {
     const relative = saveReference(project.dir, path.basename(file), readFileSync(file));
     this.emit({ type: 'files', projectId: project.id });
     return relative;
+  }
+
+  // --- Studio d'assets ---------------------------------------------------
+
+  async assetVersions(file: string) {
+    return assetVersions(this.project().dir, assetPath(file));
+  }
+
+  async assetVersion(file: string, hash: string): Promise<string> {
+    return stageVersion(this.project().dir, assetPath(file), hash);
+  }
+
+  async restoreAssetVersion(file: string, hash: string): Promise<void> {
+    const project = this.editable();
+    const relative = assetPath(file);
+    restoreVersion(project.dir, relative, hash);
+    this.emit({ type: 'files', projectId: project.id });
+    await this.commit(project, `feat(assets): restaure ${path.basename(relative)} (${hash.slice(0, 7)})`, relative);
+    this.verifyAfterChange(project, [relative]);
+  }
+
+  async assetChat(file: string): Promise<string> {
+    const project = this.project();
+    const relative = assetPath(file);
+    const stateFile = path.join(project.dir, '.gamemaker/studio.json');
+    const state = readJson<{ chats?: Record<string, string> }>(stateFile) ?? {};
+    const chats = state.chats ?? {};
+    const known = chats[relative];
+    if (known && CHAT_ID.test(known) && existsSync(this.chatDir(project, known))) return known;
+    const chat = await this.newChat();
+    await this.renameChat(chat, `🎨 ${path.basename(relative)}`);
+    mkdirSync(path.dirname(stateFile), { recursive: true });
+    writeFileSync(stateFile, `${JSON.stringify({ ...state, chats: { ...chats, [relative]: chat } }, null, 2)}\n`);
+    return chat;
+  }
+
+  async variantsReadiness(file: string): Promise<ComfyReadiness> {
+    const relative = assetPath(file);
+    const settings = await this.getSettings();
+    const pipeline = { ...DEFAULT_PIPELINE, ...settings.pipeline };
+    const overview = pipeline.enabled ? await this.modelsOverview().catch(() => null) : null;
+    return comfyReadiness(pipeline, overview, /\.(gltf|glb)$/i.test(relative));
+  }
+
+  async listVariants(file: string): Promise<Variant[]> {
+    return listVariants(this.project().dir, assetPath(file));
+  }
+
+  /** Générateur ComfyUI et Blender du projet, si le workflow est prêt. */
+  private async generator(project: Project, target: string): Promise<{ generator: Generator; blender: Blender; pipeline: PipelineConfig }> {
+    const readiness = await this.variantsReadiness(target);
+    if (!readiness.available) throw new Error(readiness.reason ?? 'ComfyUI indisponible.');
+    const settings = await this.getSettings();
+    const pipeline = this.pipelineConfig(settings)!;
+    const { blender: binary } = locateTools({ godot: settings.godot, blender: settings.blender });
+    const blender = new Blender(binary ?? 'blender', project.dir);
+    return { generator: new Generator(project.dir, pipeline, blender), blender, pipeline };
+  }
+
+  async generateVariants(file: string, prompt: string, count: number, size: number, seed?: number): Promise<{ variants: Variant[]; error: string | null }> {
+    const project = this.project();
+    const target = assetPath(file);
+    if (!/\.(png|jpe?g|webp|gltf|glb)$/i.test(target)) throw new Error('ComfyUI ne produit que des images (et des modèles 3D à partir d’elles).');
+    if (typeof prompt !== 'string' || prompt.trim().length < 3) throw new Error('Décrivez l’asset.');
+    const total = Math.max(1, Math.min(8, Math.round(Number(count) || 1)));
+    const side = Math.max(256, Math.min(2048, Math.round((Number(size) || 1024) / 64) * 64));
+    if (this.variants) throw new Error('Des variantes sont déjà en cours.');
+    const abort = new AbortController();
+    this.variants = abort;
+    const produced: Variant[] = [];
+    const progress = (step: 'image' | 'done', error?: string) =>
+      this.emit({ type: 'variants', projectId: project.id, target, step, done: produced.length, total, error });
+    try {
+      const { generator } = await this.generator(project, target);
+      const style = await this.getStyle();
+      prepareVariants(project.dir, target);
+      for (let index = 0; index < total; index += 1) {
+        progress('image');
+        const variant: Variant = {
+          file: nextVariant(project.dir, target, 'png'),
+          seed: index === 0 && Number.isInteger(seed) ? seed : Math.floor(Math.random() * 2 ** 31),
+          prompt: prompt.trim(),
+        };
+        await generator.textToImage(styledPrompt(variant.prompt!, style), variant.file, { width: side, height: side, seed: variant.seed }, abort.signal);
+        recordVariant(project.dir, variant);
+        produced.push(variant);
+      }
+      progress('done');
+      return { variants: produced, error: null };
+    } catch (error) {
+      const text = abort.signal.aborted ? 'Arrêté.' : (error as Error).message;
+      progress('done', text);
+      return { variants: produced, error: text };
+    } finally {
+      this.variants = null;
+    }
+  }
+
+  async stopVariants(): Promise<void> {
+    this.variants?.abort();
+  }
+
+  async keepVariant(file: string, variant: string): Promise<void> {
+    const project = this.editable();
+    const target = assetPath(file);
+    checkVariant(target, variant);
+    const image = /\.(png|jpe?g|webp)$/i.test(variant);
+    const model = /\.(gltf|glb)$/i;
+    if (model.test(target) && image) {
+      await this.variantTo3d(project, target, variant);
+    } else if (model.test(target) && model.test(variant) && path.extname(target).toLowerCase() !== path.extname(variant).toLowerCase()) {
+      // Les scripts Blender de l'agent sortent en .gltf : converti pour un asset .glb (et inversement).
+      const converted = await (await this.blender(project)).convert(variant, target);
+      if (!converted.ok) throw new Error(`Conversion de la variante échouée : ${converted.errors.join(' ')}\n${converted.log.slice(-800)}`);
+      discardVariants(project.dir, target);
+    } else {
+      keepVariant(project.dir, target, variant);
+    }
+    this.emit({ type: 'files', projectId: project.id });
+    await this.commit(project, `feat(assets): garde une variante de ${path.basename(target)}`);
+    this.verifyAfterChange(project, [target]);
+  }
+
+  /** L'image retenue devient le modèle : Image-to-3D vers assets/source/models/, puis traitement PSX vers l'asset. */
+  private async variantTo3d(project: Project, target: string, image: string): Promise<void> {
+    if (this.variants) throw new Error('Des variantes sont déjà en cours.');
+    const abort = new AbortController();
+    this.variants = abort;
+    const emit = (step: '3d' | 'psx' | 'done', done: number, error?: string) =>
+      this.emit({ type: 'variants', projectId: project.id, target, step, done, total: 2, error });
+    try {
+      const { generator, blender, pipeline } = await this.generator(project, target);
+      const name = path.basename(variantsDir(target));
+      // L'image source est gardée, comme dans le workflow du Graphiste.
+      const source = `assets/source/images/${name}.png`;
+      mkdirSync(path.dirname(resolveInside(project.dir, source)), { recursive: true });
+      writeFileSync(resolveInside(project.dir, source), readFileSync(resolveInside(project.dir, image)));
+      emit('3d', 0);
+      const raw = `assets/source/models/${name}.glb`;
+      await generator.imageTo3d(source, raw, {}, abort.signal);
+      emit('psx', 1);
+      const processed = await blender.psx(raw, target, pipeline.psx);
+      if (!processed.ok) throw new Error(`Traitement PSX échoué : ${processed.errors.join(' ')}\n${processed.log.slice(-800)}`);
+      discardVariants(project.dir, target);
+      emit('done', 2);
+    } catch (error) {
+      emit('done', 0, abort.signal.aborted ? 'Arrêté.' : (error as Error).message);
+      throw error;
+    } finally {
+      this.variants = null;
+    }
+  }
+
+  async writeAsset(file: string, data: string): Promise<void> {
+    await this.writeAssets([{ path: file, data }], `feat(assets): retouche ${path.basename(String(file))}`);
+  }
+
+  async writeAssets(files: { path: string; data: string }[], message: string): Promise<void> {
+    const project = this.editable();
+    if (!Array.isArray(files) || !files.length || files.length > 256) throw new Error('Entre 1 et 256 fichiers.');
+    const decoded = files.map(({ path: file, data }) => {
+      const relative = assetPath(file);
+      if (!/\.(png|wav)$/i.test(relative)) throw new Error('Le studio enregistre les PNG et les WAV.');
+      if (typeof data !== 'string' || !data) throw new Error('Contenu vide.');
+      if (data.length > MAX_ASSET_BASE64) throw new Error('Fichier trop gros (50 Mo au plus).');
+      const bytes = Buffer.from(data, 'base64');
+      const valid = /\.png$/i.test(relative) ? bytes.subarray(1, 4).toString() === 'PNG' : bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WAVE';
+      if (!valid) throw new Error(`${relative} : ce n’est pas un ${path.extname(relative).slice(1).toUpperCase()} valide.`);
+      return { relative, bytes };
+    });
+    for (const { relative, bytes } of decoded) {
+      const target = resolveInside(project.dir, relative);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, bytes);
+    }
+    this.emit({ type: 'files', projectId: project.id });
+    const title = typeof message === 'string' && message.trim() ? message.trim().slice(0, 120) : 'feat(assets): retouches';
+    await this.commit(project, title);
+    this.verifyAfterChange(project, decoded.map(({ relative }) => relative));
+  }
+
+  async getStyle(): Promise<AssetStyle> {
+    const file = path.join(this.project().dir, STYLE_FILE);
+    return checkStyle(readJson(file) ?? EMPTY_STYLE, false);
+  }
+
+  async saveStyle(style: AssetStyle): Promise<AssetStyle> {
+    const project = this.project();
+    const checked = checkStyle(style);
+    const target = resolveInside(project.dir, STYLE_FILE);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, `${JSON.stringify(checked, null, 2)}\n`);
+    this.emit({ type: 'files', projectId: project.id });
+    if (!this.runs.size) await this.commit(project, 'docs(assets): style des assets', STYLE_FILE);
+    return checked;
+  }
+
+  /** Blender du projet ouvert, ou une erreur s'il est introuvable. */
+  private async blender(project: Project): Promise<Blender> {
+    const { blender } = await this.toolPaths();
+    if (!blender) throw new Error('Blender introuvable : réglez son chemin dans Réglages › Général.');
+    return new Blender(blender, project.dir);
+  }
+
+  async modelStats(file: string): Promise<{ stats: ModelStats | null; warnings: string[] }> {
+    const project = this.project();
+    const relative = assetPath(file);
+    const report = await (await this.blender(project)).inspect(relative);
+    if (!report.stats) throw new Error(`Lecture du modèle échouée : ${report.errors.join(' ')}`);
+    return { stats: report.stats, warnings: qualityWarnings(report.stats) };
+  }
+
+  async transformModel(file: string, transform: ModelTransform): Promise<void> {
+    const project = this.editable();
+    const relative = assetPath(file);
+    if (!/\.(gltf|glb)$/i.test(relative)) throw new Error('Seuls les modèles .gltf et .glb se transforment ici.');
+    const checked = checkTransform(transform);
+    if (isIdentity(checked)) return;
+    const script = '.godot/gamemaker/transform.py';
+    const absolute = resolveInside(project.dir, script);
+    mkdirSync(path.dirname(absolute), { recursive: true });
+    writeFileSync(absolute, transformScript(checked));
+    const report = await (await this.blender(project)).edit(relative, script, relative);
+    if (!report.ok) throw new Error(`Blender a échoué : ${report.errors.join(' ')}\n${report.log.slice(-1200)}`);
+    this.emit({ type: 'files', projectId: project.id });
+    await this.commit(project, `feat(assets): transforme ${path.basename(relative)}`);
+    this.verifyAfterChange(project, [relative]);
+  }
+
+  async discardVariants(file: string): Promise<void> {
+    discardVariants(this.project().dir, assetPath(file));
   }
 
   private async library(): Promise<AssetLibrary | null> {
