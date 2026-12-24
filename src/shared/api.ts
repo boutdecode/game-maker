@@ -10,6 +10,7 @@ import type { AssetStyle } from '../core/assets/style';
 import type { ModelStats } from '../core/tools/blender';
 import type { Idea, IdeaDraft, IdeaStatus } from '../core/ideas';
 import type { Brief } from '../core/brief';
+import type { LevelPlan } from '../core/levelPlan';
 import type { Asset, AssetType } from '../core/library/library';
 import type { Branches, CommitDetail, HistoryLine } from '../core/project/history';
 import type { GameKind, Project } from '../core/project/registry';
@@ -385,6 +386,8 @@ export interface StudioApi {
   /** Style partagé des assets (assets/source/style.json). */
   getStyle(): Promise<AssetStyle>;
   saveStyle(style: AssetStyle): Promise<AssetStyle>;
+  /** Écrit un plan de niveau dans docs/niveaux/ (.plan.json, .md et .png en base64), commite et rend le chemin du .plan.json. */
+  saveLevelPlan(plan: LevelPlan, png: string): Promise<string>;
   /** Statistiques d'un modèle 3D et ce qu'il faudrait y corriger. */
   modelStats(path: string): Promise<{ stats: ModelStats | null; warnings: string[] }>;
   /** Échelle, rotation, origine et décimation d'un modèle .gltf ou .glb, réécrit en place, puis commit. */
@@ -403,7 +406,7 @@ export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   libraryFolder: true, librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,
   assetVersions: true, assetVersion: true, restoreAssetVersion: true, assetChat: true,
   variantsReadiness: true, listVariants: true, generateVariants: true, keepVariant: true, discardVariants: true, stopVariants: true,
-  writeAsset: true, writeAssets: true, getStyle: true, saveStyle: true, modelStats: true, transformModel: true,
+  writeAsset: true, writeAssets: true, getStyle: true, saveStyle: true, modelStats: true, transformModel: true, saveLevelPlan: true,
 };
 
 export interface Bridge extends StudioApi {

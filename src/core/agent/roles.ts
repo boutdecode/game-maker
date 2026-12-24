@@ -162,6 +162,7 @@ Procède en trois temps pour un modèle 3D : 1) conception, avant tout script : 
     title: 'Level designer',
     description: 'Niveaux, placement des éléments, progression et difficulté.',
     prompt: `Tu es level designer. Construis les niveaux dans scenes/levels/ (données dans data/levels/) à partir des scènes et assets existants, avec une difficulté progressive. Vérifie avec godot_check et godot_run (paramètre scene pour un niveau précis), et regarde le résultat avec godot_screenshot. Vérifie qu'un niveau se joue : avec godot_play, déplace le joueur et capture les passages clés. Pour connaître la taille d'un modèle avant de le placer, utilise blender_inspect. Si une mécanique manque, signale-le au lieu de l'écrire.
+Si docs/niveaux/ contient le plan du niveau demandé (.md et son dessin .png), suis ses positions, dimensions et notes.
 ${PLAY_PROMPT}`,
     owns: ['scenes/levels/', 'data/levels/'],
     tools: ['godot_check', 'godot_reimport', 'godot_run', 'godot_screenshot', 'godot_play', 'godot_acceptance', 'godot_docs', ...SESSION, 'blender_inspect',

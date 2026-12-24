@@ -19,6 +19,7 @@ import { Preview } from './Preview';
 import { Resizer, usePanels } from './Resizer';
 import { kindOf } from './util';
 import { AssetStudio } from './studio/AssetStudio';
+import { PlanStudio } from './plans/PlanStudio';
 import { roleOf } from './studio/assets';
 import type { SettingsTab } from './Settings';
 
@@ -57,8 +58,9 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   /** Rôle choisi dans chaque onglet. */
   const [roles, setRoles] = useState<Record<string, RoleId>>(() => (briefing ? { [briefing]: 'developer' } : {}));
   const [creating, setCreating] = useState(false);
-  /** Studio d'assets plein écran à la place des fichiers, de la vue et de la console. */
-  const [studio, setStudio] = useState(false);
+  /** Studio d'assets ou plans de niveaux, plein écran à la place des fichiers, de la vue et de la console. */
+  const [mode, setMode] = useState<'project' | 'studio' | 'plans'>('project');
+  const full = mode !== 'project';
   const [building, setBuilding] = useState(false);
   const [quota, setQuota] = useState(false);
   /** Consommation en direct des demandes en cours, par onglet (coût estimé). */
@@ -297,14 +299,14 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
 
   const markStudioDirty = useCallback((value: boolean) => { dirty.current = value; }, []);
 
-  const openStudio = () => {
+  const switchMode = (next: typeof mode) => {
     if (!discard()) return;
     dirty.current = false;
-    setStudio(true);
+    setMode(next);
   };
 
   return (
-    <div className={studio ? 'workspace studio-mode' : 'workspace'} style={{
+    <div className={full ? 'workspace studio-mode' : 'workspace'} style={{
       gridTemplateColumns: `${panels.left}px minmax(0, 1fr) ${panels.right}px`,
       gridTemplateRows: `auto minmax(0, 1fr) ${panels.bottom}px`,
     }} onDragOver={(e) => e.preventDefault()} onDrop={drop}>
@@ -313,9 +315,12 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
         <strong>{project.name}</strong>
         <span className="badge">{project.kind.toUpperCase()}</span>
         <span className="spacer" />
-        {studio
-          ? <button className="selected" onClick={() => { if (discard()) { dirty.current = false; setStudio(false); } }}>← Quitter le studio</button>
-          : <button title="Créer, retoucher et comparer les assets" onClick={openStudio}>🎨 Studio</button>}
+        {mode === 'studio'
+          ? <button className="selected" onClick={() => switchMode('project')}>← Quitter le studio</button>
+          : <button title="Créer, retoucher et comparer les assets" onClick={() => switchMode('studio')}>🎨 Studio</button>}
+        {mode === 'plans'
+          ? <button className="selected" onClick={() => switchMode('project')}>← Quitter les plans</button>
+          : <button title="Dessiner le plan d’un niveau, puis le faire construire" onClick={() => switchMode('plans')}>📐 Plans</button>}
         <button onClick={() => setBrainstorming(true)}>Boîte à idées</button>
         {activity.playing
           ? <button onClick={run(() => window.gm.stopGame())}>■ Arrêter le jeu</button>
@@ -335,13 +340,18 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
         <button onClick={() => onSettings()}>Réglages</button>
       </header>
 
-      {studio && (
+      {mode === 'plans' && (
+        <PlanStudio game={project.kind} paths={paths} locked={activity.runs.length > 0}
+          onBuild={async (builder, request) => { await sendInNewChat(builder, request); }} onDirty={markStudioDirty} onError={onError} />
+      )}
+
+      {mode === 'studio' && (
         <AssetStudio projectId={project.id} paths={paths} version={version} initial={selection?.host === 'project' && selection.path.startsWith('assets/') ? selection.path : null}
           working={new Set(activity.runs.map((item) => item.chat))} locked={activity.runs.length > 0}
           onAsk={askAsset} onAskNew={async (role, request) => { await sendInNewChat(role, request); }} onShowChat={showAssetChat} onCreate={() => setCreating(true)} onSettings={onSettings} onDirty={markStudioDirty} onError={onError} />
       )}
 
-      {!studio && <>
+      {!full && <>
       <aside>
         <nav className="tabs">
           {([['files', 'Fichiers'], ['library', 'Bibliothèque'], ['tasks', 'Tâches'], ['captures', 'Captures'], ['git', 'Git']] as const).map(([id, label]) => (
@@ -434,7 +444,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
           onChanged={() => setVersion((v) => v + 1)} onChat={showChat} onClose={() => setBrainstorming(false)} onError={onError} />
       )}
 
-      {(studio ? ['right'] as const : ['left', 'right', 'bottom'] as const).map((side) => (
+      {(full ? ['right'] as const : ['left', 'right', 'bottom'] as const).map((side) => (
         <Resizer key={side} side={side} size={panels[side]} onResize={panels.set} onReset={panels.reset} />
       ))}
     </div>

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { emptyPlan } from '../src/core/levelPlan';
 import { DEFAULT_PIPELINE } from '../src/core/models/pipeline';
 import { History } from '../src/core/project/history';
 import { Studio } from '../src/main/studio';
@@ -52,6 +53,20 @@ describe('service de l’application', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it('enregistre et commite un plan de niveau avec son dessin', async () => {
+    const { studio, project } = await setup();
+    const png = Buffer.from('\x89PNG fictif', 'latin1').toString('base64');
+    const plan = { ...emptyPlan('Carrefour', '2d', 'top'), elements: [{ id: 'a', type: 'tree', shape: 'point' as const, points: [[32, 64] as [number, number]], label: '', note: '' }] };
+    await expect(studio.saveLevelPlan(plan, Buffer.from('texte').toString('base64'))).rejects.toThrow(/PNG/);
+    expect(await studio.saveLevelPlan(plan, png)).toBe('docs/niveaux/carrefour.plan.json');
+    expect(JSON.parse(await studio.readFile('docs/niveaux/carrefour.plan.json'))).toEqual(plan);
+    expect(await studio.readFile('docs/niveaux/carrefour.md')).toContain('position (32, 64)');
+    expect(existsSync(path.join(project.dir, 'docs/niveaux/carrefour.png'))).toBe(true);
+    expect(existsSync(path.join(project.dir, 'docs/niveaux/.gdignore'))).toBe(true);
+    expect((await studio.history()).some((line) => line.commit?.subject.includes('plan Carrefour'))).toBe(true);
+    await studio.dispose();
   });
 
   it('liste les fichiers visibles et protège les dossiers internes', async () => {
