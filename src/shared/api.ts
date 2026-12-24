@@ -317,11 +317,11 @@ export interface StudioApi {
   renameChat(chat: string, title: string): Promise<void>;
   /** Supprime un onglet et son historique. */
   closeChat(chat: string): Promise<void>;
-  /** `effort` remplace, pour cette demande seulement, celui des réglages. */
-  send(chat: string, role: RoleId, prompt: string, effort?: Effort, mode?: Mode): Promise<void>;
+  /** `effort` remplace, pour cette demande seulement, celui des réglages ; `check` faux : sans vérification. */
+  send(chat: string, role: RoleId, prompt: string, effort?: Effort, mode?: Mode, check?: boolean): Promise<void>;
   /** Le rôle oublie sa conversation dans cet onglet : la demande suivante repart de zéro. */
   newSession(chat: string, role: RoleId): Promise<void>;
-  approvePlan(chat: string, plan: string): Promise<void>;
+  approvePlan(chat: string, plan: string, check?: boolean): Promise<void>;
   discardPlan(chat: string): Promise<void>;
   /** Interrompt un onglet, ou tous. */
   stop(chat?: string): Promise<void>;

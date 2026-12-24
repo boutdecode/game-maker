@@ -118,6 +118,8 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   /** Effort choisi pour la prochaine demande ; vide : celui des réglages. */
   const [effort, setEffort] = useState<Effort | ''>('');
+  /** Vérification de la prochaine demande qui écrit ; revient à « on » une fois la demande partie. */
+  const [check, setCheck] = useState(true);
   /** Mode choisi pour le chef de projet et le chat direct ; à défaut, `DEFAULT_MODES`. */
   const [modes, setModes] = useState<Partial<Record<RoleId, Mode>>>({});
   /** Onglet dont on saisit le nouveau nom. */
@@ -159,9 +161,11 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
   const send = async () => {
     if (!text.trim() || working) return;
     try {
-      await window.gm.send(active, role, text, effort || undefined, planner ? mode : undefined);
+      await window.gm.send(active, role, text, effort || undefined, planner ? mode : undefined, check);
       setText('');
       setEffort('');
+      // Un plan ne modifie rien : le choix attend son exécution.
+      if (!planner || mode !== 'plan') setCheck(true);
     } catch (error) {
       onError(error);
     }
@@ -219,7 +223,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
             onDiscard={() => run(window.gm.setIdeaStatus(idea.id, 'rejected'))} />
         ) : (
           <Proposal key={active + waiting.plan} plan={waiting.plan}
-            onApprove={(plan) => run(window.gm.approvePlan(active, plan))} onDiscard={() => run(window.gm.discardPlan(active))} />
+            onApprove={(plan) => run(window.gm.approvePlan(active, plan, check).then(() => setCheck(true)))} onDiscard={() => run(window.gm.discardPlan(active))} />
         ))}
         {context !== undefined && context > LONG_CONTEXT && !working && (
           <p className="step denied">Conversation longue : chaque appel relit {formatTokens(context)} tokens. Pour un nouveau sujet, « ↺ Nouvelle conversation » ou un nouvel onglet consomme bien moins.</p>
@@ -252,6 +256,11 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
             onChange={(e) => setEffort(e.target.value as Effort | '')}>
             <option value="">Effort : réglages</option>
             {EFFORTS.map(([id, label]) => <option key={id} value={id}>Effort : {label}</option>)}
+          </select>
+          <select aria-label="Vérification" value={check ? 'on' : 'off'} onChange={(e) => setCheck(e.target.value === 'on')}
+            title="Off, pour une tâche rapide : ni contrôle de l’application, ni vérifications par les agents">
+            <option value="on">Vérification : on</option>
+            <option value="off">Vérification : off</option>
           </select>
           <button className="primary" disabled={!text.trim() || working !== undefined}>Envoyer</button>
         </div>

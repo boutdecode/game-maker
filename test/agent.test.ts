@@ -289,6 +289,19 @@ describe('équipe d’agents', () => {
     expect(options.systemPrompt).not.toContain('MODE PLAN');
   });
 
+  it('coupe le contrôle de l’application et les vérifications des agents à la demande', async () => {
+    const { buildOptions } = await import('../src/core/agent/session');
+    const project = await newProject('2d');
+    const base = { project, role: 'director', prompt: '', mode: 'edit' as const, claude: locateClaude(), tools: locateTools(), onEvent: () => {} };
+    const checked = buildOptions(base);
+    expect(checked.systemPrompt).not.toContain('Vérification désactivée');
+    expect(checked.hooks?.PostToolUse).toBeDefined();
+    const options = buildOptions({ ...base, health: false });
+    expect(options.systemPrompt).toContain('Vérification désactivée');
+    expect(options.agents?.developer?.prompt).toContain('Vérification désactivée');
+    expect(options.hooks?.PostToolUse).toBeUndefined();
+  });
+
   it('présente les agents personnalisés au chef de projet et les sert avec leur modèle', async () => {
     const { buildOptions, routing } = await import('../src/core/agent/session');
     const project = await newProject('2d');

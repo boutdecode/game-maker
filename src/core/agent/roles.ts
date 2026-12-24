@@ -278,6 +278,9 @@ Si l'utilisateur commente le plan, appelle de nouveau propose_plan avec la versi
 /** Ajouté à la consigne de l'agent principal quand la demande modifie le projet. */
 export const SUMMARY_PROMPT = `Si tu as modifié des fichiers, ou fait modifier par l'équipe, appelle commit_summary une fois le travail terminé, avant ton compte rendu : un titre et un résumé de ce qui a réellement été fait, pas une copie de la demande.`;
 
+/** Ajouté en fin de consigne quand l'utilisateur coupe la vérification : elle prime sur les consignes des rôles. */
+export const NO_CHECK_PROMPT = `Vérification désactivée par l'utilisateur pour cette demande, qui doit aller vite : cette règle prime sur toute consigne de vérification ci-dessus. Fais la modification sans la contrôler : ni godot_check, godot_run, godot_test, godot_acceptance, ni captures, aperçus ou parties jouées, et pas de délégation au testeur, sauf si la demande le réclame. Dans ton compte rendu, ne présente rien comme vérifié.`;
+
 /** Rôles qui se partagent la zone réservée la plus précise couvrant ce chemin (relatif à la racine), s'il y en a. */
 export function ownersOf(rel: string, team: Roster = BUILTIN): Role[] {
   let best = 0;

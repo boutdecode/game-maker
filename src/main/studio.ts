@@ -828,7 +828,7 @@ export class Studio implements StudioApi {
   }
 
   /** Démarre une demande et rend la main aussitôt ; la suite arrive en évènements. */
-  async send(chat: string, role: RoleId, prompt: string, effort?: Effort, mode?: Mode): Promise<void> {
+  async send(chat: string, role: RoleId, prompt: string, effort?: Effort, mode?: Mode, check?: boolean): Promise<void> {
     const team = await this.roster();
     if (!Object.hasOwn(team.roles, role)) throw new Error(`Rôle inconnu : ${role}`);
     if (!prompt.trim()) throw new Error('Demande vide.');
@@ -840,7 +840,7 @@ export class Studio implements StudioApi {
       if (planOwner(pending) === role) mode = 'plan';
       else if (plans(role, mode)) throw new Error(`Validez ou abandonnez d’abord le plan de ${roleTitle(planOwner(pending), team)}.`);
     }
-    await this.start(chat, role, prompt, undefined, undefined, effort, mode);
+    await this.start(chat, role, prompt, undefined, undefined, effort, mode, check);
   }
 
   async newSession(chat: string, role: RoleId): Promise<void> {
@@ -856,14 +856,14 @@ export class Studio implements StudioApi {
   }
 
   /** Fait exécuter par l'équipe le plan, éventuellement retouché par l'utilisateur. */
-  async approvePlan(chat: string, plan: string): Promise<void> {
+  async approvePlan(chat: string, plan: string, check?: boolean): Promise<void> {
     const project = this.openChat(chat);
     const pending = threadOf(readState(project.dir), chat).plan;
     if (!pending?.plan) throw new Error('Aucun plan à valider.');
     if (!plan.trim()) throw new Error('Le plan est vide.');
     const idea = ideaOfChat(project.dir, chat);
     if (idea && idea.status !== 'tasked') throw new Error('Retenez d’abord l’idée, puis lancez-la depuis la boîte à idées.');
-    await this.start(chat, planOwner(pending), '', plan);
+    await this.start(chat, planOwner(pending), '', plan, undefined, undefined, undefined, check);
   }
 
   async discardPlan(chat: string): Promise<void> {
@@ -896,7 +896,7 @@ export class Studio implements StudioApi {
   }
 
   /** `prepare` s'exécute une fois la demande acceptée, avant que l'agent ne commence. */
-  private async start(chat: string, role: RoleId, prompt: string, approved?: string, prepare?: () => void, effort?: Effort, mode?: Mode): Promise<void> {
+  private async start(chat: string, role: RoleId, prompt: string, approved?: string, prepare?: () => void, effort?: Effort, mode?: Mode, check?: boolean): Promise<void> {
     const settings = await this.effectiveSettings(this.openChat(chat));
     const { models, ollama } = this.modelSetup(settings);
     // Plus d'attente jusqu'à l'inscription de la demande : deux envois ne peuvent pas se croiser.
@@ -937,6 +937,7 @@ export class Studio implements StudioApi {
           ...this.requestSettings(settings),
           vision: await this.canSeeImages(settings, models, ollama.url),
           effort,
+          health: check,
           abort,
           onWarning: (text) => this.log(project, text),
           onEvent: (event) => {

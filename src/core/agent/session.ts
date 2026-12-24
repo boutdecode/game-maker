@@ -22,7 +22,7 @@ import { estimateCost, tokensOf, type Usage } from './pricing';
 import { IDLE_TIMEOUT_MS, idleMessage, Watchdog } from './watchdog';
 import { saveRun, UsageLog, type Consumer } from './usage';
 import { healthLine, healthReport, isHealthy, projectHealth } from './health';
-import { COMPACT_WINDOW, DIRECT, directorPrompt, directPlanningPrompt, directPrompt, ideaPrompt, specsPrompt, NO_MODEL_PROMPT, PARALLEL_PROMPT, planningPrompt, PLANNERS, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId, type Workflow } from './roles';
+import { COMPACT_WINDOW, DIRECT, directorPrompt, directPlanningPrompt, directPrompt, ideaPrompt, specsPrompt, NO_CHECK_PROMPT, NO_MODEL_PROMPT, PARALLEL_PROMPT, planningPrompt, PLANNERS, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId, type Workflow } from './roles';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 export { COMPACT_WINDOW };
@@ -135,7 +135,7 @@ export interface Request {
   resume?: string;
   /**
    * L'application vérifie le projet (godot_check, scénarios d'acceptation) après chaque délégation et à la fin
-   * d'une demande qui écrit (par défaut : oui).
+   * d'une demande qui écrit (par défaut : oui). Faux : les agents ne vérifient pas non plus leur travail.
    */
   health?: boolean;
   /** Reçoit les échecs de l'historique git, qui n'arrêtent pas la demande. */
@@ -411,11 +411,13 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: healthReport(health) } };
   };
 
+  const unchecked = request.health === false && !planning ? `\n${NO_CHECK_PROMPT}` : '';
+
   syncAgents(project.dir);
   const memory = projectMemory(project.dir);
   const agents: Record<string, AgentDefinition> = Object.fromEntries(team.team.map((teammate) => withPipeline(teammate, generative)).map((member) => [member.id, {
     description: member.description,
-    prompt: systemPrompt(member, project.kind, memory, false, team),
+    prompt: systemPrompt(member, project.kind, memory, false, team) + unchecked,
     tools: [...BUILTINS, ...member.tools.map((name) => STUDIO_PREFIX + name)],
     model: modelFor(member.id),
     effort: effortOf(request, member.id),
@@ -441,8 +443,8 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
     // Sans réglages chargés (settingSources vide), seule cette surcouche s'applique.
     settings: { autoCompactWindow: request.compactWindow ?? COMPACT_WINDOW },
     // Le chat direct garde la consigne du CLI, complétée par le projet.
-    systemPrompt: direct ? { type: 'preset', preset: 'claude_code', append: appended }
-      : planning ? prompt : `${prompt}\n${SUMMARY_PROMPT}`,
+    systemPrompt: direct ? { type: 'preset', preset: 'claude_code', append: appended + unchecked }
+      : planning ? prompt : `${prompt}\n${SUMMARY_PROMPT}${unchecked}`,
     tools: builtins,
     allowedTools: [...builtins, `${STUDIO_PREFIX}*`],
     // En direct, on retire les outils que le rôle n'a pas. En équipe, ce retrait

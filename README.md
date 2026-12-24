@@ -129,6 +129,8 @@ Pour toute demande au chef de projet : il pose des questions si leurs réponses 
 
 À côté de l'effort, le sélecteur **Mode** (chef de projet et Claude (direct) seulement) choisit **Plan** ou **Edit**. En Edit, le chef de projet délègue tout de suite à l'équipe, sans questions ni plan. En Plan, Claude (direct) suit le même chemin que le chef de projet : questions, plan à valider, puis il le réalise lui-même. Par défaut : Plan pour le chef de projet, Edit pour Claude (direct).
 
+Le sélecteur **Vérification** (on par défaut) se coupe pour une tâche rapide : l'application ne lance ni `godot_check` ni les scénarios d'acceptation, et les agents ont pour consigne de ne pas contrôler leur travail. Il vaut pour la prochaine demande qui modifie le projet (ou le prochain plan validé), puis revient à on.
+
 Pour une question rapide, choisissez **Claude (direct)** dans « Parler à » : Claude répond comme le CLI `claude`, sans rôle, plan ni équipe. Il lit et écrit tout le projet (sauf les dossiers protégés), lance des commandes et va sur le web. Ce qu'il modifie est sauvegardé et commité comme pour un rôle.
 
 En ligne de commande, les questions et la validation se font au clavier (`approve` et `discard` pour plus tard).
