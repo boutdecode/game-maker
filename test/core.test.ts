@@ -209,6 +209,14 @@ describe('garde-fou', () => {
     expect(write('sound', 'project.godot')).toMatch(/Développeur/);
   });
 
+  it('réserve les plans de niveaux à l’utilisateur', () => {
+    for (const role of ['level', 'developer', 'director', 'artist']) {
+      expect(write(role, 'docs/niveaux/carrefour.plan.json'), role).toMatch(/lecture seule/);
+    }
+    expect(write('assistant', 'docs/niveaux/carrefour.md')).toBeNull();
+    expect(checkToolUse('level', 'Read', { file_path: 'docs/niveaux/carrefour.md' }, dir)).toBeNull();
+  });
+
   it('applique aux agents personnalisés leurs outils et leurs zones', () => {
     const narrator: CustomAgent = {
       id: 'narrateur', title: 'Narrateur', description: 'Écrit l’histoire.', prompt: 'Écris l’histoire.',

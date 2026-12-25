@@ -443,3 +443,28 @@ label.check input { width: auto; }
 .set-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .set-rows > li { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: grid; gap: 6px; }
 .set-rows .variant-grid button { font-size: 12px; padding: 3px 6px; }
+
+/* Plans de niveaux */
+.workspace.studio-mode > .plan-studio { grid-column: 1 / 3; grid-row: 2 / 4; min-width: 0; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr) 260px; }
+.plan-studio > * { min-width: 0; min-height: 0; overflow: auto; }
+.plan-list { border-right: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.plan-list > * { flex: none; }
+.plan-list h3, .plan-form h3 { margin: 0; font-size: 14px; }
+.plan-new { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.plan-new > * { width: 100%; min-width: 0; }
+.plan-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.plan-list ul button { width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-list button.selected, .plan-palette button.selected { border-color: var(--accent); background: #2a3350; }
+.plan-palette { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.plan-palette button { text-align: left; padding: 4px 6px; font-size: 12.5px; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.plan-stage { display: flex; flex-direction: column; overflow: hidden; }
+.plan-canvas { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.plan-canvas svg { flex: 1; min-height: 0; width: 100%; touch-action: none; user-select: none; }
+.plan-canvas p { margin: 0; padding: 4px 10px; font-size: 12px; border-top: 1px solid var(--line); }
+.plan-side { border-left: 1px solid var(--line); }
+.plan-form { display: grid; gap: 8px; padding: 10px; align-content: start; }
+.plan-form label { display: grid; gap: 3px; font-size: 12.5px; }
+.plan-form textarea, .plan-form input { width: 100%; resize: vertical; }
+.plan-form p { margin: 0; font-size: 12.5px; }
+.plan-build { border-top: 1px solid var(--line); }

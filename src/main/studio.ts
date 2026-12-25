@@ -16,6 +16,7 @@ import { readQuota } from '../core/agent/quota';
 import { Coordinator, type Ticket } from '../core/agent/coordinator';
 import { agentsProblem, DEFAULT_EFFORT, EFFORTS, isBuiltin, MAX_COMPACT_WINDOW, MIN_COMPACT_WINDOW, MODES, plans, ROLE_EFFORTS, roleTitle, roster, type Effort, type Mode, type Roster } from '../core/agent/roles';
 import { briefPrompt, type Brief } from '../core/brief';
+import { checkPlan, planBrief, planFiles, PLANS_DIR, planSlug, type LevelPlan } from '../core/levelPlan';
 import { discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwner, readState, resumes, runRequest, threadOf, type Request, type SpecsPhase } from '../core/agent/session';
 import { CAPTURES_DIR, listCaptures, saveAttachment } from '../core/captures';
 import { debugPrompt, openLog } from '../core/debug';
@@ -1573,6 +1574,28 @@ export class Studio implements StudioApi {
     this.emit({ type: 'files', projectId: project.id });
     if (!this.runs.size) await this.commit(project, 'docs(assets): style des assets', STYLE_FILE);
     return checked;
+  }
+
+  async saveLevelPlan(plan: LevelPlan, png: string): Promise<string> {
+    const project = this.project();
+    const checked = checkPlan(plan);
+    if (typeof png !== 'string' || !png || png.length > MAX_ASSET_BASE64) throw new Error('Dessin du plan absent ou trop gros.');
+    const image = Buffer.from(png, 'base64');
+    if (image.subarray(1, 4).toString() !== 'PNG') throw new Error('Le dessin du plan n’est pas un PNG valide.');
+    const files = planFiles(planSlug(checked.name));
+    const write = (file: string, content: string | Buffer) => {
+      const target = resolveInside(project.dir, file);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, content);
+    };
+    // Sans lui, Godot importerait les dessins comme des textures du jeu.
+    write(`${PLANS_DIR}/.gdignore`, '');
+    write(files.json, `${JSON.stringify(checked, null, 2)}\n`);
+    write(files.md, planBrief(checked, project.kind));
+    write(files.png, image);
+    this.emit({ type: 'files', projectId: project.id });
+    if (!this.runs.size) await this.commit(project, `docs(niveaux): plan ${checked.name}`.slice(0, 120));
+    return files.json;
   }
 
   /** Blender du projet ouvert, ou une erreur s'il est introuvable. */

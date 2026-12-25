@@ -61,6 +61,16 @@ Accueil des projets (créer, importer, ouvrir), puis par projet : fichiers et é
 - **Jeu d'assets** : plusieurs assets du même style d'un coup (un nom par ligne, une description commune) : des variantes pour chacun, par ComfyUI ou en une seule demande au Graphiste, puis un choix par asset.
 - **Versions** : chaque commit qui a touché l'asset, renommages compris. Un clic affiche cette version à côté de l'actuelle, **Restaurer** la remet en place et commite (impossible pendant qu'un agent travaille).
 
+### Plans de niveaux
+
+**📐 Plans**, dans l'en-tête, permet de dessiner un niveau comme un plan d'architecte, puis de le faire construire.
+
+- **Nouveau plan** : un nom et une vue, de dessus (carrefour, village, donjon) ou de côté (plateformes). Il est en mètres pour un jeu 3D, en pixels pour un jeu 2D.
+- **Dessiner** : routes, chemins et murs en lignes ; maisons, magasins et zones en rectangles ; herbe et eau en polygones ; arbres, départ, ennemis et objets en points. Chaque élément a un nom, une note pour l'agent, des dimensions et une orientation (le trait blanc marque la façade ou le regard). Aimantation à la grille (Alt pour la couper), Ctrl+D, Suppr, Ctrl+Z/Y, Ctrl+S.
+- **Construire** : avec le **level designer** (direct, assets existants et formes simples pour le reste) ou avec le **chef de projet** (il propose un plan à valider, puis fait créer les assets manquants). La scène attendue est `scenes/levels/<nom>.tscn`.
+
+Un plan enregistré tient dans `docs/niveaux/` : `<nom>.plan.json` (l'éditeur), `<nom>.md` (ce que lisent les agents, positions en repère Godot) et `<nom>.png` (le dessin). Les agents ne peuvent pas les modifier, sauf Claude (direct).
+
 ### Accès depuis un autre ordinateur
 
 ```sh

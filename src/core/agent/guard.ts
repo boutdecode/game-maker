@@ -1,5 +1,6 @@
 import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { PLANS_DIR } from '../levelPlan';
 import { resolveInside } from '../paths';
 import { PROTECTED_DIRS } from '../protected';
 import { BUILTIN, DIRECT, ownersOf, PLANNERS, PLANNING_TOOLS, WRITES_EVERYWHERE, type Role, type Roster } from './roles';
@@ -16,9 +17,13 @@ export function relative(projectDir: string, target: string): string {
 /** Le contrat que le développeur doit remplir : il ne peut pas le réécrire pour le faire passer. */
 const CONTRACTS: readonly string[] = ['tests/acceptance/'];
 
+/** Les plans de niveaux sont dessinés par l'utilisateur : un agent les suit sans les réécrire. */
+const isLevelPlan = (rel: string) => rel === PLANS_DIR || rel.startsWith(`${PLANS_DIR}/`);
+
 export function canWrite(role: Role, projectDir: string, target: string, team: Roster = BUILTIN): boolean {
   const rel = relative(projectDir, target);
   if (PROTECTED_DIRS.some((dir) => rel === dir || rel.startsWith(`${dir}/`))) return false;
+  if (role.id !== DIRECT && isLevelPlan(rel)) return false;
   if (WRITES_EVERYWHERE.includes(role.id) && !(role.id !== DIRECT && CONTRACTS.some((zone) => rel.startsWith(zone)))) return true;
   const owners = ownersOf(rel, team);
   return owners.length === 0 || owners.some((owner) => owner.id === role.id);
@@ -30,6 +35,7 @@ function denial(role: Role, projectDir: string, target: string, team: Roster): s
   if (PROTECTED_DIRS.some((dir) => rel === dir || rel.startsWith(`${dir}/`))) {
     return `Dossiers protégés, en lecture seule : ${PROTECTED_DIRS.join(', ')}.`;
   }
+  if (isLevelPlan(rel)) return `${PLANS_DIR}/ contient les plans dessinés par l'utilisateur, en lecture seule : suis-les, et signale ce qui te semble à changer.`;
   return `${rel} est réservé à : ${ownersOf(rel, team).map((owner) => owner.title).join(', ')}. ${role.title} ne peut pas y écrire ; demande-le à ce rôle.`;
 }
 
