@@ -21,8 +21,10 @@ interface Price {
 const PRICES: [string, Price][] = [
   ['claude-fable-5-2', { input: 8, output: 40, cacheRead: 0.2 }],
   ['claude-fable', { input: 10, output: 50, cacheRead: 1 }],
+  ['claude-opus-5-6', { input: 4, output: 20, cacheRead: 0.2 }],
   ['claude-opus-5-5', { input: 4, output: 20, cacheRead: 0.2 }],
   ['claude-opus', { input: 5, output: 25, cacheRead: 0.5 }],
+  ['claude-sonnet-5-6', { input: 2, output: 10, cacheRead: 0.1 }],
   ['claude-sonnet-5-5', { input: 2, output: 10, cacheRead: 0.1 }],
   ['claude-sonnet-5', { input: 2, output: 10, cacheRead: 0.2 }],
   ['claude-sonnet', { input: 3, output: 15, cacheRead: 0.3 }],
@@ -38,7 +40,7 @@ const FREE: Price = { input: 0, output: 0, cacheRead: 0 };
 /** Un modèle Claude inconnu est compté comme Sonnet ; un modèle local (Ollama) ne coûte rien. */
 const priceOf = (model: string): Price =>
   PRICES.find(([prefix]) => model.startsWith(prefix))?.[1]
-  ?? (model.startsWith('claude-') ? PRICES.find(([prefix]) => prefix === 'claude-sonnet-5-5')![1] : FREE);
+  ?? (model.startsWith('claude-') ? PRICES.find(([prefix]) => prefix === 'claude-sonnet-5-6')![1] : FREE);
 
 /** Tokens d'un appel : entrée (cache compris) et sortie. */
 export const tokensOf = (usage: Usage): number =>

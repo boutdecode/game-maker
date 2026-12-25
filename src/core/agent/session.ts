@@ -24,7 +24,7 @@ import { saveRun, UsageLog, type Consumer } from './usage';
 import { healthLine, healthReport, isHealthy, projectHealth } from './health';
 import { COMPACT_WINDOW, DIRECT, directorPrompt, directPlanningPrompt, directPrompt, ideaPrompt, specsPrompt, NO_MODEL_PROMPT, PARALLEL_PROMPT, planningPrompt, PLANNERS, SERIAL_PROMPT, PLANNING_TOOLS, roster, STUDIO_TOOLS, SUMMARY_PROMPT, teamPrompt, plans, systemPrompt, withPipeline, type CustomAgent, type Effort, type Mode, type Role, type RoleId, type Workflow } from './roles';
 
-export const DEFAULT_MODEL = 'claude-sonnet-5-5';
+export const DEFAULT_MODEL = 'claude-sonnet-5-6';
 export { COMPACT_WINDOW };
 const BUILTINS = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
 const READ_ONLY = ['Read', 'Glob', 'Grep'];

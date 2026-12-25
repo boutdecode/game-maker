@@ -22,10 +22,12 @@ export interface ModelRef {
   model: string;
 }
 
-export const DEFAULT_MODEL_REF: ModelRef = { provider: 'anthropic', model: 'claude-sonnet-5-5' };
+export const DEFAULT_MODEL_REF: ModelRef = { provider: 'anthropic', model: 'claude-sonnet-5-6' };
 
 export const CLAUDE_MODELS = [
+  ['claude-sonnet-5-6', 'Sonnet 5.6'],
   ['claude-sonnet-5-5', 'Sonnet 5.5'],
+  ['claude-opus-5-6', 'Opus 5.6 (consomme beaucoup plus)'],
   ['claude-opus-5-5', 'Opus 5.5 (consomme beaucoup plus)'],
   ['claude-haiku-5-5', 'Haiku 5.5'],
 ] as const;
