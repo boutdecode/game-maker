@@ -67,6 +67,8 @@ export function Variants({ file, version, working, locked, onAsk, onSettings, on
   useEffect(() => void reload(), [reload, version, working]);
 
   useEffect(() => window.gm.onEvent((event) => {
+    // La fin a pu passer pendant la coupure ; si la génération continue, l'étape suivante réaffiche l'avancement.
+    if (event.type === 'resync') setProgress(null);
     if (event.type !== 'variants' || event.target !== file) return;
     setProgress({ step: event.step, done: event.done, total: event.total, error: event.error });
     void reload();

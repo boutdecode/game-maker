@@ -98,13 +98,13 @@ export function createWebServer({ studio, rendererDir, uploadsDir }: WebOptions)
     json(response, 200, { result: file });
   };
 
-  const events = (request: IncomingMessage, response: ServerResponse) => {
+  const events = (response: ServerResponse) => {
     response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-    response.write(': connecté\n\n');
+    response.write('retry: 1000\n\n');
     clients.add(response);
-    // Garde la connexion ouverte à travers les proxys et détecte les navigateurs partis.
-    const ping = setInterval(() => response.write(': ping\n\n'), 25_000);
-    request.on('close', () => {
+    // Garde la connexion ouverte à travers les proxys ; le navigateur s'en sert pour repérer une connexion morte.
+    const ping = setInterval(() => response.write('event: ping\ndata: 1\n\n'), 15_000);
+    response.on('close', () => {
       clearInterval(ping);
       clients.delete(response);
     });
@@ -163,7 +163,7 @@ export function createWebServer({ studio, rendererDir, uploadsDir }: WebOptions)
       if (pathname === '/stream/video' || pathname === '/stream/input') return play(request, response, pathname);
       if (request.method === 'POST' && pathname.startsWith('/api/')) return call(pathname.slice('/api/'.length), request, response);
       if (request.method !== 'GET' && request.method !== 'HEAD') return json(response, 405, null);
-      if (pathname === '/api/events') return events(request, response);
+      if (pathname === '/api/events') return events(response);
       if (pathname.startsWith('/asset/')) return asset(response, pathname);
       return serveStatic(response, pathname);
     };
