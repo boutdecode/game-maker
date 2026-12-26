@@ -43,13 +43,17 @@ export function Home({ status, onOpen, onSettings, onError }: Props) {
     // Abonnement d'abord : un état publié pendant la lecture ne doit pas être écrasé par un plus ancien.
     let live = false;
     const unsubscribe = window.gm.onEvent((event) => {
+      if (event.type === 'resync') {
+        load();
+        window.gm.specs().then(setSpecs).catch(onError);
+      }
       if (event.type !== 'specs') return;
       live = true;
       setSpecs(event.state);
     });
     window.gm.specs().then((state) => !live && setSpecs(state)).catch(onError);
     return () => { live = true; unsubscribe(); };
-  }, [onError]);
+  }, [load, onError]);
 
   const create = async () => {
     const parent = await window.gm.pickDirectory();

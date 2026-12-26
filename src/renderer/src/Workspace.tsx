@@ -17,7 +17,7 @@ import { Markdown } from './Markdown';
 import { NewAsset } from './NewAsset';
 import { Preview } from './Preview';
 import { Resizer, usePanels } from './Resizer';
-import { kindOf } from './util';
+import { kindOf, message } from './util';
 import { AssetStudio } from './studio/AssetStudio';
 import { PlanStudio } from './plans/PlanStudio';
 import { roleOf } from './studio/assets';
@@ -79,7 +79,27 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    /** Messages reçus : une relecture qui en croise un est refaite, pour ne pas l'effacer. */
+    let received = 0;
+    const resync = async () => {
+      for (;;) {
+        const before = received;
+        const fresh = await window.gm.refresh().catch((error: unknown) => {
+          // Serveur redémarré : il n'a plus de projet ouvert.
+          if (message(error) === 'Aucun projet ouvert.') return window.gm.openProject(project.id);
+          throw error;
+        });
+        // Un autre navigateur a pu ouvrir un autre projet entre-temps.
+        if (stopped || fresh.project.id !== project.id) return;
+        if (received !== before) continue;
+        setData(fresh);
+        setVersion((v) => v + 1);
+        return;
+      }
+    };
     const unsubscribe = window.gm.onEvent((event) => {
+      if (event.type === 'resync') return void resync().catch(onError);
       if (event.type === 'activity' || event.type === 'settings' || event.type === 'specs' || event.projectId !== project.id) return;
       if (event.type === 'thinking') {
         setReasoning((current) => {
@@ -95,6 +115,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
           return { ...current, [event.chat]: parts };
         });
       } else if (event.type === 'chat') {
+        received++;
         // Une nouvelle demande repart d'un raisonnement vide.
         if (event.item.type === 'user') setReasoning((current) => ({ ...current, [event.chat]: [] }));
         if (event.item.type === 'note') setVersion((v) => v + 1);
@@ -120,6 +141,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
       }
     });
     return () => {
+      stopped = true;
       clearTimeout(timer);
       unsubscribe();
     };

@@ -231,6 +231,8 @@ export type StudioEvent =
   | { type: 'activity'; activity: Activity }
   /** Réglages enregistrés : l'équipe a pu changer. */
   | { type: 'settings' }
+  /** Émis par le navigateur (mode web) : des événements ont pu manquer pendant une coupure, l'état est à relire. */
+  | { type: 'resync' }
   /** Consommation en direct d'une demande en cours ; `costUsd` est estimé. */
   | ({ type: 'usage'; projectId: string; chat: string } & LiveUsage)
   /** Suite du raisonnement d'une demande en cours ; non enregistré. */

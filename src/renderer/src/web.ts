@@ -1,4 +1,5 @@
 import { STUDIO_METHODS, type Bridge, type StudioApi, type StudioEvent } from '../../shared/api';
+import { connectEvents } from './events';
 
 /** Appel d'une méthode du service par le serveur web (src/main/web.ts). */
 async function call(method: string, args: unknown[], body?: BodyInit, query = ''): Promise<unknown> {
@@ -34,7 +35,7 @@ const unavailable = () => Promise.reject(new Error('Indisponible depuis un navig
 /** Le pont de l'interface quand elle est servie par le mode web plutôt que par Electron. */
 export function webBridge(): Bridge {
   const listeners = new Set<(event: StudioEvent) => void>();
-  let source: EventSource | null = null;
+  let disconnect: (() => void) | null = null;
 
   const studio = Object.fromEntries(
     Object.keys(STUDIO_METHODS).map((method) => [method, (...args: unknown[]) => call(method, args)]),
@@ -44,19 +45,14 @@ export function webBridge(): Bridge {
     web: true,
     onEvent(listener) {
       listeners.add(listener);
-      if (!source) {
-        // EventSource se reconnecte seul si le serveur redémarre.
-        source = new EventSource('/api/events');
-        source.onmessage = (message) => {
-          const event = JSON.parse(message.data as string) as StudioEvent;
-          for (const each of listeners) each(event);
-        };
-      }
+      disconnect ??= connectEvents('/api/events', (event) => {
+        for (const each of listeners) each(event);
+      });
       return () => {
         listeners.delete(listener);
         if (!listeners.size) {
-          source?.close();
-          source = null;
+          disconnect?.();
+          disconnect = null;
         }
       };
     },

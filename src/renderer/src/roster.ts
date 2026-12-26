@@ -21,7 +21,7 @@ function subscribe(listener: () => void): () => void {
     started = true;
     load();
     window.gm.onEvent((event) => {
-      if (event.type === 'settings') load();
+      if (event.type === 'settings' || event.type === 'resync') load();
     });
   }
   return () => listeners.delete(listener);

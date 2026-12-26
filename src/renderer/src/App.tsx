@@ -26,8 +26,12 @@ export function App() {
     void window.gm.activity().then(setActivity);
     return window.gm.onEvent((event) => {
       if (event.type === 'activity') setActivity(event.activity);
+      if (event.type === 'resync') {
+        checkStatus();
+        void window.gm.activity().then(setActivity).catch(report);
+      }
     });
-  }, [checkStatus]);
+  }, [checkStatus, report]);
 
   const open = async (id: string, brief?: Brief) => {
     if (activity.busy && activity.busy !== id && !window.confirm('Un agent travaille sur un autre projet. L’interrompre ?')) return;
