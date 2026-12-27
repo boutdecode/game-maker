@@ -65,6 +65,8 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   const [quota, setQuota] = useState(false);
   /** Consommation en direct des demandes en cours, par onglet (coût estimé). */
   const [live, setLive] = useState<Record<string, LiveUsage>>({});
+  /** Étape du contrôle par l'application, par onglet. */
+  const [checks, setChecks] = useState<Record<string, string | null>>({});
   const [ideas, setIdeas] = useState<Idea[]>([]);
   const [brainstorming, setBrainstorming] = useState(false);
   const [watching, setWatching] = useState(false);
@@ -129,6 +131,8 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
             items: { ...chat.items, [event.role]: [...(chat.items[event.role] ?? []), event.item] },
           })),
         }));
+      } else if (event.type === 'checking') {
+        setChecks((current) => ({ ...current, [event.chat]: event.step }));
       } else if (event.type === 'usage') {
         setLive((current) => ({ ...current, [event.chat]: { tokens: event.tokens, costUsd: event.costUsd } }));
       } else if (event.type === 'open-chat') {
@@ -435,7 +439,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
 
       <Chat chats={data.chats} active={active} onSelect={setActive} onNew={newChat} onRename={renameChat} onClose={closeChat}
         idea={ideas.find((idea) => idea.chat === active)} role={roles[active] ?? 'director'} onRole={setRole} paths={paths} activity={activity} costUsd={data.costUsd + Object.values(live).reduce((sum, usage) => sum + usage.costUsd, 0)}
-        live={live[active]} estimating={Object.keys(live).length > 0}
+        checking={checks[active]} live={live[active]} estimating={Object.keys(live).length > 0}
         subscription={status?.claude.subscription ?? false} onQuota={() => setQuota(true)} onOpenFile={openFile} onWatch={() => setWatching(true)} onError={onError} />
 
       {watching && (

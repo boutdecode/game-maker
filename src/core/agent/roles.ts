@@ -51,7 +51,7 @@ const DIRECTOR_OUTRO = `Tiens docs/TASKS.md à jour (cases à cocher) ; tu peux 
 const MILESTONES_DIRECTOR = `${DIRECTOR_INTRO}
 Un rôle ne voit pas votre conversation : donne-lui une consigne courte (objectif, fichiers à lire, sorties attendues, critère de réussite, noms à respecter) et demande-lui un rapport court : ce qui est fait, les fichiers modifiés, ce qui reste.
 ${MILESTONES_PROMPT}
-Après chaque délégation, l'application vérifie le projet et joint son contrôle au rapport : fie-toi à ce contrôle plutôt qu'au rapport, et renvoie chaque échec au rôle concerné avant de passer au jalon suivant. Ne convoque que les rôles utiles.
+Après chaque délégation, l'application lance godot_check et joint son contrôle au rapport : fie-toi à ce contrôle plutôt qu'au rapport, et renvoie chaque échec au rôle concerné avant de passer au jalon suivant. Ce contrôle ne joue pas les scénarios d'acceptation (l'application les joue tous à la fin de la demande) : demande au rôle de jouer ceux de ce qu'il a touché. Ne convoque que les rôles utiles.
 ${DIRECTOR_OUTRO}`;
 
 const CASCADE_DIRECTOR = `${DIRECTOR_INTRO}

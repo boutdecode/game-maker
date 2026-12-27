@@ -65,6 +65,8 @@ export type AgentEvent =
   | { type: 'done'; ok: boolean; costUsd: number; error?: string; context?: number; durationMs?: number; tokens?: number; top?: Consumer[]; health?: string }
   /** Contrôle fait par l'application après la délégation à `role`. */
   | { type: 'health'; role: RoleId; line: string; ok: boolean }
+  /** Étape du contrôle en cours par l'application ; null : terminé. Non enregistré. */
+  | { type: 'checking'; step: string | null }
   /** Consommation de la demande en cours, sous-agents compris : `costUsd` est une estimation (voir pricing.ts). Non enregistré. */
   | { type: 'usage'; tokens: number; costUsd: number }
   /** Suite du raisonnement de l'agent, au fil de l'eau. Non enregistré. */
@@ -134,8 +136,8 @@ export interface Request {
   /** Posé par runRequest : la session à reprendre, ou rien pour un contexte neuf. */
   resume?: string;
   /**
-   * L'application vérifie le projet (godot_check, scénarios d'acceptation) après chaque délégation et à la fin
-   * d'une demande qui écrit (par défaut : oui). Faux : les agents ne vérifient pas non plus leur travail.
+   * L'application vérifie le projet (par défaut : oui) : godot_check après chaque délégation, puis godot_check et
+   * les scénarios d'acceptation à la fin d'une demande qui écrit. Faux : les agents ne vérifient pas non plus leur travail.
    */
   health?: boolean;
   /** Reçoit les échecs de l'historique git, qui n'arrêtent pas la demande. */
@@ -360,6 +362,19 @@ function providerEnv(request: Request, route: ReturnType<typeof routing>, model:
   return { ANTHROPIC_BASE_URL: request.router };
 }
 
+/** Contrôle par l'application, dont les étapes sont signalées au fil de l'eau. */
+async function watchedHealth(request: Request, acceptance: boolean) {
+  try {
+    return await projectHealth(request.tools.godot, request.project.dir, {
+      acceptance, onProgress: (step) => request.onEvent({ type: 'checking', step }),
+    });
+  } catch {
+    return undefined;
+  } finally {
+    request.onEvent({ type: 'checking', step: null });
+  }
+}
+
 /** `dispose` reçoit le nettoyage à faire à la fin de la demande (session Godot restée ouverte). */
 export function buildOptions(request: Request, summarize?: (summary: Summary) => void, dispose?: (cleanup: () => Promise<void>) => void): Options {
   const { project, role: mainRole } = request;
@@ -404,7 +419,7 @@ export function buildOptions(request: Request, summarize?: (summary: Summary) =>
   const checkAfterDelegation: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PostToolUse' || (input.tool_name !== 'Agent' && input.tool_name !== 'Task')) return {};
     const delegated = String((input.tool_input as { subagent_type?: unknown })?.subagent_type ?? 'inconnu');
-    const check = () => projectHealth(request.tools.godot, project.dir).catch(() => undefined);
+    const check = () => watchedHealth(request, false);
     const health = await (request.watchdog ? request.watchdog.busy(check) : check());
     if (!health) return {};
     request.onEvent({ type: 'health', role: delegated, line: healthLine(health), ok: isHealthy(health) });
@@ -652,7 +667,7 @@ export async function runRequest(request: Request): Promise<void> {
       });
       // L'état réel du projet, vérifié ici et non par un agent : affiché et gardé dans le commit.
       if (label && request.health !== false && !abort.signal.aborted) {
-        const checked = await projectHealth(request.tools.godot, project.dir).catch(() => undefined);
+        const checked = await watchedHealth(request, true);
         if (checked) health = healthLine(checked);
       }
       reported = true;

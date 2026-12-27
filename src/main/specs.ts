@@ -149,7 +149,7 @@ export class SpecsDraft {
       // Toute la discussion compte, même après un tour sans question ou interrompu.
       keepConversation: true,
       onEvent: (event) => {
-        if (event.type === 'thinking') return;
+        if (event.type === 'thinking' || event.type === 'checking') return;
         if (event.type === 'usage') draft.liveUsd = event.costUsd;
         else draft.items.push(event);
         // Le coût réel rejoint le brouillon à la fin de la demande.

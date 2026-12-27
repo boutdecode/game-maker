@@ -11,6 +11,7 @@ import { findXvfb, Godot, importTargets } from '../src/core/tools/godot';
 import { locateTools } from '../src/core/tools/locate';
 import { MAX_IMAGE_SIDE, pngSide } from '../src/core/agent/mcp';
 import { formatAcceptance, runAcceptance } from '../src/core/acceptance';
+import { projectHealth } from '../src/core/agent/health';
 import { TEXTURED_CUBE, texturedFbx } from './fixtures';
 import { newProject } from './helpers';
 
@@ -181,6 +182,13 @@ describe('Godot : scénarios, tests et sessions', () => {
     expect(text).toMatch(/✗ tests\/acceptance\/saut\.json \(Saut compté\)\n\s+ÉTAPE ✗ attendu \.:sauts == 2, obtenu 1/);
     expect(text).toMatch(/rien\.json\n\s+Scénario invalide : aucune étape expect/);
     expect((await runAcceptance(godot, dir, ['avance'])).total).toBe(1);
+
+    // Après une délégation : godot_check seul. En fin de demande : les scénarios aussi, avec leur progression.
+    expect((await projectHealth(tools.godot, dir, { acceptance: false })).acceptance).toBeUndefined();
+    const steps: string[] = [];
+    const health = await projectHealth(tools.godot, dir, { onProgress: (step) => steps.push(step) });
+    expect(health.acceptance).toMatchObject({ passed: 1, total: 4 });
+    expect(steps).toEqual(['en attente de Godot', 'godot_check', 'scénario 1/4 (avance)', 'scénario 2/4 (casse)', 'scénario 3/4 (rien)', 'scénario 4/4 (saut)']);
   });
 
   it('joue un scénario image par image : entrées, propriétés, appels, arbre et captures', async () => {

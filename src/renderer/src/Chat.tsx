@@ -24,6 +24,8 @@ interface Props {
   paths: string[];
   activity: Activity;
   costUsd: number;
+  /** Étape du contrôle par l'application en cours dans cet onglet. */
+  checking?: string | null;
   /** Consommation en direct de la demande en cours dans cet onglet. */
   live?: LiveUsage;
   /** Le total contient l'estimation d'une demande en cours. */
@@ -113,7 +115,7 @@ export function Item({ item, results, onOpenFile }: { item: ChatItem; results: M
   }
 }
 
-export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, role, onRole, paths, activity, costUsd, live, estimating, subscription, onQuota, onOpenFile, onWatch, onError }: Props) {
+export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, role, onRole, paths, activity, costUsd, checking, live, estimating, subscription, onQuota, onOpenFile, onWatch, onError }: Props) {
   const team = useRoster();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   /** Effort choisi pour la prochaine demande ; vide : celui des réglages. */
@@ -232,7 +234,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
       </div>
       {working && (
         <div className="working">
-          <span><RoleName id={working.role} /> travaille…<span className="muted"> · <Elapsed since={working.startedAt} /></span>{live && (
+          <span>{checking ? `Contrôle de l’application : ${checking}…` : <><RoleName id={working.role} /> travaille…</>}<span className="muted"> · <Elapsed since={working.startedAt} /></span>{live && (
             <span className="muted" title="Estimation en direct, sous-agents compris ; le coût réel s'affiche à la fin"> · {formatTokens(live.tokens)} tokens · ~{live.costUsd.toFixed(2)} $</span>
           )}</span>
           <span className="row">

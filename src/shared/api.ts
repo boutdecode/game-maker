@@ -23,7 +23,7 @@ import type { AgentModels } from '../core/project/agentModels';
 
 export type { AgentEvent, AgentModels, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, AssetVersion, Brief, ComfyReadiness, Variant, ModelTransform, ModelStats, AssetStyle, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId, SpecsPhase };
 
-export type ChatItem = Exclude<AgentEvent, { type: 'usage' | 'thinking' }> | { type: 'user'; text: string } | { type: 'note'; text: string };
+export type ChatItem = Exclude<AgentEvent, { type: 'usage' | 'thinking' | 'checking' }> | { type: 'user'; text: string } | { type: 'note'; text: string };
 
 export interface Settings {
   libraryDir?: string;
@@ -237,6 +237,8 @@ export type StudioEvent =
   | ({ type: 'usage'; projectId: string; chat: string } & LiveUsage)
   /** Suite du raisonnement d'une demande en cours ; non enregistré. */
   | { type: 'thinking'; projectId: string; chat: string; role: RoleId; text: string }
+  /** Étape du contrôle par l'application d'une demande en cours ; null : terminé. Non enregistré. */
+  | { type: 'checking'; projectId: string; chat: string; step: string | null }
   | { type: 'files'; projectId: string }
   /** Co-écriture des spécifications ; null : terminée ou abandonnée. */
   | { type: 'specs'; state: SpecsState | null }

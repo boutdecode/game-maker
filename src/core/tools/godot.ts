@@ -324,7 +324,9 @@ ${run.log}`.slice(-4000),
     mkdirSync(dir, { recursive: true });
     const shots = (raw.shots ?? []).map(({ file: name, label }) => {
       const file = `${SHOTS_DIR}/${prefix}-${name}`;
-      renameSync(path.join(channel, name), resolveInside(this.projectDir, file));
+      // Copie et non renommage : le projet peut être sur un autre disque que /tmp.
+      copyFileSync(path.join(channel, name), resolveInside(this.projectDir, file));
+      rmSync(path.join(channel, name));
       return { file, label };
     });
     return { ok: raw.ok, steps: raw.steps, shots };
