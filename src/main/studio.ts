@@ -946,6 +946,10 @@ export class Studio implements StudioApi {
               this.emit({ type: 'usage', projectId: project.id, chat, tokens: event.tokens, costUsd: event.costUsd });
               return;
             }
+            if (event.type === 'checking') {
+              this.emit({ type: 'checking', projectId: project.id, chat, step: event.step });
+              return;
+            }
             if (event.type === 'thinking') {
               this.emit({ type: 'thinking', projectId: project.id, chat, role: event.role, text: event.text });
               return;

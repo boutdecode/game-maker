@@ -1,7 +1,9 @@
 /**
- * État du projet vérifié par l'application, pas par un agent : après chaque délégation, le chef de projet
- * lit ce que donnent vraiment godot_check et les scénarios d'acceptation, quoi qu'ait dit le rôle.
+ * État du projet vérifié par l'application, pas par un agent. Après chaque délégation, le chef de projet lit ce
+ * que donne vraiment godot_check, quoi qu'ait dit le rôle ; les scénarios d'acceptation, bien plus longs, ne sont
+ * joués qu'à la fin de la demande.
  */
+import path from 'node:path';
 import { listScenarios, runAcceptance } from '../acceptance';
 import { Godot } from '../tools/godot';
 import { inTurn } from './mcp';
@@ -16,12 +18,23 @@ export interface Health {
 
 const MAX_ERRORS = 10;
 
-export async function projectHealth(godotBinary: string, projectDir: string): Promise<Health> {
+export interface HealthOptions {
+  /** Jouer aussi les scénarios d'acceptation (par défaut : oui). */
+  acceptance?: boolean;
+  /** Reçoit l'étape en cours, à montrer à l'utilisateur. */
+  onProgress?: (step: string) => void;
+}
+
+export async function projectHealth(godotBinary: string, projectDir: string, { acceptance = true, onProgress }: HealthOptions = {}): Promise<Health> {
   const godot = new Godot(godotBinary, projectDir);
+  onProgress?.('en attente de Godot');
   return inTurn(async () => {
+    onProgress?.('godot_check');
     const checked = await godot.check();
-    if (!listScenarios(projectDir).length) return { ok: checked.ok, errors: checked.errors };
-    const report = await runAcceptance(godot, projectDir);
+    if (!acceptance || !listScenarios(projectDir).length) return { ok: checked.ok, errors: checked.errors };
+    const report = await runAcceptance(godot, projectDir, undefined, (number, total, file) => {
+      onProgress?.(`scénario ${number}/${total} (${path.basename(file, '.json')})`);
+    });
     return {
       ok: checked.ok,
       errors: checked.errors,

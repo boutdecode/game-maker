@@ -66,11 +66,14 @@ function readScenario(projectDir: string, file: string): Scenario | string {
   return { description: typeof data.description === 'string' ? data.description : '', scene: data.scene as string | undefined, steps };
 }
 
-/** Joue les scénarios (tous, ou ceux de `only`) un par un. */
-export async function runAcceptance(godot: Godot, projectDir: string, only?: readonly string[]): Promise<AcceptanceReport> {
+/** Joue les scénarios (tous, ou ceux de `only`) un par un ; `onScenario` est prévenu avant chacun. */
+export async function runAcceptance(
+  godot: Godot, projectDir: string, only?: readonly string[], onScenario?: (number: number, total: number, file: string) => void,
+): Promise<AcceptanceReport> {
   const files = listScenarios(projectDir).filter((file) => !only?.length || only.some((wanted) => file === wanted || file === `${ACCEPTANCE_DIR}/${wanted}` || path.basename(file, '.json') === wanted));
   const results: ScenarioResult[] = [];
-  for (const file of files) {
+  for (const [index, file] of files.entries()) {
+    onScenario?.(index + 1, files.length, file);
     const scenario = readScenario(projectDir, file);
     if (typeof scenario === 'string') {
       results.push({ file, description: '', ok: false, failures: [`Scénario invalide : ${scenario}`] });
