@@ -348,6 +348,8 @@ export interface StudioApi {
   setBugStatus(id: string, status: Exclude<BugStatus, 'fixing'>): Promise<void>;
   /** Confie le bug au développeur et rend l'onglet de la correction. */
   fixBug(id: string): Promise<string>;
+  /** Confie au testeur le report des bugs de docs/BUGS.md et rend son onglet. */
+  importBugs(): Promise<string>;
   /** Avec `debug`, le jeu est verbeux et ses logs sont analysés à sa fermeture. */
   play(debug?: boolean): Promise<void>;
   stopGame(): Promise<void>;
@@ -416,7 +418,7 @@ export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   openGodot: true, openBlender: true, importAssets: true, importReference: true,
   buildInfo: true, build: true, stopBuild: true, installTemplates: true, openBuildFolder: true,
   ideas: true, saveIdea: true, challengeIdea: true, setIdeaStatus: true, taskIdea: true,
-  bugs: true, saveBug: true, setBugStatus: true, fixBug: true,
+  bugs: true, saveBug: true, setBugStatus: true, fixBug: true, importBugs: true,
   libraryFolder: true, librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,
   assetVersions: true, assetVersion: true, restoreAssetVersion: true, assetChat: true,
   variantsReadiness: true, listVariants: true, generateVariants: true, keepVariant: true, discardVariants: true, stopVariants: true,

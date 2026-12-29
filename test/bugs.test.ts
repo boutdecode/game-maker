@@ -72,6 +72,25 @@ describe('correction', () => {
   });
 });
 
+describe('import', () => {
+  it('fait reporter docs/BUGS.md au tableau par le testeur, et refuse un fichier sans bug', async () => {
+    const studio = new Studio(temp('gm-data-'), () => {});
+    const project = await studio.createProject('Essai', '2d', path.join(temp(), 'jeu'));
+    await studio.openProject(project.id);
+    await expect(studio.importBugs()).rejects.toThrow(/aucun bug/);
+
+    writeFileSync(path.join(project.dir, 'docs/BUGS.md'), '# Bugs\n\n- Saut bloqué au mur.\n');
+    let calls = 0;
+    fake.script = () => (calls++ === 0
+      ? [{ type: 'tool_use', name: 'mcp__studio__bug_report', input: { title: 'Saut bloqué', description: 'Au mur.' } }]
+      : [{ type: 'text', text: 'Un bug reporté.' }]);
+    await studio.importBugs();
+    await studio.idle();
+    expect(await studio.bugs()).toMatchObject([{ title: 'Saut bloqué', status: 'new', source: 'tester' }]);
+    await studio.dispose();
+  });
+});
+
 const display = findProgram('Xvfb', 'GAME_MAKER_XVFB') && findProgram('ffmpeg', 'GAME_MAKER_FFMPEG');
 
 describe.skipIf(!display)('signalement en jeu', () => {

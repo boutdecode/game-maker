@@ -77,6 +77,7 @@ export function Bugs({ bugs, activity, onChanged, onChat, onClose, onError }: Pr
             <h2>Bugs</h2>
             <span className="muted">En jeu, F8 en signale un.</span>
             <span className="spacer" />
+            <button disabled={pending} title="Le testeur reporte au tableau les bugs encore ouverts" onClick={() => void run(async () => onChat(await window.gm.importBugs()))}>Importer docs/BUGS.md</button>
             <label className="inline"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Voir les archivés</label>
             <button autoFocus onClick={onClose}>Fermer</button>
           </div>
