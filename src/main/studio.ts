@@ -18,6 +18,7 @@ import { agentsProblem, DEFAULT_EFFORT, EFFORTS, isBuiltin, MAX_COMPACT_WINDOW, 
 import { briefPrompt, type Brief } from '../core/brief';
 import { checkPlan, planBrief, planFiles, PLANS_DIR, planSlug, type LevelPlan } from '../core/levelPlan';
 import { discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwner, readState, resumes, runRequest, threadOf, type Request, type SpecsPhase } from '../core/agent/session';
+import { addBug, BUGS_DIR, bugById, bugOfChat, bugPrompt, editBug, listBugs, updateBug } from '../core/bugs';
 import { CAPTURES_DIR, listCaptures, saveAttachment } from '../core/captures';
 import { debugPrompt, openLog } from '../core/debug';
 import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '../core/ideas';
@@ -32,7 +33,7 @@ import { AssetLibrary } from '../core/library/library';
 import { appRoot, resolveInside } from '../core/paths';
 import { referenceExtension, saveReference } from '../core/references';
 import { Checkpoints } from '../core/project/checkpoints';
-import { locked, trust, untrusted } from '../core/project/git';
+import { git, locked, trust, untrusted } from '../core/project/git';
 import { History, saveHistory, slugify } from '../core/project/history';
 import { readAgentModels, writeAgentModels, type AgentModels } from '../core/project/agentModels';
 import { ProjectRegistry } from '../core/project/registry';
@@ -40,9 +41,9 @@ import { godotVersion, hasTemplate, installTemplates, outputFile, parsePresets, 
 import { deletePaths, movePath } from '../core/tools/files';
 import { findXvfb, Godot, parseErrors } from '../core/tools/godot';
 import { locateTools } from '../core/tools/locate';
-import { GameStream } from '../core/tools/stream';
+import { GameLink, GameStream, type BugReport } from '../core/tools/stream';
 import type {
-  Activity, AssetType, BuildInfo, BuildResult, ChatItem, ChatTab, Download, Folder, GameKind, GgufVariant, HfRepo, Idea, IdeaDraft, IdeaStatus, LibraryFolder, LibrarySearch, ModelsOverview, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
+  Activity, AssetType, Bug, BugDraft, BugStatus, BuildInfo, BuildResult, ChatItem, ChatTab, Download, Folder, GameKind, GgufVariant, HfRepo, Idea, IdeaDraft, IdeaStatus, LibraryFolder, LibrarySearch, ModelsOverview, Project, RoleId, Settings, Status, StudioApi, StudioEvent, Workspace,
 } from '../shared/api';
 import { SpecsDraft } from './specs';
 
@@ -87,6 +88,8 @@ export class Studio implements StudioApi {
   private game: ChildProcess | null = null;
   /** Diffusion de la partie en cours au navigateur, en mode web. */
   private stream: GameStream | null = null;
+  /** Liaison avec la partie en cours, sur bureau comme en web. */
+  private link: GameLink | null = null;
   /** Parties arrêtées par le studio lui-même : leurs logs ne sont pas analysés. */
   private readonly abandoned = new WeakSet<ChildProcess>();
   private checking = false;
@@ -438,7 +441,7 @@ export class Studio implements StudioApi {
       runs: [...this.runs].map(([chat, { role, startedAt }]) => ({ chat, role, startedAt })),
       playing: this.game !== null,
       streaming: this.stream !== null,
-      mouseCaptured: this.stream?.captured ?? false,
+      mouseCaptured: this.stream !== null && (this.link?.captured ?? false),
       checking: this.checking,
       building: this.building !== null,
       installing: this.installing?.percent ?? null,
@@ -822,6 +825,11 @@ export class Studio implements StudioApi {
     const project = this.openChat(chat);
     rmSync(this.chatDir(project, chat), { recursive: true, force: true });
     forgetThread(project.dir, chat);
+    const bug = bugOfChat(project.dir, chat);
+    if (bug) {
+      updateBug(project.dir, bug.id, { chat: undefined, status: bug.status === 'fixing' ? 'new' : bug.status });
+      this.emit({ type: 'files', projectId: project.id });
+    }
     const idea = ideaOfChat(project.dir, chat);
     if (!idea) return;
     updateIdea(project.dir, idea.id, { chat: undefined, status: idea.status === 'challenging' ? 'new' : idea.status });
@@ -916,6 +924,7 @@ export class Studio implements StudioApi {
       throw error;
     }
     const idea = ideaOfChat(project.dir, chat);
+    const bug = bugOfChat(project.dir, chat);
     const abort = new AbortController();
     const run = { projectId: project.id, role, abort, done: Promise.resolve(), startedAt: Date.now() };
     this.runs.set(chat, run);
@@ -955,6 +964,10 @@ export class Studio implements StudioApi {
               return;
             }
             if (event.type === 'plan' && idea) updateIdea(project.dir, idea.id, { plan: event.plan });
+            // Une correction menée à son terme attend d'être vérifiée par l'utilisateur.
+            if (event.type === 'done' && event.ok && bug && !plans(role, mode, approved) && bugById(project.dir, bug.id).status === 'fixing') {
+              updateBug(project.dir, bug.id, { status: 'review' });
+            }
             this.record(project, chat, role, event);
             if (event.type === 'tool' || event.type === 'result' || event.type === 'capture') this.emit({ type: 'files', projectId: project.id });
           },
@@ -1098,6 +1111,69 @@ export class Studio implements StudioApi {
     return chat;
   }
 
+  // --- Bugs -------------------------------------------------------------
+
+  async bugs(): Promise<Bug[]> {
+    return listBugs(this.project().dir);
+  }
+
+  private idleBug(project: Project, id: string): Bug {
+    const bug = bugById(project.dir, id);
+    if (bug.chat && this.runs.has(bug.chat)) throw new Error('Un agent travaille sur ce bug.');
+    return bug;
+  }
+
+  async saveBug(draft: BugDraft): Promise<Bug> {
+    const project = this.project();
+    const bug = editBug(project.dir, draft);
+    this.emit({ type: 'files', projectId: project.id });
+    return bug;
+  }
+
+  async setBugStatus(id: string, status: Exclude<BugStatus, 'fixing'>): Promise<void> {
+    if (!['new', 'review', 'resolved', 'rejected', 'archived'].includes(status)) throw new Error(`État inconnu : ${status}`);
+    const project = this.project();
+    this.idleBug(project, id);
+    updateBug(project.dir, id, { status });
+    this.emit({ type: 'files', projectId: project.id });
+  }
+
+  /** Confie le bug au développeur, dans son onglet, et rend celui-ci. */
+  async fixBug(id: string): Promise<string> {
+    const project = this.project();
+    const bug = this.idleBug(project, id);
+    let chat = bug.chat;
+    if (!chat || !existsSync(this.chatDir(project, chat))) {
+      chat = await this.newChat();
+      await this.renameChat(chat, `🐛 ${bug.title}`);
+      updateBug(project.dir, id, { chat });
+    }
+    const tab = chat;
+    await this.start(tab, 'developer', bugPrompt(bug), undefined, () => updateBug(project.dir, id, { status: 'fixing', chat: tab }));
+    this.emit({ type: 'files', projectId: project.id });
+    return tab;
+  }
+
+  /** Enregistre un bug signalé pendant une partie, avec ce que le studio sait d'elle. */
+  private reportBug(project: Project, report: BugReport, context: { mode: string; debug: boolean }, log: string[]): void {
+    let commit = '';
+    try {
+      commit = git(project.dir, ['rev-parse', '--short', 'HEAD']).trim();
+    } catch {
+      // Pas encore de commit : le contexte s'en passe.
+    }
+    const bug = addBug(project.dir, {
+      title: report.title,
+      description: report.description,
+      source: 'player',
+      ...(report.shot ? { screenshot: `${BUGS_DIR}/${report.shot}`, move: true } : {}),
+      meta: { ...report.meta, ...context, ...(commit ? { commit } : {}) },
+      log: log.join('\n'),
+    });
+    this.log(project, `Bug signalé : ${bug.title}`);
+    this.emit({ type: 'files', projectId: project.id });
+  }
+
   // --- Godot et Blender -------------------------------------------------
 
   private log(project: Project, text: string): void {
@@ -1114,21 +1190,36 @@ export class Studio implements StudioApi {
     const project = this.project();
     if (this.game) return;
     const { godot } = await this.toolPaths();
-    const stream = this.options.streamGame ? await GameStream.start(godot, project.dir, debug) : null;
-    // Un second clic pendant le lancement de l'écran virtuel ne doit pas lancer deux parties.
+    const link = await GameLink.open();
+    let stream: GameStream | null = null;
+    try {
+      stream = this.options.streamGame ? await GameStream.start(godot, project.dir, debug, link) : null;
+    } catch (error) {
+      link.close();
+      throw error;
+    }
+    // Un second clic pendant le lancement ne doit pas lancer deux parties.
     if (this.game) {
       stream?.process.kill();
       stream?.close();
+      link.close();
       return;
     }
     const log = debug ? openLog(project.dir) : undefined;
-    const game = stream?.process ?? spawn(godot, [...(debug ? ['--verbose'] : []), '--path', project.dir], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const game = stream?.process
+      ?? spawn(godot, [...(debug ? ['--verbose'] : []), '--path', project.dir, ...link.args()], { stdio: ['ignore', 'pipe', 'pipe'] });
     this.game = game;
     this.stream = stream;
-    if (stream) stream.onCapture = () => void this.publishActivity();
+    this.link = link;
+    /** Dernières lignes de la partie, jointes aux bugs signalés. */
+    const recent: string[] = [];
+    link.onCapture = () => void this.publishActivity();
+    link.onBug = (report) => this.reportBug(project, report, { mode: stream ? 'web' : 'bureau', debug }, recent);
     const forward = (chunk: Buffer) => {
       const text = stripVTControlCharacters(chunk.toString());
       if (!this.abandoned.has(game)) log?.write(text);
+      recent.push(...text.trimEnd().split('\n').map((line) => line.slice(0, 300)));
+      recent.splice(0, Math.max(0, recent.length - 40));
       this.log(project, text.trimEnd());
     };
     game.stdout.on('data', forward);
@@ -1138,6 +1229,8 @@ export class Studio implements StudioApi {
       this.game = null;
       this.stream?.close();
       this.stream = null;
+      this.link?.close();
+      this.link = null;
       this.log(project, message);
       void this.publishActivity();
     };
@@ -1153,6 +1246,7 @@ export class Studio implements StudioApi {
       });
     });
     this.log(project, debug ? 'Jeu lancé en débug.' : 'Jeu lancé.');
+    this.log(project, 'En jeu, F8 signale un bug.');
     await this.publishActivity();
   }
 

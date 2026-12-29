@@ -42,7 +42,7 @@ function denial(role: Role, projectDir: string, target: string, team: Roster): s
 /** Dossiers générés ou internes : les lire ne renseigne pas l'agent et remplit son contexte. */
 const UNREADABLE_DIRS = ['.godot/', 'build/', '.gamemaker/'];
 /** Exceptions : captures, aperçus et pièces jointes à regarder, logs des parties de débug à lire par morceaux. */
-const READABLE_DIRS = ['.godot/gamemaker/', '.gamemaker/logs/', '.gamemaker/attachments/', '.gamemaker/captures/'];
+const READABLE_DIRS = ['.godot/gamemaker/', '.gamemaker/logs/', '.gamemaker/attachments/', '.gamemaker/captures/', '.gamemaker/bugs/'];
 /** Fichiers binaires sans rien de lisible pour l'agent (les images, elles, se lisent). */
 const BINARY = /\.(glb|blend\d*|fbx|obj|ply|wav|ogg|mp3|ctex|scn|res|pck|zip|exe|so|dll|bin|ttf|otf|woff2?)$/i;
 /** Au-delà, un fichier se lit par morceaux (offset et limit) ou se cherche avec Grep. */

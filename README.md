@@ -161,6 +161,14 @@ Le bouton **Boîte à idées** ouvre un kanban pour les idées qu'on ne veut pas
 
 Les idées sont gardées dans `.gamemaker/ideas.json` : propres à votre machine, hors de git, et **Annuler la dernière demande** ne les touche pas.
 
+### Signaler un bug
+
+Pendant une partie lancée par le studio (**Jouer** ou **Jouer en débug**, sur le bureau comme dans le navigateur), **F8** met le jeu en pause et ouvre un formulaire : capture de l'écran, titre, description (**Ctrl+Entrée** envoie, **Échap** annule). Le contexte est joint : scène, images par seconde, fenêtre, versions, commit et dernières lignes de sortie du jeu. En mode web, le bouton **🐛 Signaler (F8)** fait la même chose.
+
+Le bouton **Bugs** ouvre leur kanban. **Corriger** confie le bug, avec sa capture, au développeur dans un onglet dédié ; la demande terminée, le bug passe **À vérifier** et c'est vous qui le déclarez résolu. Le testeur ajoute aussi ses bugs au tableau, en plus de `docs/BUGS.md`.
+
+Les bugs sont gardés dans `.gamemaker/bugs.json` et `.gamemaker/bugs/`, hors de git, comme les idées. F8 est réservée pendant ces parties, et les jeux exportés n'ont pas le signalement.
+
 ### Plusieurs tâches en parallèle
 
 **+ Nouveau chat** ouvre un onglet dans la colonne de droite, avec ses propres conversations et son propre plan ; un double-clic sur un onglet le renomme. Les onglets travaillent en même temps, **dans le même dossier** : un agent peut voir le travail à moitié fini d'un autre.

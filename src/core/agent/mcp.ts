@@ -2,6 +2,7 @@ import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { closeSync, existsSync, openSync, readFileSync, readSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { addBug, openBugTitled } from '../bugs';
 import type { CaptureKind } from '../captures';
 import { resolveInside } from '../paths';
 import { Blender, formatStats, VIEWS, type ModelReport } from '../tools/blender';
@@ -292,6 +293,21 @@ export function studioServer(projectDir: string, paths: ToolPaths, { library, pl
       ...pipelineTools,
       tool('godot_check', 'Importe les ressources et vérifie tous les scripts, scènes et shaders.', {},
         () => inTurn(async () => report(await godot.check()))),
+      tool('bug_report', 'Ajoute un bug au tableau « Bugs » de l’utilisateur, qui décidera de le faire corriger.',
+        {
+          title: z.string().min(1).max(80).describe('Symptôme en quelques mots'),
+          description: z.string().min(1).describe('Scénario qui le reproduit, cause probable, rôle concerné'),
+          screenshot: z.string().optional().describe('Capture PNG du projet qui le montre (chemin donné par godot_play ou godot_screenshot)'),
+        },
+        async ({ title, description, screenshot }) => {
+          try {
+            if (openBugTitled(projectDir, title)) return say('Ce bug est déjà au tableau.');
+            addBug(projectDir, { title, description, source: 'tester', screenshot });
+            return say('Ajouté au tableau des bugs.');
+          } catch (error) {
+            return say((error as Error).message, true);
+          }
+        }),
       tool('godot_reimport', 'Force le réimport Godot des assets donnés (cache .godot/imported périmé ou corrompu, réglages .import modifiés). Sans fichier, importe seulement ce qui a changé.',
         { files: z.array(z.string()).max(50).default([]) },
         ({ files }) => inTurn(async () => report(await godot.reimport(files)))),

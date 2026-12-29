@@ -14,6 +14,10 @@ const FRAMERATE = 30;
 const MAX_VIEWERS = 4;
 const DISPLAY_TIMEOUT_MS = 10_000;
 const BOUNDARY = 'gmframe';
+/** Plus long qu'un signalement de bug : au-delà, c'est du bruit. */
+const MAX_LINE = 64 * 1024;
+/** Script qui lance le jeu relié au studio : entrées, souris, signalement de bugs. */
+export const LIVE_SCRIPT = path.join(appRoot, 'src/core/tools/godot/live.gd');
 
 /** Une entrée du navigateur, telle que `stream.gd` la rejoue. */
 export type StreamInput =
@@ -88,14 +92,148 @@ function displayNumber(xvfb: ChildProcess): Promise<number> {
   });
 }
 
-export class GameStream {
-  private input: Socket | null = null;
-  private readonly viewers = new Set<ChildProcess>();
+/** Le signalement envoyé par le jeu (bugreport.gd). */
+export interface BugReport {
+  title: string;
+  description: string;
+  /** Nom du PNG que le jeu a écrit dans .gamemaker/bugs/. */
+  shot: string | null;
+  meta: Record<string, string | number | boolean>;
+}
+
+const SHOT = /^pending-\d+\.png$/;
+
+/** Le signalement validé, ou null s'il est mal formé. */
+export function parseReport(value: unknown): BugReport | null {
+  if (!value || typeof value !== 'object') return null;
+  const { t, title, description, shot, meta } = value as Record<string, unknown>;
+  if (t !== 'bug' || typeof title !== 'string' || typeof description !== 'string') return null;
+  const entries = Object.entries(meta && typeof meta === 'object' ? meta : {})
+    .filter(([, entry]) => ['string', 'number', 'boolean'].includes(typeof entry))
+    .slice(0, 30)
+    .map(([key, entry]) => [key.slice(0, 40), typeof entry === 'string' ? entry.slice(0, 200) : entry]);
+  return { title, description, shot: typeof shot === 'string' && SHOT.test(shot) ? shot : null, meta: Object.fromEntries(entries) };
+}
+
+/** La liaison TCP locale avec le jeu lancé par live.gd. */
+export class GameLink {
+  private socket: Socket | null = null;
   private closed = false;
   /** Le jeu a capturé la souris (MOUSE_MODE_CAPTURED) : le navigateur doit verrouiller son pointeur. */
   captured = false;
   /** Appelé quand `captured` change. */
   onCapture?: () => void;
+  /** Enregistre un bug signalé en jeu ; son erreur est rendue au joueur. */
+  onBug?: (report: BugReport) => void;
+
+  private constructor(private readonly server: Server, readonly port: number, readonly token: string) {
+    server.on('connection', (socket) => this.accept(socket));
+  }
+
+  static async open(): Promise<GameLink> {
+    const server = createServer();
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    return new GameLink(server, (server.address() as AddressInfo).port, randomBytes(16).toString('hex'));
+  }
+
+  /** Arguments à ajouter à la ligne de commande de Godot. */
+  args(): string[] {
+    return ['--script', LIVE_SCRIPT, '--', String(this.port), this.token];
+  }
+
+  /** N'accepte que le jeu, qui s'annonce avec le jeton. */
+  private accept(socket: Socket): void {
+    let text = '';
+    const timer = setTimeout(() => socket.destroy(), 5_000);
+    const onData = (chunk: Buffer) => {
+      text += chunk.toString();
+      const end = text.indexOf('\n');
+      if (end < 0) {
+        if (text.length > 100) socket.destroy();
+        return;
+      }
+      clearTimeout(timer);
+      socket.off('data', onData);
+      if (text.slice(0, end) !== this.token || this.socket || this.closed) return void socket.destroy();
+      this.socket = socket;
+      socket.on('error', () => {});
+      socket.on('close', () => { if (this.socket === socket) this.socket = null; });
+      this.listen(socket, text.slice(end + 1));
+    };
+    socket.on('data', onData);
+    socket.on('error', () => {});
+  }
+
+  /** Lit les nouvelles du jeu, une ligne JSON chacune : la capture de la souris et les bugs signalés. */
+  private listen(socket: Socket, rest: string): void {
+    let text = rest;
+    const read = () => {
+      let end = text.indexOf('\n');
+      while (end >= 0) {
+        const line = text.slice(0, end);
+        text = text.slice(end + 1);
+        this.receive(line);
+        end = text.indexOf('\n');
+      }
+      if (text.length > MAX_LINE) text = '';
+    };
+    socket.on('data', (chunk: Buffer) => {
+      text += chunk.toString();
+      read();
+    });
+    read();
+  }
+
+  private receive(line: string): void {
+    let message: unknown;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return;
+    }
+    const report = parseReport(message);
+    if (report) return this.saveReport(report);
+    const { t, captured } = (message ?? {}) as Record<string, unknown>;
+    if (t !== 'mouse' || typeof captured !== 'boolean' || captured === this.captured) return;
+    this.captured = captured;
+    this.onCapture?.();
+  }
+
+  private saveReport(report: BugReport): void {
+    let error: string | null = null;
+    try {
+      if (!this.onBug) throw new Error('Le studio n’enregistre pas les bugs.');
+      this.onBug(report);
+    } catch (failure) {
+      error = (failure as Error).message;
+    }
+    this.write([{ t: 'bug_saved', error }]);
+  }
+
+  /** Transmet des entrées au jeu ; perdues s'il n'est pas encore connecté. */
+  send(events: StreamInput[]): void {
+    this.write(events);
+  }
+
+  private write(messages: object[]): void {
+    if (!this.socket || !messages.length) return;
+    this.socket.write(messages.map((message) => `${JSON.stringify(message)}\n`).join(''));
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.socket?.destroy();
+    this.server.close();
+  }
+}
+
+export class GameStream {
+  private readonly viewers = new Set<ChildProcess>();
+  private closed = false;
 
   private constructor(
     /** Le jeu : sa sortie et sa fin sont celles de la partie. */
@@ -103,16 +241,14 @@ export class GameStream {
     private readonly display: number,
     private readonly ffmpeg: string,
     private readonly xvfb: ChildProcess,
-    private readonly server: Server,
-    token: string,
+    private readonly link: GameLink,
   ) {
-    server.on('connection', (socket) => this.accept(socket, token));
     process.on('exit', () => this.close());
     process.on('error', () => this.close());
   }
 
   /** Lance l'écran virtuel puis le jeu ; lève une erreur claire s'il manque Xvfb ou ffmpeg. */
-  static async start(godot: string, projectDir: string, debug: boolean): Promise<GameStream> {
+  static async start(godot: string, projectDir: string, debug: boolean, link: GameLink): Promise<GameStream> {
     const xvfbPath = findProgram('Xvfb', 'GAME_MAKER_XVFB');
     const ffmpeg = findProgram('ffmpeg', 'GAME_MAKER_FFMPEG');
     const missing = [!xvfbPath && 'xvfb', !ffmpeg && 'ffmpeg'].filter(Boolean);
@@ -129,89 +265,19 @@ export class GameStream {
       throw error;
     }
 
-    const server = createServer();
-    try {
-      await new Promise<void>((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(0, '127.0.0.1', resolve);
-      });
-    } catch (error) {
-      xvfb.kill();
-      throw error;
-    }
-    const token = randomBytes(16).toString('hex');
-    const { port } = server.address() as AddressInfo;
     const env: NodeJS.ProcessEnv = { ...process.env, DISPLAY: `:${display}` };
     delete env.WAYLAND_DISPLAY;
     const game = spawn(godot, [
       ...(debug ? ['--verbose'] : []), '--display-driver', 'x11', '--rendering-driver', 'opengl3',
       '--resolution', `${STREAM_WIDTH}x${STREAM_HEIGHT}`, '--position', '0,0', '--audio-driver', 'Dummy',
-      '--path', projectDir, '--script', path.join(appRoot, 'src/core/tools/godot/stream.gd'), '--', String(port), token,
+      '--path', projectDir, ...link.args(),
     ], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-    return new GameStream(game, display, ffmpeg!, xvfb, server, token);
+    return new GameStream(game, display, ffmpeg!, xvfb, link);
   }
 
-  /** N'accepte que le jeu, qui s'annonce avec le jeton. */
-  private accept(socket: Socket, token: string): void {
-    let text = '';
-    const timer = setTimeout(() => socket.destroy(), 5_000);
-    const onData = (chunk: Buffer) => {
-      text += chunk.toString();
-      const end = text.indexOf('\n');
-      if (end < 0) {
-        if (text.length > 100) socket.destroy();
-        return;
-      }
-      clearTimeout(timer);
-      socket.off('data', onData);
-      if (text.slice(0, end) !== token || this.input || this.closed) return void socket.destroy();
-      this.input = socket;
-      socket.on('error', () => {});
-      socket.on('close', () => { if (this.input === socket) this.input = null; });
-      this.listen(socket, text.slice(end + 1));
-    };
-    socket.on('data', onData);
-    socket.on('error', () => {});
-  }
-
-  /** Lit les nouvelles du jeu, une ligne JSON chacune : pour l'instant, la capture de la souris. */
-  private listen(socket: Socket, rest: string): void {
-    let text = rest;
-    const read = () => {
-      let end = text.indexOf('\n');
-      while (end >= 0) {
-        const line = text.slice(0, end);
-        text = text.slice(end + 1);
-        this.receive(line);
-        end = text.indexOf('\n');
-      }
-      // Le jeu n'envoie que de courtes lignes : un reste trop long est du bruit.
-      if (text.length > 4096) text = '';
-    };
-    socket.on('data', (chunk: Buffer) => {
-      text += chunk.toString();
-      read();
-    });
-    read();
-  }
-
-  private receive(line: string): void {
-    let message: unknown;
-    try {
-      message = JSON.parse(line);
-    } catch {
-      return;
-    }
-    const { t, captured } = (message ?? {}) as Record<string, unknown>;
-    if (t !== 'mouse' || typeof captured !== 'boolean' || captured === this.captured) return;
-    this.captured = captured;
-    this.onCapture?.();
-  }
-
-  /** Transmet des entrées au jeu ; perdues s'il n'est pas encore connecté. */
+  /** Transmet des entrées au jeu. */
   send(events: StreamInput[]): void {
-    if (!this.input || !events.length) return;
-    this.input.write(events.map((event) => `${JSON.stringify(event)}\n`).join(''));
+    this.link.send(events);
   }
 
   /** Diffuse l'écran en MJPEG à un spectateur, jusqu'à ce qu'il parte ou que la partie finisse. */
@@ -250,8 +316,7 @@ export class GameStream {
     this.closed = true;
     for (const viewer of this.viewers) viewer.kill();
     this.viewers.clear();
-    this.input?.destroy();
-    this.server.close();
+    this.link.close();
     this.xvfb.kill();
   }
 }
