@@ -50,6 +50,8 @@ export interface Settings {
   compactWindow?: number;
   /** Le chef de projet et Claude (direct) reprennent leur conversation à chaque demande (absent : non, contexte neuf par fonctionnalité). */
   keepConversation?: boolean;
+  /** Une demande fait attendre les suivantes : un plan à la fois, un envoi à la fois par onglet (absent : oui). */
+  waitForRuns?: boolean;
   /** Minutes sans réponse du modèle (hors outils) avant d'interrompre une demande (absent : 10 ; 0 : jamais). */
   idleMinutes?: number;
   /** Méthode du chef de projet : jalons jouables (absent) ou cascade, l'ancienne méthode. */
@@ -323,8 +325,8 @@ export interface StudioApi {
   renameChat(chat: string, title: string): Promise<void>;
   /** Supprime un onglet et son historique. */
   closeChat(chat: string): Promise<void>;
-  /** `effort` remplace, pour cette demande seulement, celui des réglages ; `check` faux : sans vérification. */
-  send(chat: string, role: RoleId, prompt: string, effort?: Effort, mode?: Mode, check?: boolean): Promise<void>;
+  /** `effort` remplace, pour cette demande seulement, celui des réglages ; `check` faux : sans vérification ; `keep` : reprend la conversation. */
+  send(chat: string, role: RoleId, prompt: string, effort?: Effort, mode?: Mode, check?: boolean, keep?: boolean): Promise<void>;
   /** Le rôle oublie sa conversation dans cet onglet : la demande suivante repart de zéro. */
   newSession(chat: string, role: RoleId): Promise<void>;
   approvePlan(chat: string, plan: string, check?: boolean): Promise<void>;

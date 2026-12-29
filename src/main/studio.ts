@@ -837,7 +837,7 @@ export class Studio implements StudioApi {
   }
 
   /** Démarre une demande et rend la main aussitôt ; la suite arrive en évènements. */
-  async send(chat: string, role: RoleId, prompt: string, effort?: Effort, mode?: Mode, check?: boolean): Promise<void> {
+  async send(chat: string, role: RoleId, prompt: string, effort?: Effort, mode?: Mode, check?: boolean, keep?: boolean): Promise<void> {
     const team = await this.roster();
     if (!Object.hasOwn(team.roles, role)) throw new Error(`Rôle inconnu : ${role}`);
     if (!prompt.trim()) throw new Error('Demande vide.');
@@ -849,7 +849,7 @@ export class Studio implements StudioApi {
       if (planOwner(pending) === role) mode = 'plan';
       else if (plans(role, mode)) throw new Error(`Validez ou abandonnez d’abord le plan de ${roleTitle(planOwner(pending), team)}.`);
     }
-    await this.start(chat, role, prompt, undefined, undefined, effort, mode, check);
+    await this.start(chat, role, prompt, undefined, undefined, effort, mode, check, keep);
   }
 
   async newSession(chat: string, role: RoleId): Promise<void> {
@@ -905,7 +905,7 @@ export class Studio implements StudioApi {
   }
 
   /** `prepare` s'exécute une fois la demande acceptée, avant que l'agent ne commence. */
-  private async start(chat: string, role: RoleId, prompt: string, approved?: string, prepare?: () => void, effort?: Effort, mode?: Mode, check?: boolean): Promise<void> {
+  private async start(chat: string, role: RoleId, prompt: string, approved?: string, prepare?: () => void, effort?: Effort, mode?: Mode, check?: boolean, keep?: boolean): Promise<void> {
     const settings = await this.effectiveSettings(this.openChat(chat));
     const { models, ollama } = this.modelSetup(settings);
     // Plus d'attente jusqu'à l'inscription de la demande : deux envois ne peuvent pas se croiser.
@@ -914,7 +914,8 @@ export class Studio implements StudioApi {
       chat,
       name: this.chatTitle(project, chat),
       writes: !plans(role, mode, approved),
-      plan: approved !== undefined,
+      // Sans attente, plusieurs plans s'exécutent ensemble ; celui sur sa propre branche reste seul.
+      plan: approved !== undefined && (settings.waitForRuns ?? true),
       exclusive: approved !== undefined && settings.branches,
     });
     try {
@@ -932,8 +933,9 @@ export class Studio implements StudioApi {
       try {
         this.record(project, chat, role, { type: 'user', text: approved === undefined ? prompt : 'Plan validé.' });
         const thread = threadOf(readState(project.dir), chat);
-        if (approved === undefined && thread.sessions[role] && !resumes({ role, approved, keepConversation: settings.keepConversation }, thread)) {
-          this.record(project, chat, role, { type: 'note', text: 'Nouvelle demande, nouveau contexte : l’agent ne relit pas la conversation ci-dessus (réglage « Reprendre la conversation »).' });
+        const keepConversation = keep || settings.keepConversation;
+        if (approved === undefined && thread.sessions[role] && !resumes({ role, approved, keepConversation }, thread)) {
+          this.record(project, chat, role, { type: 'note', text: 'Nouvelle demande, nouveau contexte : l’agent ne relit pas la conversation ci-dessus (case « Garder le contexte » sous la saisie).' });
         }
         await runRequest({
           project,
@@ -945,6 +947,7 @@ export class Studio implements StudioApi {
           mode,
           challenge: idea !== undefined && idea.status !== 'tasked',
           ...this.requestSettings(settings),
+          keepConversation,
           vision: await this.canSeeImages(settings, models, ollama.url),
           effort,
           health: check,

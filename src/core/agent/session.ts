@@ -570,7 +570,7 @@ function contextSize(usage: Usage | undefined): number | undefined {
   return total || undefined;
 }
 
-const execution = (plan: string, remarks: string, role: RoleId) => `L'utilisateur a validé le plan ci-dessous. ${role === DIRECT ? 'Réalise-le maintenant toi-même' : 'Exécute-le maintenant avec l\'équipe'}, sans t'en écarter ; il est aussi dans docs/PLAN.md.
+const execution = (plan: string, remarks: string, role: RoleId, file: string) => `L'utilisateur a validé le plan ci-dessous. ${role === DIRECT ? 'Réalise-le maintenant toi-même' : 'Exécute-le maintenant avec l\'équipe'}, sans t'en écarter ; il est aussi dans ${file}${file === 'docs/PLAN.md' ? '' : ' (docs/PLAN.md est celui d\'une autre demande en cours : ignore-le, et cite ce fichier à qui tu délègues)'}.
 ${remarks ? `\nPrécision de l'utilisateur : ${remarks}\n` : ''}
 ${plan}`;
 
@@ -598,9 +598,11 @@ export async function runRequest(request: Request): Promise<void> {
     if (approved !== undefined) {
       updateThread(project.dir, request.chat, (thread) => { thread.plan = { answered: true, plan: approved, branch, role }; });
       mkdirSync(path.join(project.dir, 'docs'), { recursive: true });
-      writeFileSync(resolveInside(project.dir, 'docs/PLAN.md'), `${approved}\n`);
-      request.ticket?.claim('docs/PLAN.md');
-      prompt = execution(approved, prompt, role);
+      // Un autre plan en cours d'exécution tient docs/PLAN.md : celui-ci s'écrit à côté.
+      const file = request.ticket?.claim('docs/PLAN.md') ? `docs/PLAN-${request.chat ?? MAIN_CHAT}.md` : 'docs/PLAN.md';
+      writeFileSync(resolveInside(project.dir, file), `${approved}\n`);
+      request.ticket?.claim(file);
+      prompt = execution(approved, prompt, role, file);
     }
   }
   const translate = translator(role, onEvent);

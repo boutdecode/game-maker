@@ -174,10 +174,12 @@ Les bugs sont gardés dans `.gamemaker/bugs.json` et `.gamemaker/bugs/`, hors de
 **+ Nouveau chat** ouvre un onglet dans la colonne de droite, avec ses propres conversations et son propre plan ; un double-clic sur un onglet le renomme. Les onglets travaillent en même temps, **dans le même dossier** : un agent peut voir le travail à moitié fini d'un autre.
 
 - Le premier onglet qui écrit un fichier le réserve jusqu'à la fin de sa demande ; les autres se le voient refuser. `docs/TASKS.md`, `BUGS.md` et `ASSETS.md` restent ouverts à tous.
-- Un seul plan validé s'exécute à la fois. Avec l'option **Branches**, il s'exécute seul : aucun autre onglet ne peut modifier de fichiers pendant ce temps.
+- Un seul plan validé s'exécute à la fois (voir ci-dessous). Avec l'option **Branches**, il s'exécute seul : aucun autre onglet ne peut modifier de fichiers pendant ce temps.
 - **Annuler la dernière demande** défait ensemble les demandes qui se sont chevauchées.
 - Chacune a son commit. Ce qu'aucune n'a réservé (fichiers produits par un outil) peut finir dans un commit `chore: tâches parallèles`.
 - Le budget s'applique à chaque demande : plusieurs onglets dépensent d'autant plus.
+
+Par défaut, un seul plan s'exécute à la fois et un onglet au travail n'accepte pas de nouvelle demande. Décochez **Attendre la fin des demandes** (Réglages, onglet **Général**) pour lever ces deux blocages : la demande envoyée part alors dans un nouvel onglet, et un second plan s'écrit dans `docs/PLAN-<onglet>.md`. Un plan qui se développe sur sa propre branche s'exécute toujours seul.
 
 ### Consommation
 
@@ -185,7 +187,7 @@ Chaque appel au modèle relit toute la conversation de l'agent : plus elle s'all
 
 À la fin de chaque demande, le chat nomme aussi les agents qui ont le plus consommé (tokens, plus grand contexte relu, images reçues). Le bilan complet, agent par agent (tokens d'entrée, de cache et de sortie, outils appelés, refus, taille des résultats d'outils), est dans `.gamemaker/runs/` du projet ; les 50 derniers sont gardés.
 
-- Chaque nouvelle demande au chef de projet ou à Claude (direct) part d'un **contexte neuf** : l'historique reste visible, mais l'agent ne le relit pas. Seules les réponses à ses questions et les remarques sur son plan reprennent la conversation. L'exécution d'un plan validé part elle aussi d'un contexte neuf, avec le plan seul. Pour enchaîner des demandes sur le même sujet, cochez **Reprendre la conversation** dans l'onglet **Général** des Réglages.
+- Chaque nouvelle demande au chef de projet ou à Claude (direct) part d'un **contexte neuf** : l'historique reste visible, mais l'agent ne le relit pas. Seules les réponses à ses questions et les remarques sur son plan reprennent la conversation. L'exécution d'un plan validé part elle aussi d'un contexte neuf, avec le plan seul. Pour enchaîner sur le même sujet, cochez **Garder le contexte** à côté du bouton Envoyer (pour cette demande), ou **Reprendre la conversation** dans l'onglet **Général** des Réglages (pour toutes).
 - Les autres rôles, parlés en direct, gardent leur conversation d'une demande à l'autre dans l'onglet.
 - Les agents ne lisent ni `.godot/`, ni `build/`, ni `.gamemaker/` (sauf les logs, pièces jointes et captures), ni les fichiers binaires ; un fichier de plus de 50 Ko se lit par morceaux.
 - **↺ Nouvelle conversation** fait repartir le rôle affiché de zéro dans l'onglet ; l'historique reste visible. Pour un nouveau sujet, utilisez-le ou ouvrez un onglet.

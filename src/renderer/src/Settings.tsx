@@ -230,6 +230,11 @@ function General({ values, status, project, own, usesLocal, onChange, onModels }
       </label>
 
       <label className="check">
+        <input type="checkbox" checked={values.waitForRuns ?? true} onChange={(e) => onChange({ waitForRuns: e.target.checked })} />
+        Attendre la fin des demandes : un seul plan s’exécute à la fois, et l’onglet au travail n’accepte rien (décoché, l’envoi part en parallèle dans un nouvel onglet)
+      </label>
+
+      <label className="check">
         <input type="checkbox" checked={values.keepConversation ?? false} onChange={(e) => onChange({ keepConversation: e.target.checked })} />
         Reprendre la conversation : le chef de projet et Claude (direct) relisent les demandes précédentes de l’onglet (par défaut, chaque demande part d’un contexte neuf, bien moins coûteux)
       </label>
