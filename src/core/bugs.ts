@@ -123,6 +123,14 @@ export function openBugTitled(projectDir: string, title: string): Bug | undefine
   return listBugs(projectDir).find((bug) => ['new', 'fixing', 'review'].includes(bug.status) && bug.title.toLowerCase() === wanted);
 }
 
+/** La demande confiée au testeur pour reprendre au tableau les bugs écrits dans docs/BUGS.md. */
+export const IMPORT_PROMPT = [
+  'Reporte au tableau des bugs ceux de docs/BUGS.md qui sont encore ouverts. Lis le fichier en entier : une section plus bas peut changer l’état d’un bug cité plus haut.',
+  'Laisse de côté les bugs corrigés, clos, invalides ou décrivant un comportement voulu. Ceux qui sont à vérifier ou à juger par l’utilisateur sont reportés, en le disant dans leur description.',
+  'Appelle bug_report une fois par bug ouvert, avec son identifiant au début du titre s’il en a un.',
+  'C’est un simple report : ne lance pas le jeu, ne revérifie rien et ne modifie aucun fichier. Termine en donnant le nombre de bugs reportés et ceux dont l’état est douteux.',
+].join('\n\n');
+
 /** La demande confiée au développeur. `bug` est l'état d'avant la relance. */
 export function bugPrompt(bug: Bug): string {
   return [

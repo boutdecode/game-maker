@@ -165,7 +165,7 @@ Les idées sont gardées dans `.gamemaker/ideas.json` : propres à votre machine
 
 Pendant une partie lancée par le studio (**Jouer** ou **Jouer en débug**, sur le bureau comme dans le navigateur), **F8** met le jeu en pause et ouvre un formulaire : capture de l'écran, titre, description (**Ctrl+Entrée** envoie, **Échap** annule). Le contexte est joint : scène, images par seconde, fenêtre, versions, commit et dernières lignes de sortie du jeu. En mode web, le bouton **🐛 Signaler (F8)** fait la même chose.
 
-Le bouton **Bugs** ouvre leur kanban. **Corriger** confie le bug, avec sa capture, au développeur dans un onglet dédié ; la demande terminée, le bug passe **À vérifier** et c'est vous qui le déclarez résolu. Le testeur ajoute aussi ses bugs au tableau, en plus de `docs/BUGS.md`.
+Le bouton **Bugs** ouvre leur kanban. **Corriger** confie le bug, avec sa capture, au développeur dans un onglet dédié ; la demande terminée, le bug passe **À vérifier** et c'est vous qui le déclarez résolu. Le testeur ajoute aussi ses bugs au tableau, en plus de `docs/BUGS.md`. Le tableau ne lit pas ce fichier : pour les bugs qui y sont déjà écrits, **Importer docs/BUGS.md** demande au testeur de reporter ceux qui sont encore ouverts.
 
 Les bugs sont gardés dans `.gamemaker/bugs.json` et `.gamemaker/bugs/`, hors de git, comme les idées. F8 est réservée pendant ces parties, et les jeux exportés n'ont pas le signalement.
 

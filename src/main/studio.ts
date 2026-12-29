@@ -18,7 +18,7 @@ import { agentsProblem, DEFAULT_EFFORT, EFFORTS, isBuiltin, MAX_COMPACT_WINDOW, 
 import { briefPrompt, type Brief } from '../core/brief';
 import { checkPlan, planBrief, planFiles, PLANS_DIR, planSlug, type LevelPlan } from '../core/levelPlan';
 import { discardPlan, forgetSession, forgetThread, isPending, MAIN_CHAT, planOwner, readState, resumes, runRequest, threadOf, type Request, type SpecsPhase } from '../core/agent/session';
-import { addBug, BUGS_DIR, bugById, bugOfChat, bugPrompt, editBug, listBugs, updateBug } from '../core/bugs';
+import { addBug, BUGS_DIR, bugById, bugOfChat, bugPrompt, editBug, IMPORT_PROMPT, listBugs, updateBug } from '../core/bugs';
 import { CAPTURES_DIR, listCaptures, saveAttachment } from '../core/captures';
 import { debugPrompt, openLog } from '../core/debug';
 import { ideaById, ideaOfChat, listIdeas, saveIdea, tasksOf, updateIdea } from '../core/ideas';
@@ -1155,6 +1155,18 @@ export class Studio implements StudioApi {
     await this.start(tab, 'developer', bugPrompt(bug), undefined, () => updateBug(project.dir, id, { status: 'fixing', chat: tab }));
     this.emit({ type: 'files', projectId: project.id });
     return tab;
+  }
+
+  /** Fait reporter au tableau les bugs de docs/BUGS.md, dont le format est libre, et rend l'onglet du testeur. */
+  async importBugs(): Promise<string> {
+    const project = this.project();
+    const file = path.join(project.dir, 'docs/BUGS.md');
+    const written = existsSync(file) && readFileSync(file, 'utf8').split('\n').some((line) => line.trim() && !line.startsWith('# '));
+    if (!written) throw new Error('docs/BUGS.md ne contient aucun bug.');
+    const chat = await this.newChat();
+    await this.renameChat(chat, '🐛 Import de BUGS.md');
+    await this.start(chat, 'tester', IMPORT_PROMPT);
+    return chat;
   }
 
   /** Enregistre un bug signalé pendant une partie, avec ce que le studio sait d'elle. */

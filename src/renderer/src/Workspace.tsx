@@ -23,6 +23,7 @@ import { AssetStudio } from './studio/AssetStudio';
 import { PlanStudio } from './plans/PlanStudio';
 import { roleOf } from './studio/assets';
 import type { SettingsTab } from './Settings';
+import { useFollowBottom } from './scroll';
 
 const GODOT_WARNING = 'L’éditeur exécute les scripts du projet avec vos droits';
 
@@ -78,7 +79,6 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   const [reasoning, setReasoning] = useState<Record<string, { role: RoleId; text: string }[]>>({});
   const panels = usePanels();
   const dirty = useRef(false);
-  const logEnd = useRef<HTMLDivElement>(null);
   const working = activity.busy === project.id;
   const [settings, setSettings] = useState<Settings | null>(null);
   const waitForRuns = settings?.waitForRuns ?? true;
@@ -194,7 +194,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
     setShowHidden(value);
   };
 
-  useEffect(() => { logEnd.current?.scrollIntoView({ block: 'end' }); }, [logs.length]);
+  const consoleView = useFollowBottom<HTMLDivElement>([logs.length]);
 
   const discard = () => !dirty.current || window.confirm('Abandonner les modifications non enregistrées ?');
 
@@ -449,9 +449,8 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
           <span>Console{working ? ' · agent au travail' : ''}</span>
           <button className="link" onClick={() => setLogs([])}>Effacer</button>
         </div>
-        <div className="logs">
+        <div className="logs" ref={consoleView.ref} onScroll={consoleView.onScroll}>
           {logs.map((line, index) => <pre key={index}>{line}</pre>)}
-          <div ref={logEnd} />
         </div>
       </footer>
       </>}

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { roleTitle, type RoleId } from '../../core/agent/roles';
 import type { Activity, ChatItem, ChatTab, LiveUsage } from '../../shared/api';
 import { Elapsed, Item } from './Chat';
 import { useRoster } from './roster';
 import { formatTokens } from './util';
+import { useFollowBottom } from './scroll';
 
 interface Props {
   chats: ChatTab[];
@@ -42,9 +43,7 @@ export function Task({ chats, activity, reasoning, live, initial, onOpenChat, on
   const thought = lastPart?.text ?? '';
   const earlier = parts.slice(0, -1);
   const usage = run && live[run.chat];
-  const end = useRef<HTMLDivElement>(null);
-
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [thought.length, steps.length]);
+  const body = useFollowBottom<HTMLDivElement>([thought.length, steps.length], run?.chat);
 
   return (
     <div className="overlay" onKeyDown={(event) => event.key === 'Escape' && onClose()}>
@@ -65,7 +64,7 @@ export function Task({ chats, activity, reasoning, live, initial, onOpenChat, on
               {usage && <> · {formatTokens(usage.tokens)} tokens · ~{usage.costUsd.toFixed(2)} $</>}
             </p>
             {request && <div className="msg user">{request}</div>}
-            <div className="task-body">
+            <div className="task-body" ref={body.ref} onScroll={body.onScroll}>
               {earlier.length > 0 && (
                 <details>
                   <summary className="label">Raisonnements précédents</summary>
@@ -83,7 +82,6 @@ export function Task({ chats, activity, reasoning, live, initial, onOpenChat, on
                 {steps.length === 0 && <p className="muted">Aucune étape pour l’instant.</p>}
                 {steps.map((item, index) => <Item key={index} item={item} results={results} onOpenFile={() => undefined} />)}
               </div>
-              <div ref={end} />
             </div>
           </>
         )}
