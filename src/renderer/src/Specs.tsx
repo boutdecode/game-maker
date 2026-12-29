@@ -4,6 +4,7 @@ import { Elapsed, Item } from './Chat';
 import { Markdown } from './Markdown';
 import { Proposal, Questions } from './Plan';
 import { readImages } from './util';
+import { useFollowBottom } from './scroll';
 
 const IMAGES = ['image/png', 'image/jpeg', 'image/webp'];
 const STOP = 'Stop : rédige les spécifications.';
@@ -45,14 +46,13 @@ export function Specs({ specs, onCreate, onModels, onError }: Props) {
   const [dragging, setDragging] = useState(false);
   /** Version retouchée des spécifications : l'agent doit repartir d'elle, pas de la sienne. */
   const edited = useRef<string | null>(null);
-  const end = useRef<HTMLDivElement>(null);
   const started = items.length > 0;
   const working = startedAt !== undefined;
   const results = useMemo(() => new Map(items.flatMap((item) => (item.type === 'result' ? [[item.id, item] as const] : []))), [items]);
   const [plan, questions] = [pending?.plan, pending?.questions];
 
   useEffect(() => { edited.current = null; }, [plan]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [items.length, plan, questions]);
+  const history = useFollowBottom<HTMLDivElement>([items.length, plan, questions]);
 
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -66,6 +66,7 @@ export function Specs({ specs, onCreate, onModels, onError }: Props) {
   };
 
   const reply = (message: string, phase: SpecsPhase) => run(async () => {
+    history.follow();
     const mine = edited.current;
     await window.gm.replySpecs(mine ? `${message}\n\nJ’ai retouché les spécifications, pars de ma version :\n\n${mine}` : message, phase);
     setText('');
@@ -114,7 +115,7 @@ export function Specs({ specs, onCreate, onModels, onError }: Props) {
           </span>
         </div>
 
-        <div className="history">
+        <div className="history" ref={history.ref} onScroll={history.onScroll}>
           {!started && (
             <>
               <p>L’agent part de votre description, puis vous questionne (genre, direction artistique, règles…) série après série, jusqu’à ce que vous disiez stop. Il rédige alors les spécifications. Le projet n’est créé qu’une fois celles-ci validées.</p>
@@ -138,7 +139,6 @@ export function Specs({ specs, onCreate, onModels, onError }: Props) {
               onApprove={(value) => void run(() => onCreate(value))}
               onDiscard={() => void reply('Continuons les questions pour affiner.', 'ask')} />
           )}
-          <div ref={end} />
         </div>
 
         <div className="references">

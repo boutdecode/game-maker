@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_MODES, EFFORTS, MODES, PLANNERS, roleTitle } from '../../core/agent/roles';
 import type { Activity, ChatItem, LiveUsage, ChatTab, Effort, Idea, Mode, RoleId } from '../../shared/api';
 import { Thumbnail } from './Captures';
@@ -6,6 +6,7 @@ import { Markdown } from './Markdown';
 import { Mentions } from './Mentions';
 import { Proposal, Questions } from './Plan';
 import { useRoster } from './roster';
+import { useFollowBottom } from './scroll';
 import { formatDuration, formatTokens, readImages } from './util';
 
 interface Props {
@@ -133,7 +134,6 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
   const [modes, setModes] = useState<Partial<Record<RoleId, Mode>>>({});
   /** Onglet dont on saisit le nouveau nom. */
   const [renaming, setRenaming] = useState<{ chat: string; title: string } | null>(null);
-  const end = useRef<HTMLDivElement>(null);
   const chat = chats.find((tab) => tab.id === active)!;
   const items = chat.items[role] ?? [];
   const text = drafts[active] ?? '';
@@ -150,8 +150,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
   // Seuls le chef de projet et Claude (direct) oublient d'une demande à l'autre ; une réponse au plan reprend d'office.
   const canKeep = planner && !keepsConversation && !waiting && !working && items.length > 0;
 
-  // Accolades obligatoires : scrollIntoView renvoie une promesse, que React prendrait pour un nettoyage.
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [items.length, active, role, waiting?.plan, waiting?.questions]);
+  const history = useFollowBottom<HTMLDivElement>([items.length, waiting?.plan, waiting?.questions], `${active}:${role}`);
 
   const run = (action: Promise<unknown>) => void action.catch(onError);
 
@@ -172,6 +171,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
 
   const send = async () => {
     if (!text.trim() || blocked) return;
+    history.follow();
     try {
       const chosen = [effort || undefined, planner ? mode : undefined, check] as const;
       if (working) await onSendInNewChat(role, text, ...chosen);
@@ -224,7 +224,7 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
         <button type="button" className="cost" onClick={onQuota}
           title={`${subscription ? 'Équivalent API : décompté de votre abonnement' : 'Coût estimé'}${estimating ? ' · demande en cours estimée, coût réel à la fin' : ''} · voir le quota Claude`}>{estimating ? '~' : ''}{costUsd.toFixed(2)} $</button>
       </div>
-      <div className="history">
+      <div className="history" ref={history.ref} onScroll={history.onScroll}>
         {items.length === 0 && <p className="muted">{team.roles[role]?.description ?? 'Agent supprimé des réglages.'} Décrivez ce que vous voulez.</p>}
         {items.map((item, index) => <Item key={index} item={item} results={results} onOpenFile={onOpenFile} />)}
         {waiting?.questions && (
@@ -243,7 +243,6 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
         {context !== undefined && context > LONG_CONTEXT && !working && (
           <p className="step denied">Conversation longue : chaque appel relit {formatTokens(context)} tokens. Pour un nouveau sujet, « ↺ Nouvelle conversation » ou un nouvel onglet consomme bien moins.</p>
         )}
-        <div ref={end} />
       </div>
       {working && (
         <div className="working">
