@@ -122,6 +122,25 @@ describe('deux onglets', () => {
     expect(labels()).toEqual(['troisième', 'première + deuxième']);
   });
 
+  it('écrit à côté de docs/PLAN.md le plan exécuté pendant un autre', async () => {
+    const project = await newProject('2d');
+    const coordinator = new Coordinator();
+    fake.script = () => [{ type: 'text', text: 'Fait.' }];
+    const execute = async (chat: string, approved: string) => {
+      const ticket = coordinator.join(job(chat));
+      try {
+        await runRequest({ project, chat, ticket, role: 'assistant', prompt: '', approved, claude: locateClaude(), tools: locateTools(), onEvent: () => {} });
+      } finally {
+        ticket.release();
+      }
+    };
+    await Promise.all([execute('main', '# Premier'), execute('c1', '# Second')]);
+    const plans = ['docs/PLAN.md', 'docs/PLAN-main.md', 'docs/PLAN-c1.md']
+      .filter((file) => existsSync(path.join(project.dir, file)))
+      .map((file) => readFileSync(path.join(project.dir, file), 'utf8').trim());
+    expect(plans.sort()).toEqual(['# Premier', '# Second']);
+  });
+
   it('n’écrase pas un document partagé modifié depuis sa lecture', async () => {
     const project = await newProject('2d');
     const assets = path.join(project.dir, 'docs/ASSETS.md');

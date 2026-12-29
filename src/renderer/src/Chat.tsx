@@ -24,6 +24,11 @@ interface Props {
   paths: string[];
   activity: Activity;
   costUsd: number;
+  /** Faux : un envoi pendant que l'onglet travaille part en parallèle dans un nouvel onglet. */
+  waitForRuns: boolean;
+  /** Le réglage reprend déjà la conversation : la case « Garder le contexte » est inutile. */
+  keepsConversation: boolean;
+  onSendInNewChat: (role: RoleId, prompt: string, effort?: Effort, mode?: Mode, check?: boolean) => Promise<void>;
   /** Étape du contrôle par l'application en cours dans cet onglet. */
   checking?: string | null;
   /** Consommation en direct de la demande en cours dans cet onglet. */
@@ -115,13 +120,15 @@ export function Item({ item, results, onOpenFile }: { item: ChatItem; results: M
   }
 }
 
-export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, role, onRole, paths, activity, costUsd, checking, live, estimating, subscription, onQuota, onOpenFile, onWatch, onError }: Props) {
+export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, role, onRole, paths, activity, costUsd, waitForRuns, keepsConversation, onSendInNewChat, checking, live, estimating, subscription, onQuota, onOpenFile, onWatch, onError }: Props) {
   const team = useRoster();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   /** Effort choisi pour la prochaine demande ; vide : celui des réglages. */
   const [effort, setEffort] = useState<Effort | ''>('');
   /** Vérification de la prochaine demande qui écrit ; revient à « on » une fois la demande partie. */
   const [check, setCheck] = useState(true);
+  /** La prochaine demande reprend la conversation ; décochée à nouveau une fois la demande partie. */
+  const [keep, setKeep] = useState(false);
   /** Mode choisi pour le chef de projet et le chat direct ; à défaut, `DEFAULT_MODES`. */
   const [modes, setModes] = useState<Partial<Record<RoleId, Mode>>>({});
   /** Onglet dont on saisit le nouveau nom. */
@@ -139,6 +146,9 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
   const planner = PLANNERS.includes(role);
   // Tant qu'un plan de ce rôle attend, les messages lui reviennent.
   const mode = waiting ? 'plan' : modes[role] ?? DEFAULT_MODES[role];
+  const blocked = waitForRuns && working !== undefined;
+  // Seuls le chef de projet et Claude (direct) oublient d'une demande à l'autre ; une réponse au plan reprend d'office.
+  const canKeep = planner && !keepsConversation && !waiting && !working && items.length > 0;
 
   // Accolades obligatoires : scrollIntoView renvoie une promesse, que React prendrait pour un nettoyage.
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [items.length, active, role, waiting?.plan, waiting?.questions]);
@@ -161,11 +171,14 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
   };
 
   const send = async () => {
-    if (!text.trim() || working) return;
+    if (!text.trim() || blocked) return;
     try {
-      await window.gm.send(active, role, text, effort || undefined, planner ? mode : undefined, check);
+      const chosen = [effort || undefined, planner ? mode : undefined, check] as const;
+      if (working) await onSendInNewChat(role, text, ...chosen);
+      else await window.gm.send(active, role, text, ...chosen, canKeep && keep);
       setText('');
       setEffort('');
+      setKeep(false);
       // Un plan ne modifie rien : le choix attend son exécution.
       if (!planner || mode !== 'plan') setCheck(true);
     } catch (error) {
@@ -246,6 +259,12 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
       <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
         <Mentions key={active} value={text} paths={paths} onChange={setText} onSubmit={() => void send()} onImages={attachImages}
           placeholder={waiting?.plan ? 'Vos remarques sur le plan…' : 'Votre demande (@ pour citer un fichier, collez ou glissez une image, Ctrl+Entrée pour envoyer)'} />
+        {canKeep && (
+          <label className="check" title="L’agent relit la conversation de l’onglet ; plus coûteux qu’un contexte neuf">
+            <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+            Garder le contexte
+          </label>
+        )}
         <div className="send">
           {planner && (
             <select aria-label="Mode" value={mode} disabled={waiting !== null}
@@ -264,7 +283,9 @@ export function Chat({ chats, active, onSelect, onNew, onRename, onClose, idea, 
             <option value="on">Vérification : on</option>
             <option value="off">Vérification : off</option>
           </select>
-          <button className="primary" disabled={!text.trim() || working !== undefined}>Envoyer</button>
+          <button className="primary" disabled={!text.trim() || blocked}
+            title={working && !blocked ? 'L’onglet travaille : la demande part en parallèle dans un nouvel onglet, sans cette conversation' : undefined}>
+            {working && !blocked ? 'Envoyer (nouvel onglet)' : 'Envoyer'}</button>
         </div>
       </form>
     </section>

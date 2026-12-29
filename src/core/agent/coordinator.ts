@@ -12,7 +12,7 @@ export interface Job {
   name: string;
   /** Faux en mode plan, qui ne modifie rien. */
   writes: boolean;
-  /** Exécution d'un plan validé : docs/PLAN.md est unique. */
+  /** Exécution d'un plan validé qui refuse d'en croiser un autre (réglage « Attendre la fin des demandes »). */
   plan?: boolean;
   /** Le plan change de branche : personne d'autre ne doit écrire. */
   exclusive?: boolean;

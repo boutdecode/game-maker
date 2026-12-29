@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Activity, Bug, Idea, LiveUsage, PipelineSettings, RoleId, Status, Workspace as Opened } from '../../shared/api';
+import type { Activity, Bug, Effort, Idea, LiveUsage, Mode, PipelineSettings, RoleId, Settings, Status, Workspace as Opened } from '../../shared/api';
 import { Build } from './Build';
 import { Captures } from './Captures';
 import { Chat } from './Chat';
@@ -80,8 +80,19 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   const dirty = useRef(false);
   const logEnd = useRef<HTMLDivElement>(null);
   const working = activity.busy === project.id;
-  const tabBusy = activity.runs.some((run) => run.chat === active);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const waitForRuns = settings?.waitForRuns ?? true;
+  /** Les demandes parties d'un fichier ouvrent leur onglet : sans attente, rien ne les bloque. */
+  const tabBusy = waitForRuns && activity.runs.some((run) => run.chat === active);
   const setRole = (role: RoleId) => setRoles((current) => ({ ...current, [active]: role }));
+
+  useEffect(() => {
+    const load = () => void window.gm.getSettings().then(setSettings).catch(onError);
+    load();
+    return window.gm.onEvent((event) => {
+      if (event.type === 'settings' || event.type === 'resync') load();
+    });
+  }, [onError]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -288,12 +299,12 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   const openFile = (path: string) => select({ host: 'project', path });
 
   /** Un nouveau sujet part dans son propre onglet : l'agent n'y relit pas une conversation sans rapport. */
-  const sendInNewChat = async (to: RoleId, request: string): Promise<string> => {
+  const sendInNewChat = async (to: RoleId, request: string, effort?: Effort, mode?: Mode, check?: boolean): Promise<string> => {
     const id = await window.gm.newChat();
     setData((current) => ({ ...current, chats: [...current.chats, { id, title: 'Nouveau chat', items: {}, pending: null }] }));
     setActive(id);
     setRoles((current) => ({ ...current, [id]: to }));
-    await window.gm.send(id, to, request);
+    await window.gm.send(id, to, request, effort, mode, check);
     return id;
   };
 
@@ -447,6 +458,8 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
 
       <Chat chats={data.chats} active={active} onSelect={setActive} onNew={newChat} onRename={renameChat} onClose={closeChat}
         idea={ideas.find((idea) => idea.chat === active)} role={roles[active] ?? 'director'} onRole={setRole} paths={paths} activity={activity} costUsd={data.costUsd + Object.values(live).reduce((sum, usage) => sum + usage.costUsd, 0)}
+        waitForRuns={waitForRuns} keepsConversation={settings?.keepConversation ?? false}
+        onSendInNewChat={async (to, request, effort, mode, check) => { await sendInNewChat(to, request, effort, mode, check); }}
         checking={checks[active]} live={live[active]} estimating={Object.keys(live).length > 0}
         subscription={status?.claude.subscription ?? false} onQuota={() => setQuota(true)} onOpenFile={openFile} onWatch={() => setWatching(true)} onError={onError} />
 
