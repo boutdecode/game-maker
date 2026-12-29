@@ -1,9 +1,11 @@
-## Joue le jeu dans un écran virtuel diffusé au navigateur (mode web), et y injecte ses entrées.
+## Joue le jeu relié au studio : dans une fenêtre sur le bureau, ou dans un écran virtuel diffusé au navigateur
+## (mode web), dont les entrées sont alors injectées ici. F8 signale un bug (bugreport.gd).
 ## Arguments après « -- » : <port> <jeton>
 ## Se connecte au studio sur 127.0.0.1:<port>, s'annonce avec le jeton, puis lit une ligne JSON par événement :
 ## {"t":"key","key":"Left","code":"ArrowLeft","pressed":true}, {"t":"move","x":10,"y":20,"dx":3,"dy":-1},
 ## {"t":"button","button":1,"pressed":true,"x":10,"y":20}, {"t":"wheel","dy":1,"x":10,"y":20}.
-## Envoie au studio {"t":"mouse","captured":true} quand le jeu capture la souris, false quand il la relâche.
+## Envoie au studio {"t":"mouse","captured":true} quand le jeu capture la souris, false quand il la relâche,
+## et {"t":"bug",…} pour un bug signalé, auquel le studio répond {"t":"bug_saved","error":null}.
 extends SceneTree
 
 var peer := StreamPeerTCP.new()
@@ -15,6 +17,9 @@ var pending := ""
 var buttons := 0
 ## Dernier état de capture de la souris signalé au studio.
 var captured := false
+## Signalement de bugs, et modificateurs tenus au clavier distant.
+var reporter: Node
+var modifiers := {}
 
 
 func _initialize() -> void:
@@ -22,7 +27,7 @@ func _initialize() -> void:
 	port = int(args[0]) if args.size() > 0 else 0
 	token = args[1] if args.size() > 1 else ""
 	if port <= 0:
-		printerr("ERROR: stream.gd : port manquant.")
+		printerr("ERROR: live.gd : port manquant.")
 		quit(2)
 		return
 	peer.connect_to_host("127.0.0.1", port)
@@ -36,6 +41,9 @@ func _process(_delta: float) -> bool:
 		if scene == "" or change_scene_to_file(scene) != OK:
 			printerr("ERROR: scène principale introuvable ou invalide : ", scene)
 			quit(1)
+		reporter = (load(get_script().resource_path.get_base_dir().path_join("bugreport.gd")) as GDScript).new()
+		reporter.set("send", _send)
+		root.add_child(reporter)
 		return false
 	peer.poll()
 	var status := peer.get_status()
@@ -60,7 +68,10 @@ func _process(_delta: float) -> bool:
 		pending = pending.substr(end + 1)
 		var event = JSON.parse_string(line)
 		if event is Dictionary:
-			_inject(event)
+			if str(event.get("t", "")) == "bug_saved":
+				reporter.call("saved", event.get("error"))
+			else:
+				_inject(event)
 		end = pending.find("\n")
 	return false
 
@@ -79,6 +90,12 @@ func _inject(event: Dictionary) -> void:
 				key.physical_keycode = keycode
 			key.key_label = keycode
 			key.pressed = bool(event.get("pressed", false))
+			if keycode in [KEY_CTRL, KEY_SHIFT, KEY_ALT, KEY_META]:
+				modifiers[keycode] = key.pressed
+			key.ctrl_pressed = modifiers.get(KEY_CTRL, false)
+			key.shift_pressed = modifiers.get(KEY_SHIFT, false)
+			key.alt_pressed = modifiers.get(KEY_ALT, false)
+			key.meta_pressed = modifiers.get(KEY_META, false)
 			var text := str(event.get("text", ""))
 			if key.pressed and text.length() == 1:
 				key.unicode = text.unicode_at(0)
@@ -106,13 +123,19 @@ func _inject(event: Dictionary) -> void:
 			_click(index, false, at)
 
 
+func _send(message: Dictionary) -> bool:
+	if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+		return false
+	return peer.put_data((JSON.stringify(message) + "\n").to_utf8_buffer()) == OK
+
+
 ## Signale au studio que le jeu a capturé ou relâché la souris.
 func _report_capture() -> void:
 	var now := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if now == captured:
 		return
 	captured = now
-	peer.put_data((JSON.stringify({"t": "mouse", "captured": now}) + "\n").to_utf8_buffer())
+	_send({"t": "mouse", "captured": now})
 
 
 ## Mouvement relatif d'une souris capturée, au centre de la fenêtre comme le fait Godot.

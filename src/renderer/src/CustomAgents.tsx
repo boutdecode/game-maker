@@ -33,7 +33,7 @@ const TOOL_GROUPS: { title: string; tools: { label: string; tools: StudioTool[] 
   },
   {
     title: 'Bibliothèque et fichiers',
-    tools: ['library_search', 'library_import', 'file_delete'].map((tool) => ({ label: tool, tools: [tool as StudioTool] })),
+    tools: ['library_search', 'library_import', 'file_delete', 'bug_report'].map((tool) => ({ label: tool, tools: [tool as StudioTool] })),
   },
 ];
 

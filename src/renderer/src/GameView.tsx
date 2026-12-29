@@ -109,6 +109,12 @@ export function GameView({ captured, onStop }: Props) {
     push({ t: 'key', key: name, code: physicalName(event.code) ?? name, text: [...event.key].length === 1 ? event.key : '', pressed });
   };
 
+  /** La même touche que dans le jeu : c'est lui qui affiche le formulaire. */
+  const report = () => {
+    for (const pressed of [true, false]) push({ t: 'key', key: 'F8', code: 'F8', text: '', pressed });
+    screen.current?.focus();
+  };
+
   const move = (event: React.MouseEvent) => {
     const box = image.current?.getBoundingClientRect();
     // Pointeur verrouillé : sa position ne bouge plus, seul le déplacement compte.
@@ -135,6 +141,7 @@ export function GameView({ captured, onStop }: Props) {
         <strong>Jeu</strong>
         <span className="muted">{captured && !locked ? 'Le jeu capture la souris : cliquez dans l’image (Échap pour la libérer)' : 'Cliquez dans l’image pour lui donner le clavier'}</span>
         <span className="spacer" />
+        <button title="Capture le jeu et ouvre le formulaire dans la partie" onClick={report}>🐛 Signaler (F8)</button>
         <button title="Relancer l’image si elle est figée" onClick={() => setSource(`/stream/video?t=${Date.now()}`)}>↻</button>
         <button title="Plein écran" onClick={() => void screen.current?.requestFullscreen().then(() => screen.current?.focus())}>⛶</button>
         <button onClick={onStop}>■ Arrêter</button>

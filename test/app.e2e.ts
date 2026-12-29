@@ -641,6 +641,31 @@ describe('application', () => {
     await page.getByRole('button', { name: 'Principal', exact: true }).click();
   });
 
+  it('suit un bug du signalement à sa résolution', async () => {
+    // La saisie en jeu est couverte par bugs.test.ts : ici, le bug est déjà signalé.
+    writeFileSync(path.join(parent, 'cristaux/.gamemaker/bugs.json'), JSON.stringify([{
+      id: 'b1', title: 'Saut bloqué', description: 'Au mur.', status: 'new', source: 'player',
+      meta: { mode: 'bureau' }, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    }]));
+    await page.evaluate(() => (window as unknown as { gm: { saveBug(draft: object): Promise<unknown> } }).gm
+      .saveBug({ id: 'b1', title: 'Saut bloqué', description: 'Au mur.' }));
+    fake.script = () => [{ type: 'text', text: 'Saut corrigé.' }];
+    const column = (name: string) => page.getByRole('region', { name, exact: true });
+
+    await click(/^Bugs/);
+    await column('Nouveaux').getByText('Saut bloqué', { exact: true }).waitFor();
+    await shot('3l-bugs');
+    await click('Corriger');
+    await see('Saut corrigé.');
+    await page.getByText(/travaille…/).waitFor({ state: 'detached' });
+    await click(/^Bugs/);
+    await column('À vérifier').getByText('Saut bloqué', { exact: true }).waitFor();
+    await click('Résolu');
+    await column('Résolus').getByText('Saut bloqué', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Fermer', exact: true }).click();
+    await page.getByRole('button', { name: 'Principal', exact: true }).click();
+  });
+
   it('fait créer par le développeur un preset d’export manquant', async () => {
     fake.script = () => [{ type: 'text', text: 'Preset créé.' }];
     await click('Build');

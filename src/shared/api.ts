@@ -8,6 +8,7 @@ import type { ComfyReadiness, Variant } from '../core/assets/variants';
 import type { ModelTransform } from '../core/assets/transform';
 import type { AssetStyle } from '../core/assets/style';
 import type { ModelStats } from '../core/tools/blender';
+import type { Bug, BugDraft, BugSource, BugStatus } from '../core/bugs';
 import type { Idea, IdeaDraft, IdeaStatus } from '../core/ideas';
 import type { Brief } from '../core/brief';
 import type { LevelPlan } from '../core/levelPlan';
@@ -21,7 +22,7 @@ import type { PipelineSettings, PsxOptions } from '../core/models/pipeline';
 import type { ModelRef, Provider } from '../core/models/providers';
 import type { AgentModels } from '../core/project/agentModels';
 
-export type { AgentEvent, AgentModels, Asset, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, AssetVersion, Brief, ComfyReadiness, Variant, ModelTransform, ModelStats, AssetStyle, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId, SpecsPhase };
+export type { AgentEvent, AgentModels, Asset, Bug, BugDraft, BugSource, BugStatus, BuiltinRoleId, CustomAgent, StudioTool, CatalogModel, GgufVariant, HfRepo, ModelRef, OllamaModel, PipelineSettings, Provider, PsxOptions, Effort, Mode, AssetType, Branches, AssetVersion, Brief, ComfyReadiness, Variant, ModelTransform, ModelStats, AssetStyle, Capture, CommitDetail, GameKind, HistoryLine, Idea, IdeaDraft, IdeaStatus, PlanState, Project, Question, Quota, RoleId, SpecsPhase };
 
 export type ChatItem = Exclude<AgentEvent, { type: 'usage' | 'thinking' | 'checking' }> | { type: 'user'; text: string } | { type: 'note'; text: string };
 
@@ -339,6 +340,12 @@ export interface StudioApi {
   setIdeaStatus(id: string, status: 'retained' | 'rejected' | 'archived', plan?: string): Promise<void>;
   /** Inscrit une idée retenue dans les tâches ; avec `launch`, l'équipe la réalise et son onglet est rendu. */
   taskIdea(id: string, launch: boolean): Promise<string | null>;
+  bugs(): Promise<Bug[]>;
+  /** Corrige le titre ou la description d'un bug. */
+  saveBug(draft: BugDraft): Promise<Bug>;
+  setBugStatus(id: string, status: Exclude<BugStatus, 'fixing'>): Promise<void>;
+  /** Confie le bug au développeur et rend l'onglet de la correction. */
+  fixBug(id: string): Promise<string>;
   /** Avec `debug`, le jeu est verbeux et ses logs sont analysés à sa fermeture. */
   play(debug?: boolean): Promise<void>;
   stopGame(): Promise<void>;
@@ -407,6 +414,7 @@ export const STUDIO_METHODS: Record<keyof StudioApi, true> = {
   openGodot: true, openBlender: true, importAssets: true, importReference: true,
   buildInfo: true, build: true, stopBuild: true, installTemplates: true, openBuildFolder: true,
   ideas: true, saveIdea: true, challengeIdea: true, setIdeaStatus: true, taskIdea: true,
+  bugs: true, saveBug: true, setBugStatus: true, fixBug: true,
   libraryFolder: true, librarySearch: true, libraryAdd: true, libraryPublish: true, libraryOutdated: true,
   assetVersions: true, assetVersion: true, restoreAssetVersion: true, assetChat: true,
   variantsReadiness: true, listVariants: true, generateVariants: true, keepVariant: true, discardVariants: true, stopVariants: true,

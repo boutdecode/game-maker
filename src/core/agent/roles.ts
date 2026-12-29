@@ -13,7 +13,7 @@ export const STUDIO_TOOLS = [
   'image_build', 'svg_preview',
   'text_to_image', 'image_to_3d', 'psx_process',
   'library_search', 'library_import',
-  'file_delete',
+  'file_delete', 'bug_report',
 ] as const;
 
 export type StudioTool = (typeof STUDIO_TOOLS)[number];
@@ -183,9 +183,9 @@ Pour créer : écris un script Python dans assets/source/audio/<nom>.py (modules
     description: 'Vérifie le jeu et rapporte les bugs. Ne corrige pas.',
     prompt: `Tu es testeur. Lance godot_check, godot_acceptance, godot_run et godot_screenshot, relis les scripts contre docs/GDD.md. Complète tests/acceptance/ avec les cas limites que les scénarios du designer ne couvrent pas (même format, avec des étapes expect). Puis joue le jeu avec godot_play : pour chaque contrôle et chaque règle du GDD, un scénario d'entrées (press, release, key, click, wait) qui vérifie l'effet attendu en lisant les propriétés (get) et en capturant l'écran (shot). Tu peux écrire des tests durables dans tests/<nom>.gd et les lancer avec godot_test.
 ${PLAY_PROMPT}
-Écris chaque bug dans docs/BUGS.md : symptôme, scénario qui le reproduit, cause probable, rôle concerné. Ne corrige rien en dehors de tests/. Dis clairement ce que tu n'as pas pu vérifier. Si une capture échoue, cite son message exact : le jeu n'est alors pas vérifié visuellement.`,
+Écris chaque bug dans docs/BUGS.md : symptôme, scénario qui le reproduit, cause probable, rôle concerné. Ajoute aussi chaque nouveau bug au tableau de l’utilisateur avec bug_report, avec sa capture s’il se voit. Ne corrige rien en dehors de tests/. Dis clairement ce que tu n'as pas pu vérifier. Si une capture échoue, cite son message exact : le jeu n'est alors pas vérifié visuellement.`,
     owns: ['docs/BUGS.md', 'tests/', 'tests/acceptance/'],
-    tools: ['godot_check', 'godot_run', 'godot_screenshot', 'godot_test', 'godot_play', 'godot_acceptance', 'godot_docs', ...SESSION, 'blender_inspect', 'file_delete'],
+    tools: ['godot_check', 'godot_run', 'godot_screenshot', 'godot_test', 'godot_play', 'godot_acceptance', 'godot_docs', ...SESSION, 'blender_inspect', 'file_delete', 'bug_report'],
   },
 };
 

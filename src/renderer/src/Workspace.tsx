@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Activity, Idea, LiveUsage, PipelineSettings, RoleId, Status, Workspace as Opened } from '../../shared/api';
+import type { Activity, Bug, Idea, LiveUsage, PipelineSettings, RoleId, Status, Workspace as Opened } from '../../shared/api';
 import { Build } from './Build';
 import { Captures } from './Captures';
 import { Chat } from './Chat';
@@ -9,6 +9,7 @@ import { Editor } from './Editor';
 import { GameView } from './GameView';
 import { Tree } from './Files';
 import { Commit, History } from './History';
+import { Bugs } from './Bugs';
 import { Ideas } from './Ideas';
 import { Generation, type GenerationRun } from './Generation';
 import { Library } from './Library';
@@ -69,6 +70,9 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
   const [checks, setChecks] = useState<Record<string, string | null>>({});
   const [ideas, setIdeas] = useState<Idea[]>([]);
   const [brainstorming, setBrainstorming] = useState(false);
+  const [bugs, setBugs] = useState<Bug[]>([]);
+  const [tracking, setTracking] = useState(false);
+  const newBugs = bugs.filter((bug) => bug.status === 'new').length;
   const [watching, setWatching] = useState(false);
   /** Raisonnement en direct des demandes en cours, par onglet. */
   const [reasoning, setReasoning] = useState<Record<string, { role: RoleId; text: string }[]>>({});
@@ -155,6 +159,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
     let stale = false;
     window.gm.paths().then((list) => !stale && setPaths(list)).catch(onError);
     window.gm.ideas().then((list) => !stale && setIdeas(list)).catch(onError);
+    window.gm.bugs().then((list) => !stale && setBugs(list)).catch(onError);
     window.gm.refresh()
       .then((fresh) => {
         if (stale) return;
@@ -250,12 +255,14 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
 
   /** Affiche un onglet que le service a pu ouvrir de son côté. */
   const showChat = async (id: string, role: RoleId = 'director') => {
-    const [fresh, list] = await Promise.all([window.gm.refresh(), window.gm.ideas()]);
+    const [fresh, list, reported] = await Promise.all([window.gm.refresh(), window.gm.ideas(), window.gm.bugs()]);
     setData((current) => ({ ...current, chats: fresh.chats }));
     setIdeas(list);
+    setBugs(reported);
     setActive(id);
     setRoles((current) => ({ ...current, [id]: role }));
     setBrainstorming(false);
+    setTracking(false);
   };
 
   const drop = (event: React.DragEvent) => {
@@ -348,6 +355,7 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
           ? <button className="selected" onClick={() => switchMode('project')}>← Quitter les plans</button>
           : <button title="Dessiner le plan d’un niveau, puis le faire construire" onClick={() => switchMode('plans')}>📐 Plans</button>}
         <button onClick={() => setBrainstorming(true)}>Boîte à idées</button>
+        <button onClick={() => setTracking(true)}>Bugs{newBugs > 0 && ` (${newBugs})`}</button>
         {activity.playing
           ? <button onClick={run(() => window.gm.stopGame())}>■ Arrêter le jeu</button>
           : <>
@@ -468,6 +476,11 @@ export function Workspace({ opened, briefing, activity, status, onClose, onSetti
       {brainstorming && (
         <Ideas ideas={ideas} activity={activity}
           onChanged={() => setVersion((v) => v + 1)} onChat={showChat} onClose={() => setBrainstorming(false)} onError={onError} />
+      )}
+
+      {tracking && (
+        <Bugs bugs={bugs} activity={activity}
+          onChanged={() => setVersion((v) => v + 1)} onChat={(chat) => showChat(chat, 'developer')} onClose={() => setTracking(false)} onError={onError} />
       )}
 
       {(full ? ['right'] as const : ['left', 'right', 'bottom'] as const).map((side) => (
